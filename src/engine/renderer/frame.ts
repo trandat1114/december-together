@@ -51,6 +51,14 @@ export class FrameUniforms {
     return this.data[O[name] + i]!;
   }
 
+  /** Copy pre-packed lights ([x, y, z, radius, r, g, b, 0] per light, from ECS extraction). */
+  setLightData(packed: Float32Array, count: number): void {
+    const n = Math.min(count, MAX_LIGHTS);
+    this.data.set(packed.subarray(0, n * 8), O.lights);
+    this.lightCount = n;
+    this.data[O.fogParams + 3] = n;
+  }
+
   setLights(lights: readonly PointLight[]): void {
     const n = Math.min(lights.length, MAX_LIGHTS);
     for (let i = 0; i < n; i++) {

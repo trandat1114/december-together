@@ -2,7 +2,7 @@
   "id": "herotree_a",
   "title": "Hero tree",
   "family": "herotree",
-  "triangles": 1300,
+  "triangles": 1444,
   "bounds_blender_zup": {
     "min": [
       -1.989,
@@ -12,13 +12,13 @@
     "max": [
       2.041,
       2.009,
-      7.721
+      6.9
     ]
   },
   "size": [
     4.03,
     4.12,
-    7.721
+    6.9
   ],
   "sockets": [
     "socket_light_tree_low",
@@ -48,6 +48,6 @@
     4000
   ],
   "ground_radius": 3.0,
-  "glb_bytes": 109360,
-  "glb_sha256": "9b4a5f463dcaaa6e0f6e02902fa8a84e3605e4ae322eac2971c5e4e6983e310b"
+  "glb_bytes": 130820,
+  "glb_sha256": "631c379305a40749d2ee0666f81eb4e2eae6d2efafc46594327bde5622bb0ac7"
 }

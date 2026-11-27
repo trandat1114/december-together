@@ -53,7 +53,7 @@ def snow_cap(name, r, h, z0, frac, mat, col, sides=8, rot=0.0, offset=(0.0, 0.0)
     return dt.mesh_object(name, verts, faces, mat, col, smooth=True)
 
 
-def evergreen(prefix, col, m, height, base_r, tiers, sides, seed, trunk_h=0.45, snow_frac=0.55, lean=(0.0, 0.0),
+def evergreen(prefix, col, m, height, base_r, tiers, sides, seed, trunk_h=0.45, snow_frac=0.82, lean=(0.0, 0.0),
               top_r=0.18):
     """Generic stacked-tier evergreen. Returns parts and tier envelope [(z0, r, h)]."""
     rng = random.Random(seed)
@@ -62,25 +62,28 @@ def evergreen(prefix, col, m, height, base_r, tiers, sides, seed, trunk_h=0.45, 
     parts.append(dt.cylinder(f"{prefix}_trunk", trunk_r, trunk_h + 0.2, (0, 0, (trunk_h + 0.2) / 2), m["wood_dark"], col,
                              sides=6, radius_top=trunk_r * 0.8))
     env = []
-    usable = height - trunk_h
+    # Tier heights shrink towards the top; each tier overlaps the one below by `overlap`.
+    # Solve the base height so the final apex lands exactly at `height`.
+    overlap = 0.48
+    ks = [1.0 - 0.3 * (i / max(1, tiers - 1)) for i in range(tiers)]
+    h0 = (height - trunk_h) / (sum(k * (1 - overlap) for k in ks[:-1]) + ks[-1])
     z = trunk_h
     for i in range(tiers):
         t = i / max(1, tiers - 1)
         r = base_r + (top_r - base_r) * t ** 0.9
-        h = usable * (0.42 - 0.12 * t) if i < tiers - 1 else max(0.4, height - z)
-        h = min(h, height - z) if i == tiers - 1 else h
+        h = h0 * ks[i]
         rot = rng.uniform(0, math.pi)
         off = (lean[0] * t + rng.uniform(-0.04, 0.04), lean[1] * t + rng.uniform(-0.04, 0.04))
-        ash = (rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05))
+        ash = (rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05)) if i < tiers - 1 else (0.0, 0.0)
         mat = m["pine"] if i % 2 == 0 else m["pine_dark"]
         parts.append(cone_tier(f"{prefix}_tier{i}", r, h, z, mat, col, sides=sides, jag=0.07 + 0.05 * (1 - t), rot=rot,
                                offset=off, seed=seed * 10 + i, apex_shift=ash))
         if snow_frac > 0:
-            frac = snow_frac * (0.85 + 0.3 * t)
-            parts.append(snow_cap(f"{prefix}_snow{i}", r, h, z, min(0.8, frac), m["snow"], col, sides=sides, rot=rot,
+            frac = snow_frac if i < tiers - 1 else snow_frac * 0.7
+            parts.append(snow_cap(f"{prefix}_snow{i}", r, h, z, frac, m["snow"], col, sides=sides, rot=rot,
                                   offset=off, seed=seed * 10 + i, apex_shift=ash))
         env.append((z, r, h, off))
-        z += h * (0.52 if i < tiers - 2 else 0.6)
+        z += h * (1 - overlap)
     return parts, env
 
 
@@ -105,11 +108,11 @@ def _pine(variant):
 def hero_tree(col):
     m = dt.std_materials()
     parts, env = evergreen("hero", col, m, height=6.0, base_r=2.0, tiers=7, sides=12, seed=77, trunk_h=0.55,
-                           snow_frac=0.42, top_r=0.32)
+                           snow_frac=0.62, top_r=0.32)
     sockets, lights = [], []
     rng = random.Random(2512)
     # warm garland: a spiral of small bulbs following the tier envelope
-    turns, n = 3.4, 46
+    turns, n = 3.6, 64
     z_lo, z_hi = env[0][0] + 0.15, env[-1][0] + env[-1][2] * 0.55
     for i in range(n):
         t = i / (n - 1)
@@ -121,7 +124,7 @@ def hero_tree(col):
                 r = max(r, rr * (1 - (z - z0) / h))
         a = t * turns * 2 * math.pi + 0.6
         p = Vector((math.cos(a) * (r + 0.04), math.sin(a) * (r + 0.04), z))
-        parts.append(dt.octa(f"hero_bulb{i}", 0.05, p, m["bulb_amber"], col))
+        parts.append(dt.octa(f"hero_bulb{i}", 0.06, p, m["bulb_amber"], col))
     # baubles on the tier skirts
     palette = ["fabric_red", "brass", "bulb_red", "fabric_red", "brass", "bulb_green"]
     k = 0
@@ -141,10 +144,10 @@ def hero_tree(col):
     pts = []
     for i in range(10):
         a = math.pi / 2 + i * math.pi / 5
-        r = 0.42 if i % 2 == 0 else 0.18
+        r = 0.5 if i % 2 == 0 else 0.22
         pts.append((math.cos(a) * r, math.sin(a) * r))
-    star = dt.prism("hero_star", pts, 0.1, (0, 0, top + 0.32), star_mat, col, axis="Y", bev=0.0)
-    star.rotation_euler = (0, 0, math.radians(-45))  # face the isometric camera
+    star = dt.prism("hero_star", pts, 0.12, (0, 0, top + 0.4), star_mat, col, axis="Y", bev=0.0)
+    star.rotation_euler = (0, 0, math.radians(45))  # face normal -> (+X, -Y): towards the isometric camera
     parts.append(star)
     # wooden planter + snow skirt
     parts.append(dt.cylinder("hero_planter", 0.55, 0.4, (0, 0, 0.2), m["wood"], col, sides=8, radius_top=0.6, bev=0.02))

@@ -1,17 +1,19 @@
+import { createFixedLoop } from './engine/core/loop';
 import { WeatherEffects } from './engine/effects/particles';
 import { GpuUnavailableError, initGpu } from './engine/gpu/device';
 import { CameraControls } from './engine/input/cameraControls';
 import { IsoCamera } from './engine/renderer/camera';
 import { Renderer } from './engine/renderer/renderer';
-import { FirstSnowScene, applyBlueHour, type SceneAssets } from './game/firstSnow';
 import { loadAssets } from './game/assets';
+import { FirstSnowScene, SCENE_ASSETS, applyBlueHour } from './game/firstSnow';
 
 interface DevBridge {
   ready: boolean;
   error?: string;
   adapter?: unknown;
   frame?: number;
-  stats?: unknown;
+  stats?: Record<string, unknown>;
+  assetErrors?: string[];
 }
 const bridge: DevBridge = { ready: false };
 (window as unknown as { __dt: DevBridge }).__dt = bridge;
@@ -31,12 +33,11 @@ async function boot(): Promise<void> {
   renderer.addContributor(weather);
   applyBlueHour(renderer);
 
-  const assets: SceneAssets = await loadAssets(import.meta.env.BASE_URL);
-  const scene = new FirstSnowScene(renderer, weather, assets);
-  scene.upload();
-  camera.target.x = camera.current.x = -0.4;
-  camera.target.z = camera.current.z = -0.6;
-  camera.target.zoom = camera.current.zoom = 1.15;
+  const assets = await loadAssets(SCENE_ASSETS);
+  const scene = new FirstSnowScene(renderer, weather, assets.meshes);
+  camera.target.x = camera.current.x = -0.2;
+  camera.target.z = camera.current.z = -0.4;
+  camera.target.zoom = camera.current.zoom = 1.2;
   const controls = new CameraControls(canvas, camera);
 
   const resize = (): void => {
@@ -51,24 +52,33 @@ async function boot(): Promise<void> {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   weather.reducedMotion = reducedMotion;
 
-  let running = true;
-  let last = performance.now();
   let frames = 0;
-  const t0 = last;
+  let time = 0;
+  let timeBase = 0; // keeps animation time continuous across loop resets (tab hidden -> visible)
+  // Fixed 60 Hz simulation (ECS state), presentation every animation frame (ENGINE.md: ECS contract).
+  const loop = createFixedLoop({
+    update(dt, simTime) {
+      time = timeBase + simTime;
+      scene.update(time, reducedMotion);
+      void dt;
+    },
+    render(_alpha, frameDt) {
+      controls.update(frameDt);
+      camera.update(frameDt, reducedMotion);
+      weather.update(frameDt, time, camera);
+      scene.extract();
+      renderer.setCompositeTime(time);
+      renderer.render(camera, time);
+      frames++;
+      bridge.frame = frames;
+      bridge.stats = { ...renderer.stats, snow: weather.activeSnowParticles, smoke: weather.activeSmokeParticles, lights: renderer.frame.lightCount };
+    },
+  });
+
+  let running = true;
   const tick = (now: number): void => {
     if (!running) return;
-    const dt = Math.min((now - last) / 1000, 0.1);
-    last = now;
-    const time = (now - t0) / 1000;
-    controls.update(dt);
-    camera.update(dt, reducedMotion);
-    weather.update(dt, time, camera);
-    scene.update(time, reducedMotion);
-    renderer.setCompositeTime(time);
-    renderer.render(camera, time);
-    frames++;
-    bridge.frame = frames;
-    bridge.stats = { ...renderer.stats, snow: weather.activeSnowParticles, smoke: weather.activeSmokeParticles };
+    loop.tick(now / 1000);
     requestAnimationFrame(tick);
   };
   document.addEventListener('visibilitychange', () => {
@@ -76,7 +86,8 @@ async function boot(): Promise<void> {
       running = false;
     } else if (!running) {
       running = true;
-      last = performance.now();
+      timeBase = time;
+      loop.reset();
       requestAnimationFrame(tick);
     }
   });
@@ -87,6 +98,7 @@ async function boot(): Promise<void> {
   requestAnimationFrame(tick);
   bridge.ready = true;
   bridge.adapter = gpu.adapter;
+  bridge.assetErrors = assets.errors;
 }
 
 boot().catch((e: unknown) => {

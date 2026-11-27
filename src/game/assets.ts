@@ -1,10 +1,39 @@
-import type { SceneAssets } from './firstSnow';
+import { parseGlb } from '../engine/assets/glb';
+import { packGlb, type PackedMesh } from '../engine/assets/pack';
 
-/** Runtime asset ids (GLB under assets/runtime, copied to the build by Vite's public handling). */
-export const ASSET_IDS = ['cottage_golden'] as const;
+/** All runtime GLBs exported by the asset factory (tools/asset-factory), resolved to hashed build URLs. */
+const GLB_URLS = import.meta.glob('../../assets/runtime/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
-/** Loads and packs the Golden Scene GLBs. Missing or invalid assets are reported and skipped. */
-export async function loadAssets(_base: string): Promise<SceneAssets> {
-  // GLB subset loader lands with DT-06a; until then the scene renders terrain-only.
-  return { meshes: {} };
+export interface LoadedAssets {
+  meshes: Record<string, PackedMesh>;
+  errors: string[];
+}
+
+const assetId = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.glb$/, '');
+
+/** Fetch, validate (supported glTF subset) and pack the requested assets. Failures are reported, not fatal. */
+export async function loadAssets(ids: readonly string[]): Promise<LoadedAssets> {
+  const byId = new Map(Object.entries(GLB_URLS).map(([path, url]) => [assetId(path), url]));
+  const meshes: Record<string, PackedMesh> = {};
+  const errors: string[] = [];
+  await Promise.all(
+    ids.map(async (id) => {
+      const url = byId.get(id);
+      if (!url) {
+        errors.push(`${id}: no runtime GLB`);
+        return;
+      }
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const packed = packGlb(parseGlb(await res.arrayBuffer()));
+        for (const w of packed.warnings) console.warn(`[assets] ${id}: ${w}`);
+        meshes[id] = packed;
+      } catch (e) {
+        errors.push(`${id}: ${String(e)}`);
+      }
+    }),
+  );
+  for (const e of errors) console.warn(`[assets] ${e}`);
+  return { meshes, errors };
 }
