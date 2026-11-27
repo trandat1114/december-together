@@ -18,3 +18,17 @@ These links are the references selected in the preceding design discussion. They
 For each reference inspected, record URL, date, actual observations, transferable design rules, things not to copy, affected task/asset and limitations. If unavailable, use the parent gallery or equivalent source and record substitution. Do not claim search snippets are visual inspection. Review TUNIC for principles only, never extract its assets. The goal is original Christmas miniatures, not a TUNIC clone.
 
 Other technical sources: [WebGPU](https://www.w3.org/TR/webgpu/), [WGSL](https://www.w3.org/TR/WGSL/), [glTF](https://www.khronos.org/gltf/), [glTF Transform](https://gltf-transform.dev/), [Claude MCP](https://code.claude.com/docs/en/mcp), [Codex MCP](https://developers.openai.com/codex/mcp/), [Playwright MCP](https://github.com/microsoft/playwright-mcp).
+
+## Review log — 2026-11-27 (Claude, DT-02)
+
+Images were downloaded to a local scratch folder only to look at them. None are committed or redistributed.
+
+| ID | Source actually opened | Observed traits | Rules adopted (applied in) | Not copied |
+|---|---|---|---|---|
+| A1 | finji.co/games/tunic gallery: `tunic1–4.png` (opened; tunic4 is a printed in-game map page) | Flat-shaded faceted forms; long crisp shadows tinted violet/blue, never black; spiky cone trees and clustered spike bushes as strong silhouettes; large calm ground planes with subtle mottling; small saturated focal colours on neutral ground; rim/edge accent lines on water | Faceted tiers on pines and hero tree; coloured cool shadows (hemisphere ambient, no black); calm snow planes with texel-scale variation only; one warm focal hierarchy (DT-05, DT-07, DT-08) | Characters, fox, ruins, map art, palette |
+| A2 | cloudfront `tunic-xboxscreenshot-3` (opened). `indiearenabooth.de/.../forest-screenshot.png` returned **404**; A1 gallery used instead | Same scene as tunic3; tilt-shift depth of field | Readable layered depth via fog and value rather than DoF (ART_BIBLE forbids DoF over plots) | DoF look |
+| B | blendernation Grant Abbitt "Cosy Winter Wonderland" image (opened) | Pillowy, rounded, overhanging roof snow; trees as stacked snow puffs; night blue with amber windows and strong spill on the snow; lanterns; chimney smoke | Bullnose roof-snow slabs with overhang and large soft lumps; warm window/lantern spill on snow; chimney smoke (DT-05, DT-08, DT-09) | Composition, cabin design, tutorial content |
+| C | Behance winter cabin `5b9eb91…png` (opened) | Dark wood fascia framing every roof edge under thick snow; stone chimney; dormer; wall lanterns on brackets; diorama island base with stepping stones | Dark bargeboards under the snow; door canopy on brackets; wall lantern; stepping-stone path; round diorama base (DT-05, DT-08) | The specific two-storey design, balcony, props layout |
+| D | Behance low-poly winter `c674009…png` (opened) | Cut-away diorama block; teal monochrome with a small warm cabin; multicolour string lights; snowman with a red hat | Diorama base with strata; restrained multicolour bulbs as the festive accent; snowman prop (DT-07, DT-08) | Teal palette, river cut, cabin model |
+| E | Dribbble "3D Snow House" `original-3e9a2d…png` (opened) | Slight lean/asymmetry adds charm; thick snow slab with rounded edges; glowing windows | Leaning jettied upper floor on the golden cottage (DT-05) | Saturated green walls (outside our palette) |
+| A3, F, G, H | Not opened in this pass (text articles, project galleries, asset kits, tools) | — | — | No kit assets imported (G licences unverified) |
