@@ -5,7 +5,7 @@ import type { NameTag } from './nameTags';
 import { Bicycles } from './bicycles';
 import { Pigeons } from './pigeons';
 import { RIG, decodeRig } from './rig';
-import { SantaFlight, buildReinBead, type Rooftop } from './santa';
+import { SantaFlight, buildLadderSegment, buildReinBead, type Rooftop } from './santa';
 import { buildTowns } from './town';
 import { Vehicles, type CarSpec, type Road } from './vehicles';
 import { Villagers, type Person, type VillageCast } from './villagers';
@@ -133,7 +133,8 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     const rooftops: Rooftop[] = scene.rooftops.map((r) => ({ ...r }));
     const gifts = ['gift_a', 'gift_b', 'gift_c'].map(mesh).filter((m): m is number => m !== undefined);
     const rein = scene.addMesh(buildReinBead(), 'rein-bead');
-    santa = new SantaFlight(scene.world, scene.c, { sleigh, reindeer, santa: santaMesh, sparkle, rein, gifts, rooftops, obstacles: scene.tall, start: [4, 7.5, 18], seed: 2512 });
+    const ladder = scene.addMesh(buildLadderSegment(), 'ladder-segment');
+    santa = new SantaFlight(scene.world, scene.c, { sleigh, reindeer, santa: santaMesh, sparkle, rein, ladder, gifts, rooftops, obstacles: scene.tall, start: [4, 7.5, 18], seed: 2512 });
     const rudolph = mesh('reindeer_b');
     const firstDeer = santa.entities.find((e) => scene.c.Renderable.mesh[entityIndex(e)] === reindeer);
     if (rudolph !== undefined && firstDeer !== undefined) scene.c.Renderable.mesh[entityIndex(firstDeer)] = rudolph;

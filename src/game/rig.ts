@@ -34,6 +34,7 @@ export const RIG = {
   RIDE: 16, // value = weight: pedalling a bicycle (phase = crank angle)
   PASSENGER: 17, // value = weight: riding side-saddle on a rear rack, left hand on the rider
   GALLOP: 18, // value = intensity: four-legged flying gallop (reindeer), phase = stride
+  CLIMB: 19, // value = weight: climbing a ladder facing it (phase = one rung per π)
 } as const;
 export type RigMode = (typeof RIG)[keyof typeof RIG];
 

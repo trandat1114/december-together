@@ -37,6 +37,8 @@ export interface SantaSpec {
   santa: number;
   sparkle: number;
   rein?: number;
+  /** rope-ladder segment mesh (buildLadderSegment) */
+  ladder?: number;
   gifts?: number[];
   rooftops: Rooftop[];
   obstacles?: TallObstacle[];
@@ -62,10 +64,38 @@ const GIFT_POOL = 24;
 const REINDEER_SCALE = 0.62;
 /** height of the sleigh floor (where Santa stands) above the sleigh origin; seated origin is 0.435 */
 const SLEIGH_FLOOR = 0.6;
+/** sleigh origin above the flue rim while Santa uses the rope ladder; lateral distance from the flue */
+const LADDER_DROP = 0.95;
+const HOVER_SIDE = 0.72;
+const RUNG = 0.28;
+const LADDER_SEGMENTS = 10;
 const SEAT_Y = 0.435;
 const SANTA_SCALE = 0.72;
 
-type Phase = 'leg' | 'hover' | 'standUp' | 'step' | 'perch' | 'sink' | 'inside' | 'rise' | 'climbOut' | 'wave' | 'stepBack' | 'sitDown';
+type Phase = 'leg' | 'hover' | 'ladderDown' | 'standUp' | 'toLadder' | 'climbDown' | 'toRim' | 'sink' | 'inside' | 'rise' | 'climbOut' | 'wave' | 'toFoot' | 'climbUp' | 'stepIn' | 'sitDown' | 'ladderUp';
+
+/** One rope-ladder segment (RUNG tall, centred): two rope pieces and a wooden rung across x. */
+export function buildLadderSegment(): MeshData {
+  const b = new MeshBuilder();
+  const rope = hexToRgb8('#D9C29A');
+  const wood = hexToRgb8('#8A5A3C');
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, c: typeof rope): void => {
+    const P = (x: number, y: number, z: number): number[] => [x, y, z];
+    const q = (a: number[], bb: number[], cc: number[], d: number[]): void => {
+      b.flatTri(a, bb, cc, c, MATERIAL.wood);
+      b.flatTri(a, cc, d, c, MATERIAL.wood);
+    };
+    q(P(x0, y1, z0), P(x0, y1, z1), P(x1, y1, z1), P(x1, y1, z0));
+    q(P(x0, y0, z0), P(x1, y0, z0), P(x1, y0, z1), P(x0, y0, z1));
+    q(P(x0, y0, z0), P(x0, y1, z0), P(x1, y1, z0), P(x1, y0, z0));
+    q(P(x0, y0, z1), P(x1, y0, z1), P(x1, y1, z1), P(x0, y1, z1));
+    q(P(x0, y0, z0), P(x0, y0, z1), P(x0, y1, z1), P(x0, y1, z0));
+    q(P(x1, y0, z0), P(x1, y1, z0), P(x1, y1, z1), P(x1, y0, z1));
+  };
+  for (const x of [-0.17, 0.17]) box(x - 0.012, -0.14, -0.012, x + 0.012, 0.14, 0.012, rope);
+  box(-0.19, -0.02, -0.02, 0.19, 0.02, 0.02, wood);
+  return b.build();
+}
 
 /** Leather rein bead (0.24 long along +Z) with a brass stud. */
 export function buildReinBead(): MeshData {
@@ -102,6 +132,9 @@ export class SantaFlight {
   private readonly beads: Entity[] = [];
   private readonly gifts: Entity[] = [];
   private carry: Entity | null = null;
+  private readonly ladderSegs: Entity[] = [];
+  private ladder = 0;
+  private hoverSide: [number, number] = [1, 0];
   private carrying = false;
   private hoverBob = 1;
   private giftNext = 0;
@@ -164,6 +197,7 @@ export class SantaFlight {
     this.santa = make(spec.santa, SANTA_SCALE, true);
     for (let i = 0; i < SPARKLES; i++) this.sparkles.push({ e: make(spec.sparkle, 0, false, 0), age: 0, x: 0, y: -50, z: 0, on: false });
     if (spec.rein !== undefined) for (let i = 0; i < BEADS; i++) this.beads.push(make(spec.rein, 1, false, 0));
+    if (spec.ladder !== undefined) for (let i = 0; i < LADDER_SEGMENTS; i++) this.ladderSegs.push(make(spec.ladder, 1, false, 0));
     if (spec.gifts?.length) {
       for (let i = 0; i < GIFT_POOL; i++) this.gifts.push(make(spec.gifts[i % spec.gifts.length]!, 0, false, 0));
       this.carry = make(spec.gifts[0]!, 0.5, false, 0);
@@ -246,18 +280,19 @@ export class SantaFlight {
     const fl = Math.hypot(fx, fz) || 1;
     fx /= fl;
     fz /= fl;
-    // hover right beside the chimney (side-on, facing the street) with the sleigh floor level with the flue rim,
-    // so Santa can step straight across onto the rim and back
-    const hy = cy - SLEIGH_FLOOR;
-    const sx = cx - fz * 0.82;
-    const sz = cz + fx * 0.82;
+    // hover just above the flue, side-on and facing the street, so the rope ladder from the side rail lands on
+    // the rim edge
+    const hy = cy + LADDER_DROP;
+    this.hoverSide = [-fz, fx];
+    const sx = cx - fz * HOVER_SIDE;
+    const sz = cz + fx * HOVER_SIDE;
     this.hover = [sx, hy, sz];
     this.hoverDir = [fx, fz];
     // the lead stops SLEIGH_BACK ahead of the sleigh along the street direction
     const ex = sx + fx * SLEIGH_BACK;
     const ez = sz + fz * SLEIGH_BACK;
     // straight final approach longer than the team so the sleigh's stop lies on it
-    const approach = SLEIGH_BACK + 4.5;
+    const approach = SLEIGH_BACK + 7;
     const ax = ex - fx * approach;
     const az = ez - fz * approach;
     let cruise = Math.max(hy + 2.6, 6.2);
@@ -266,61 +301,19 @@ export class SantaFlight {
     }
     const hx = Math.sin(this.heading);
     const hz = Math.cos(this.heading);
-    // 1) steer a virtual team with a bounded turn rate (radius ≥ 3.2) towards a point before the approach line,
-    //    sliding onto the line as it closes in; stop once roughly lined up near the line's start A
-    const R_MIN = 3.2;
+    // 1) Dubins path (radius 3.2) from the lead's pose to the runway start A, arriving lined up with the street
     const ds = 0.25;
-    let x = this.lx;
-    let z = this.lz;
-    let h = this.heading;
     let k = 0;
-    const dirH = Math.atan2(fx, fz);
-    for (let guard = 0; guard < PATH_MAX - 120; guard++) {
-      const proj = (x - ax) * fx + (z - az) * fz;
-      const lateral = -(x - ax) * fz + (z - az) * fx;
-      let align = h - dirH;
-      align -= Math.round(align / (Math.PI * 2)) * Math.PI * 2;
-      if (proj > -3.5 && proj < 0.5 && Math.abs(lateral) < 2 && Math.abs(align) < 0.6) break;
-      const back = Math.max(3, Math.min(8, Math.hypot(ax - x, az - z) * 0.6));
-      // carrot: before A on the line, moving onto the line as we get close
-      const tx = ax - fx * back;
-      const tz = az - fz * back;
-      let want = Math.atan2(tx - x, tz - z) - h;
-      if (Math.hypot(tx - x, tz - z) < 1.5) want = dirH - h;
-      want -= Math.round(want / (Math.PI * 2)) * Math.PI * 2;
-      const maxTurn = ds / R_MIN;
-      h += Math.max(-maxTurn, Math.min(maxTurn, want));
-      x += Math.sin(h) * ds;
-      z += Math.cos(h) * ds;
-      this.path[k * 3] = x;
-      this.path[k * 3 + 2] = z;
+    const toMath = (compass: number): number => Math.PI / 2 - compass;
+    const curve = dubinsPath(this.lx, this.lz, toMath(this.heading), ax, az, Math.atan2(fz, fx), 3.2, ds);
+    for (const [px, pz] of curve) {
+      if (k >= PATH_MAX - 80) break;
+      this.path[k * 3] = px;
+      this.path[k * 3 + 2] = pz;
       k++;
     }
-    // 2) Hermite blend from the current point/heading onto the line, landing on it 2 units after A
-    {
-      const bx = ax + fx * 2;
-      const bz = az + fz * 2;
-      const d = Math.hypot(bx - x, bz - z);
-      const m0x = Math.sin(h) * d * 0.5;
-      const m0z = Math.cos(h) * d * 0.5;
-      const m1x = fx * d * 0.5;
-      const m1z = fz * d * 0.5;
-      const n = Math.max(2, Math.ceil(d / ds));
-      for (let i = 1; i <= n && k < PATH_MAX - 60; i++) {
-        const t = i / n;
-        const t2 = t * t;
-        const t3 = t2 * t;
-        const h00 = 2 * t3 - 3 * t2 + 1;
-        const h10 = t3 - 2 * t2 + t;
-        const h01 = -2 * t3 + 3 * t2;
-        const h11 = t3 - t2;
-        this.path[k * 3] = h00 * x + h10 * m0x + h01 * bx + h11 * m1x;
-        this.path[k * 3 + 2] = h00 * z + h10 * m0z + h01 * bz + h11 * m1z;
-        k++;
-      }
-      x = bx;
-      z = bz;
-    }
+    let x = k ? this.path[(k - 1) * 3]! : this.lx;
+    let z = k ? this.path[(k - 1) * 3 + 2]! : this.lz;
     // 3) exact straight run to E: the sleigh stops SLEIGH_BACK behind the lead, right beside the chimney
     {
       const d = Math.hypot(ex - x, ez - z);
@@ -463,33 +456,52 @@ export class SantaFlight {
 
   // ------------------------------------------------------------------------------------------ the visit
   /**
-   * Grounded choreography (owner: "how does he fly back up from the chimney — too fake"): stand up in the sleigh,
-   * carry a present across onto the flue rim, slide down with the arms up, pull back up hand over hand, crouch on
-   * the rim, stand and wave, step back into the sleigh and sit. Santa's feet are always on the sleigh floor, on the
-   * rim, or inside the flue; the sleigh waits right beside the chimney with its floor level with the rim.
+   * Rope-ladder visit (owner: "add rope-ladder logic, fix Santa's height against the chimney"). The sleigh hovers a
+   * little above the flue, a rope ladder unrolls from its side down to the rim, Santa climbs down facing the ladder,
+   * stands on the rim edge with a present, slips into the flue arms up, comes back up hand over hand, crouches onto
+   * the rim, waves, climbs the ladder back into the sleigh and sits; the ladder rolls up. His feet are always on the
+   * sleigh floor, a rung, the rim, or inside the flue.
    */
   private atHouse(dt: number, k: number): void {
     this.timer -= dt * k;
     const roof = this.spec.rooftops[this.order[this.visit % this.order.length]!]!;
     const [cx, cy, cz] = roof.chimney;
+    const [lx, lz] = this.hoverSide; // unit direction from the chimney towards the sleigh
     const seat = this.seat(SEAT_Y);
     const stand = this.seat(SLEIGH_FLOOR, 0.05);
+    const top = this.ladderTop();
+    const rimY = cy + 0.04;
+    const perch: [number, number, number] = [cx + lx * 0.22, rimY, cz + lz * 0.22];
+    const foot: [number, number, number] = [top[0] - lx * 0.12, rimY, top[2] - lz * 0.12];
+    const upper: [number, number, number] = [top[0] - lx * 0.12, stand[1], top[2] - lz * 0.12];
+    const towardSleigh = Math.atan2(lx, lz);
+    const towardFlue = Math.atan2(-lx, -lz);
     const u = (total: number): number => 1 - Math.max(0, this.timer) / total;
-    const walk = (from: [number, number, number], to: [number, number, number], total: number, carry: boolean): void => {
+    const move = (from: [number, number, number], to: [number, number, number], total: number, mode: number, value: number, bump = 0): void => {
       const t = smooth(u(total));
       const px = this.santaX;
+      const py = this.santaY;
       const pz = this.santaZ;
       this.santaX = from[0] + (to[0] - from[0]) * t;
+      this.santaY = from[1] + (to[1] - from[1]) * t + Math.sin(Math.PI * t) * bump;
       this.santaZ = from[2] + (to[2] - from[2]) * t;
-      this.santaY = from[1] + (to[1] - from[1]) * t + Math.sin(Math.PI * t) * 0.06;
-      this.santaRot = Math.atan2(to[0] - from[0], to[2] - from[2]);
-      const d = Math.hypot(this.santaX - px, this.santaZ - pz);
+      const d = Math.hypot(this.santaX - px, this.santaY - py, this.santaZ - pz);
       this.santaPhase += (d / (0.42 * SANTA_SCALE)) * Math.PI;
-      this.santaMode = carry ? RIG.HOLD : RIG.WALK;
-      this.santaValue = Math.min(0.45, (d / Math.max(1e-4, dt)) * 0.55);
+      this.santaMode = mode;
+      this.santaValue = value;
     };
+    const turn = (target: number, rate = 6): void => {
+      let dr = target - this.santaRot;
+      dr -= Math.round(dr / (Math.PI * 2)) * Math.PI * 2;
+      this.santaRot += dr * Math.min(1, dt * rate);
+    };
+    const ladderTime = (): number => Math.max(0.8, (upper[1] - foot[1]) / 0.55);
     switch (this.phase) {
       case 'hover':
+        if (this.timer <= 0) this.next('ladderDown', 0.9);
+        break;
+      case 'ladderDown':
+        this.ladder = smooth(u(0.9));
         if (this.timer <= 0) this.next('standUp', 0.7);
         break;
       case 'standUp': {
@@ -497,30 +509,34 @@ export class SantaFlight {
         this.santaX = seat[0] + (stand[0] - seat[0]) * t;
         this.santaY = seat[1] + (stand[1] - seat[1]) * t;
         this.santaZ = seat[2] + (stand[2] - seat[2]) * t;
-        let dr = Math.atan2(cx - stand[0], cz - stand[2]) - this.santaRot;
-        dr -= Math.round(dr / (Math.PI * 2)) * Math.PI * 2;
-        this.santaRot += dr * Math.min(1, dt * 5);
+        turn(towardFlue);
         this.santaMode = RIG.SIT;
         this.santaValue = 1 - t;
-        this.carrying = t > 0.6;
-        if (this.timer <= 0) this.next('step', 1.1);
+        if (this.timer <= 0) this.next('toLadder', 0.6);
         break;
       }
-      case 'step':
-        walk(stand, [cx, cy, cz], 1.1, true);
-        if (this.timer <= 0) this.next('perch', 0.45);
+      case 'toLadder':
+        move(stand, upper, 0.6, RIG.WALK, 0.3);
+        turn(towardSleigh, 8);
+        if (this.timer <= 0) this.next('climbDown', ladderTime());
         break;
-      case 'perch':
-        this.santaMode = RIG.HOLD;
-        this.santaValue = 0;
-        if (this.timer <= 0) this.next('sink', 1.3);
+      case 'climbDown':
+        move(upper, foot, ladderTime(), RIG.CLIMB, 1);
+        turn(towardSleigh, 10);
+        if (this.timer <= 0) this.next('toRim', 0.6);
+        break;
+      case 'toRim':
+        move(foot, perch, 0.6, RIG.HOLD, 0.25, 0.03);
+        turn(towardFlue, 8);
+        this.carrying = true;
+        if (this.timer <= 0) this.next('sink', 1.5);
         break;
       case 'sink': {
-        const t = u(1.3);
-        this.santaX = cx;
-        this.santaZ = cz;
-        this.santaY = cy - 1.45 * smooth(t);
-        // arms up to squeeze into the flue (CHEER with a fixed phase: no hops)
+        const t = u(1.5);
+        const s = smooth(t);
+        this.santaX = perch[0] + (cx - perch[0]) * Math.min(1, s * 3);
+        this.santaZ = perch[2] + (cz - perch[2]) * Math.min(1, s * 3);
+        this.santaY = rimY - 1.5 * s;
         this.santaMode = t < 0.1 ? RIG.HOLD : RIG.CHEER;
         this.santaValue = t < 0.1 ? 0 : Math.min(1, (t - 0.1) * 6);
         this.santaPhase = 0;
@@ -540,41 +556,50 @@ export class SantaFlight {
         }
         break;
       case 'rise': {
-        // hand over hand: arms up on the rim, the body comes up in two pulls
         const t = u(1.5);
         const pulls = Math.min(1, t * 2) * 0.5 + Math.max(0, t * 2 - 1) * 0.5;
         this.santaX = cx;
         this.santaZ = cz;
-        this.santaY = cy - 1.45 + 0.95 * smooth(pulls);
+        this.santaY = rimY - 1.5 + 1.0 * smooth(pulls);
         this.santaMode = RIG.CHEER;
         this.santaValue = 1;
         this.santaPhase = 0;
-        this.santaRot = Math.atan2(stand[0] - cx, stand[2] - cz);
+        this.santaRot = towardSleigh;
         this.currentState = 'ascending';
         if (this.timer <= 0) this.next('climbOut', 0.9);
         break;
       }
       case 'climbOut': {
-        // haul up onto the rim (crouched), then straighten
         const t = u(0.9);
-        this.santaY = cy - 0.5 + 0.5 * smooth(Math.min(1, t * 1.6));
+        const s = smooth(Math.min(1, t * 1.6));
+        this.santaX = cx + (perch[0] - cx) * s;
+        this.santaZ = cz + (perch[2] - cz) * s;
+        this.santaY = rimY - 0.5 + 0.5 * s;
         this.santaMode = RIG.CROUCH;
         this.santaValue = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
         if (this.timer <= 0) this.next('wave', 0.9);
         break;
       }
-      case 'wave': {
+      case 'wave':
         this.santaMode = RIG.WAVE;
         this.santaValue = Math.sin(Math.PI * u(0.9));
         this.santaPhase += dt * 3;
-        let dr = Math.atan2(1, 1) - this.santaRot;
-        dr -= Math.round(dr / (Math.PI * 2)) * Math.PI * 2;
-        this.santaRot += dr * Math.min(1, dt * 5);
-        if (this.timer <= 0) this.next('stepBack', 1.0);
+        turn(Math.atan2(1, 1), 5);
+        if (this.timer <= 0) this.next('toFoot', 0.5);
         break;
-      }
-      case 'stepBack':
-        walk([cx, cy, cz], stand, 1.0, false);
+      case 'toFoot':
+        move(perch, foot, 0.5, RIG.WALK, 0.25);
+        turn(towardSleigh, 8);
+        if (this.timer <= 0) this.next('climbUp', ladderTime());
+        break;
+      case 'climbUp':
+        move(foot, upper, ladderTime(), RIG.CLIMB, 1);
+        turn(towardSleigh, 10);
+        if (this.timer <= 0) this.next('stepIn', 0.6);
+        break;
+      case 'stepIn':
+        move(upper, stand, 0.6, RIG.WALK, 0.3);
+        turn(this.sleighHeading(), 6);
         if (this.timer <= 0) this.next('sitDown', 0.7);
         break;
       case 'sitDown': {
@@ -582,18 +607,21 @@ export class SantaFlight {
         this.santaX = stand[0] + (seat[0] - stand[0]) * t;
         this.santaY = stand[1] + (seat[1] - stand[1]) * t;
         this.santaZ = stand[2] + (seat[2] - stand[2]) * t;
-        let dr = this.sleighHeading() - this.santaRot;
-        dr -= Math.round(dr / (Math.PI * 2)) * Math.PI * 2;
-        this.santaRot += dr * Math.min(1, dt * 6);
+        turn(this.sleighHeading());
         this.santaMode = RIG.SIT;
         this.santaValue = t;
+        if (this.timer <= 0) this.next('ladderUp', 0.8);
+        break;
+      }
+      case 'ladderUp':
+        this.ladder = 1 - smooth(u(0.8));
         if (this.timer <= 0) {
+          this.ladder = 0;
           this.visit++;
           this.phase = 'leg';
           this.planLeg();
         }
         break;
-      }
       default:
         break;
     }
@@ -614,6 +642,13 @@ export class SantaFlight {
     const T = this.c.Transform;
     const h = T.rotY[s]!;
     return [T.x[s]! - Math.sin(h) * back, T.y[s]! + height, T.z[s]! - Math.cos(h) * back];
+  }
+
+  /** Where the rope ladder hangs from: the sleigh's side rail facing the chimney. */
+  private ladderTop(): [number, number, number] {
+    const s = entityIndex(this.sleigh);
+    const T = this.c.Transform;
+    return [T.x[s]! - this.hoverSide[0] * 0.44, T.y[s]! + 0.92, T.z[s]! - this.hoverSide[1] * 0.44];
   }
 
   // ------------------------------------------------------------------------------------------ pose the team
@@ -651,7 +686,7 @@ export class SantaFlight {
     }
     // Santa: riding on the seat, or at the chimney during a visit
     const se = entityIndex(this.santa);
-    const riding = this.phase === 'leg' || this.phase === 'hover';
+    const riding = this.phase === 'leg' || this.phase === 'hover' || this.phase === 'ladderDown' || this.phase === 'ladderUp';
     if (riding) {
       this.santaX = sx - Math.sin(sh) * 0.2;
       this.santaY = sleighY + 0.43;
@@ -682,7 +717,31 @@ export class SantaFlight {
       }
     }
     this.layoutReins(sx, sleighY, sz, sh, riding);
+    this.layoutLadder();
     void dt;
+  }
+
+  /** Rope ladder from the side rail down to the flue rim, unrolled by `ladder` (0..1). */
+  private layoutLadder(): void {
+    if (!this.ladderSegs.length) return;
+    const T = this.c.Transform;
+    const roof = this.spec.rooftops[this.order[this.visit % Math.max(1, this.order.length)]!];
+    const show = this.ladder > 0.001 && roof !== undefined;
+    const top = show ? this.ladderTop() : [0, 0, 0];
+    const length = show ? Math.max(0, top[1]! - (roof!.chimney[1] + 0.04)) : 0;
+    const visible = length * this.ladder;
+    const rot = this.sleighHeading() - Math.PI / 2;
+    for (let k = 0; k < this.ladderSegs.length; k++) {
+      const i = entityIndex(this.ladderSegs[k]!);
+      const on = show && (k + 1) * RUNG <= visible + RUNG * 0.5 && (k + 0.5) * RUNG <= length;
+      this.c.Renderable.flags[i] = on ? 0b11 : 0;
+      if (!on) continue;
+      T.x[i] = top[0]!;
+      T.y[i] = top[1]! - (k + 0.5) * RUNG;
+      T.z[i] = top[2]!;
+      T.rotY[i] = rot;
+      T.scale[i] = 1;
+    }
   }
 
   /** Gangline from the sleigh front to the lead pair, a trace from each reindeer, two reins in Santa's hands. */
@@ -815,3 +874,107 @@ function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz:
 }
 
 export const SANTA_STEP = STEP;
+
+/**
+ * Shortest bounded-curvature path (Dubins) between two poses in the ground plane; headings are maths angles
+ * (radians from +x towards +z). Returns sample points every `ds` (excluding the start), or null if degenerate.
+ */
+export function dubinsPath(x0: number, z0: number, th0: number, x1: number, z1: number, th1: number, r: number, ds: number): [number, number][] {
+  const TWO_PI = Math.PI * 2;
+  const mod = (a: number): number => ((a % TWO_PI) + TWO_PI) % TWO_PI;
+  const dx = x1 - x0;
+  const dz = z1 - z0;
+  const d = Math.hypot(dx, dz) / r;
+  const theta = mod(Math.atan2(dz, dx));
+  const a = mod(th0 - theta);
+  const b = mod(th1 - theta);
+  const sa = Math.sin(a);
+  const sb = Math.sin(b);
+  const ca = Math.cos(a);
+  const cb = Math.cos(b);
+  const cab = Math.cos(a - b);
+  type Word = { kind: string; t: number; p: number; q: number };
+  const words: Word[] = [];
+  {
+    const p2 = 2 + d * d - 2 * cab + 2 * d * (sa - sb);
+    if (p2 >= 0) {
+      const tmp = Math.atan2(cb - ca, d + sa - sb);
+      words.push({ kind: 'LSL', t: mod(-a + tmp), p: Math.sqrt(p2), q: mod(b - tmp) });
+    }
+  }
+  {
+    const p2 = 2 + d * d - 2 * cab + 2 * d * (sb - sa);
+    if (p2 >= 0) {
+      const tmp = Math.atan2(ca - cb, d - sa + sb);
+      words.push({ kind: 'RSR', t: mod(a - tmp), p: Math.sqrt(p2), q: mod(-b + tmp) });
+    }
+  }
+  {
+    const p2 = -2 + d * d + 2 * cab + 2 * d * (sa + sb);
+    if (p2 >= 0) {
+      const p = Math.sqrt(p2);
+      const tmp = Math.atan2(-ca - cb, d + sa + sb) - Math.atan2(-2, p);
+      words.push({ kind: 'LSR', t: mod(-a + tmp), p, q: mod(-b + tmp) });
+    }
+  }
+  {
+    const p2 = -2 + d * d + 2 * cab - 2 * d * (sa + sb);
+    if (p2 >= 0) {
+      const p = Math.sqrt(p2);
+      const tmp = Math.atan2(ca + cb, d - sa - sb) - Math.atan2(2, p);
+      words.push({ kind: 'RSL', t: mod(a - tmp), p, q: mod(b - tmp) });
+    }
+  }
+  {
+    const tmp = (6 - d * d + 2 * cab + 2 * d * (sa - sb)) / 8;
+    if (Math.abs(tmp) <= 1) {
+      const p = mod(TWO_PI - Math.acos(tmp));
+      const t = mod(a - Math.atan2(ca - cb, d - sa + sb) + p / 2);
+      words.push({ kind: 'RLR', t, p, q: mod(a - b - t + p) });
+    }
+  }
+  {
+    const tmp = (6 - d * d + 2 * cab + 2 * d * (sb - sa)) / 8;
+    if (Math.abs(tmp) <= 1) {
+      const p = mod(TWO_PI - Math.acos(tmp));
+      const t = mod(-a - Math.atan2(ca - cb, d + sa - sb) + p / 2);
+      words.push({ kind: 'LRL', t, p, q: mod(b - a - t + p) });
+    }
+  }
+  if (!words.length) return [];
+  let best = words[0]!;
+  for (const w of words) if (w.t + w.p + w.q < best.t + best.p + best.q) best = w;
+  // sample segment by segment with the exact arc / line formulas
+  const out: [number, number][] = [];
+  let x = x0;
+  let z = z0;
+  let th = th0;
+  const segs: [string, number][] = [[best.kind[0]!, best.t], [best.kind[1]!, best.p], [best.kind[2]!, best.q]];
+  for (const [type, len] of segs) {
+    const L = len * r;
+    const n = Math.max(1, Math.ceil(L / ds));
+    const sx = x;
+    const sz = z;
+    const sth = th;
+    for (let i = 1; i <= n; i++) {
+      const s = (L * i) / n;
+      if (type === 'S') {
+        x = sx + Math.cos(sth) * s;
+        z = sz + Math.sin(sth) * s;
+      } else {
+        const phi = s / r;
+        if (type === 'L') {
+          x = sx + r * (Math.sin(sth + phi) - Math.sin(sth));
+          z = sz - r * (Math.cos(sth + phi) - Math.cos(sth));
+          th = sth + phi;
+        } else {
+          x = sx - r * (Math.sin(sth - phi) - Math.sin(sth));
+          z = sz + r * (Math.cos(sth - phi) - Math.cos(sth));
+          th = sth - phi;
+        }
+      }
+      if (L > 1e-6) out.push([x, z]);
+    }
+  }
+  return out;
+}
