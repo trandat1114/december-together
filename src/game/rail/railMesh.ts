@@ -39,10 +39,23 @@ export const RAIL_ROUTE_INNER: readonly [number, number][] = radii.map((r, i) =>
 const STATION_DEG = 205;
 export const RAIL_STATION = (() => {
   const i = Math.round((STATION_DEG / 360) * SAMPLES) % SAMPLES;
-  const a = (i / SAMPLES) * Math.PI * 2;
-  const r = radii[i]! - 2.2 - 3.4;
-  // local +z points into the town (the building), local -z faces the tracks
-  return { x: Math.cos(a) * r, z: Math.sin(a) * r, rot: Math.atan2(-Math.cos(a), -Math.sin(a)), index: i };
+  // the platform runs along the inner track's real tangent (the rim is lobed, so it is not the circle's tangent)
+  const p = RAIL_ROUTE_INNER[i]!;
+  const a0 = RAIL_ROUTE_INNER[(i - 2 + SAMPLES) % SAMPLES]!;
+  const a1 = RAIL_ROUTE_INNER[(i + 2) % SAMPLES]!;
+  const tl = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]) || 1;
+  const tx = (a1[0] - a0[0]) / tl;
+  const tz = (a1[1] - a0[1]) / tl;
+  // inward normal (towards the town centre)
+  let nx = -tz;
+  let nz = tx;
+  if (nx * -p[0] + nz * -p[1] < 0) {
+    nx = -nx;
+    nz = -nz;
+  }
+  const off = 3.4;
+  // local +z points into the town (the building), local -z faces the tracks; local x runs along them
+  return { x: p[0] + nx * off, z: p[1] + nz * off, rot: Math.atan2(nx, nz), index: i };
 })();
 
 function distanceTo(route: readonly [number, number][], index: number): number {
