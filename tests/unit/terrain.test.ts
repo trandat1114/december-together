@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { TERRAIN } from '../../src/game/firstSnow';
+import { Terrain, samplePath } from '../../src/game/terrain';
+
+describe('Golden Scene terrain', () => {
+  const t = new Terrain(TERRAIN);
+
+  it('is deterministic for a fixed seed', () => {
+    const a = new Terrain(TERRAIN).buildMesh(12, 32);
+    const b = new Terrain(TERRAIN).buildMesh(12, 32);
+    expect(a.vertexCount).toBe(b.vertexCount);
+    expect(new Uint8Array(a.vertexData)).toEqual(new Uint8Array(b.vertexData));
+  });
+
+  it('flattens the cottage yard and the path so props sit on level snow', () => {
+    for (const f of TERRAIN.flats) expect(Math.abs(t.height(f.x, f.z))).toBeLessThan(0.02);
+    const [px, pz] = TERRAIN.path[2]!;
+    expect(t.pathDistance(px, pz)).toBeLessThan(0.05);
+    expect(Math.abs(t.height(px, pz))).toBeLessThan(0.08);
+  });
+
+  it('keeps the irregular rim within a few percent of the authored radius', () => {
+    for (let a = 0; a < Math.PI * 2; a += 0.1) {
+      const r = t.edgeRadius(a);
+      expect(r).toBeGreaterThan(TERRAIN.radius * 0.9);
+      expect(r).toBeLessThan(TERRAIN.radius * 1.1);
+    }
+  });
+
+  it('builds upward-facing snow (normals) and a valid index buffer', () => {
+    const m = t.buildMesh(12, 32);
+    const f = new Float32Array(m.vertexData);
+    // first vertex is the centre of the snow surface
+    expect(f[4]!).toBeGreaterThan(0.9);
+    for (let i = 0; i < m.indexCount; i++) expect(m.indexData[i]!).toBeLessThan(m.vertexCount);
+    expect(m.indexCount % 3).toBe(0);
+  });
+
+  it('resamples the path through its control points', () => {
+    const s = samplePath(TERRAIN.path, 0.25);
+    expect(s[0]).toEqual(TERRAIN.path[0]);
+    expect(s[s.length - 1]).toEqual(TERRAIN.path[TERRAIN.path.length - 1]);
+  });
+});

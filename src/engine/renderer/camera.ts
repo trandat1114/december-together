@@ -95,13 +95,15 @@ export class IsoCamera {
   /** Multiply zoom, keeping the ground point under (ndcX, ndcY) fixed. */
   zoomAt(factor: number, ndcX: number, ndcY: number): void {
     const before = this.groundPointAt(ndcX, ndcY, true);
+    const centre = this.groundPointAt(0, 0, true);
     const z0 = this.target.zoom;
     this.target.zoom = clamp(z0 * factor, this.minZoom, this.maxZoom);
-    if (!before) return;
-    // In orthographic projection the world offset from screen centre scales with 1/zoom.
+    if (!before || !centre) return;
+    // Orthographic: ground offsets from the centre ray scale with 1/zoom. Measure from the ground point under
+    // the centre ray (not the focus, which sits focusY above the ground) so the cursor point stays fixed.
     const s = 1 - z0 / this.target.zoom;
-    this.target.x += (before[0] - this.target.x) * s;
-    this.target.z += (before[2] - this.target.z) * s;
+    this.target.x += (before[0] - centre[0]) * s;
+    this.target.z += (before[2] - centre[2]) * s;
     this.clampTarget();
   }
 
