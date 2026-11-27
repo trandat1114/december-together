@@ -1,0 +1,54 @@
+{
+  "id": "cottage_b",
+  "title": "Lodge Porch",
+  "family": "cottage",
+  "triangles": 3472,
+  "bounds_blender_zup": {
+    "min": [
+      -1.975,
+      -1.958,
+      -0.125
+    ],
+    "max": [
+      2.05,
+      1.689,
+      2.96
+    ]
+  },
+  "size": [
+    4.025,
+    3.647,
+    3.085
+  ],
+  "sockets": [
+    "socket_smoke",
+    "socket_light_porch",
+    "socket_light_win_l",
+    "socket_light_win_r"
+  ],
+  "materials": [
+    "glass_bulb_amber",
+    "glass_bulb_green",
+    "glass_bulb_red",
+    "glass_window",
+    "metal_brass",
+    "snow",
+    "stone",
+    "wood_base",
+    "wood_cranberry",
+    "wood_dark",
+    "wood_pine_paint",
+    "wood_roof_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    4,
+    3
+  ],
+  "tri_budget": [
+    400,
+    1800
+  ],
+  "glb_bytes": 182620,
+  "glb_sha256": "614ce9944b89b46460f0ab7a7d368e1bbefc75f2c24d7cef73e0d479b937cdd2"
+}

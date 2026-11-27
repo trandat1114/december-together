@@ -1,0 +1,54 @@
+{
+  "id": "cottage_a",
+  "title": "Hearth Gable",
+  "family": "cottage",
+  "triangles": 3808,
+  "bounds_blender_zup": {
+    "min": [
+      -1.567,
+      -1.68,
+      -0.134
+    ],
+    "max": [
+      1.584,
+      1.33,
+      3.76
+    ]
+  },
+  "size": [
+    3.151,
+    3.01,
+    3.894
+  ],
+  "sockets": [
+    "socket_smoke",
+    "socket_light_door",
+    "socket_light_win_front",
+    "socket_light_win_side"
+  ],
+  "materials": [
+    "glass_lamp",
+    "glass_window",
+    "metal_brass",
+    "plaster",
+    "snow",
+    "stone",
+    "stone_warm",
+    "wood_base",
+    "wood_cranberry",
+    "wood_dark",
+    "wood_pine_paint",
+    "wood_roof_cranberry"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    3,
+    3
+  ],
+  "tri_budget": [
+    400,
+    1800
+  ],
+  "glb_bytes": 176084,
+  "glb_sha256": "dc5364388e869155186d3fdbc44ad939271fcb8fd464c28733d56c99a7a52058"
+}

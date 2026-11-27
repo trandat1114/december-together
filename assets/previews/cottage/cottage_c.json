@@ -1,0 +1,56 @@
+{
+  "id": "cottage_c",
+  "title": "Crooked Lantern",
+  "family": "cottage",
+  "triangles": 3136,
+  "bounds_blender_zup": {
+    "min": [
+      -1.327,
+      -1.515,
+      -0.125
+    ],
+    "max": [
+      1.533,
+      1.457,
+      4.02
+    ]
+  },
+  "size": [
+    2.86,
+    2.972,
+    4.145
+  ],
+  "sockets": [
+    "socket_smoke",
+    "socket_light_door",
+    "socket_light_win_up",
+    "socket_light_win_side"
+  ],
+  "materials": [
+    "glass_bulb_amber",
+    "glass_bulb_green",
+    "glass_bulb_red",
+    "glass_lamp",
+    "glass_window",
+    "metal_brass",
+    "plaster",
+    "snow",
+    "stone",
+    "stone_warm",
+    "wood_base",
+    "wood_cranberry",
+    "wood_dark",
+    "wood_roof_pine"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    3,
+    3
+  ],
+  "tri_budget": [
+    400,
+    1800
+  ],
+  "glb_bytes": 167412,
+  "glb_sha256": "eed4daa74573482c228c10b97c8e4a1d13240553dc7e1459ce1c916bcf9f5a59"
+}

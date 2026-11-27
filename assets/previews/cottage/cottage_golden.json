@@ -1,0 +1,56 @@
+{
+  "id": "cottage_golden",
+  "title": "Crooked Lantern (golden candidate)",
+  "family": "cottage",
+  "triangles": 1952,
+  "bounds_blender_zup": {
+    "min": [
+      -1.428,
+      -1.495,
+      0.0
+    ],
+    "max": [
+      1.516,
+      1.345,
+      3.833
+    ]
+  },
+  "size": [
+    2.944,
+    2.84,
+    3.833
+  ],
+  "sockets": [
+    "socket_smoke",
+    "socket_light_door",
+    "socket_light_win_up",
+    "socket_light_win_side"
+  ],
+  "materials": [
+    "glass_bulb_amber",
+    "glass_bulb_green",
+    "glass_bulb_red",
+    "glass_lamp",
+    "glass_window",
+    "metal_brass",
+    "plaster",
+    "snow",
+    "stone",
+    "stone_warm",
+    "wood_base",
+    "wood_cranberry",
+    "wood_dark",
+    "wood_roof_pine"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    3,
+    3
+  ],
+  "tri_budget": [
+    400,
+    1800
+  ],
+  "glb_bytes": 159140,
+  "glb_sha256": "a46950af04dbd14d42272b2cf0719c5077cade6adb77709fe87585163349b18a"
+}
