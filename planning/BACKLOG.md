@@ -1,6 +1,6 @@
 # Execution backlog — critical path first
 
-All entries are **not started / not verified** in this starter. Claude updates status only with evidence. P0 is the first vertical slice, P1 is release expansion. Tasks can overlap only when file/scene ownership is independent. Dates are target windows, not promises.
+Status as of 2026-11-27 (evidence: [REPORT-2026-11-27.md](REPORT-2026-11-27.md)): **done** DT-01–04, DT-06, DT-09–12 · **first pass** DT-08 · **awaiting owner approval** DT-05, DT-07, DT-13 (scored 78/100 = refine) · **not started** DT-14–19. Claude updates status only with evidence. P0 is the first vertical slice, P1 is release expansion. Tasks can overlap only when file/scene ownership is independent. Dates are target windows, not promises.
 
 | ID | Priority / lead | Dependency | Acceptance evidence |
 |---|---|---|---|

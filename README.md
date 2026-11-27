@@ -3,7 +3,15 @@
 
 A premium cozy Christmas miniature village: original stylized low-poly art, orthographic isometric 2.5D, continuous snowfall, warm windows, Christmas instrumental music, full-canvas interaction, native WebGPU/WGSL and data-oriented ECS. Claude leads and implements; Codex executes scoped tasks; Blender is the art production environment. Target: Christmas 2026.
 
-**Status:** lean implementation starter, not a playable game. No engine, GLB, audio recording, benchmark result or verified MCP installation is shipped. Begin with [START_HERE.md](START_HERE.md).
+**Status (2026-11-27):** Golden Scene "The First Snow" runs in the browser on native WebGPU (cottage, hero tree, forest, lanterns, GPU snowfall, smoke, canvas UI, procedural music). Golden art is **awaiting owner approval**. Measured numbers, limitations and open decisions are in [planning/REPORT-2026-11-27.md](planning/REPORT-2026-11-27.md). Start with [START_HERE.md](START_HERE.md).
+
+```powershell
+npm ci
+npm run dev        # http://localhost:5173 (needs a WebGPU browser: Chrome/Edge 113+)
+npm test           # unit tests;  npx playwright test  # browser tests (Edge)
+npm run build      # dist/ ; DT_BASE=/december-together/ for GitHub Pages
+```
+Benchmark lab (opt-in): `http://localhost:5173/benchmark.html`. Assets: `tools/asset-factory/` (Blender 5.3, `blender -b --python`).
 
 ## Authoritative documents
 - [Product and scope](docs/PRODUCT.md)
