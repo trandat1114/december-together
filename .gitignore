@@ -16,3 +16,4 @@ tests/e2e/.results/
 playwright-report/
 tests/e2e/.results/
 playwright-report/
+__pycache__/
