@@ -36,6 +36,8 @@ const BOYS = ['Tí', 'Bin', 'Cốm', 'Bơ', 'Nấm', 'Su', 'Tũn', 'Bi'];
 const GIRLS = ['Bé Na', 'Bông', 'Mít', 'Kem', 'Thỏ', 'Mây', 'Sóc', 'Na Na'];
 const HEAD_TOP = 1.62;
 const LANE = 0.62;
+/** outer lane of the wide roundabout (bikes ride further out, at half - 0.35) */
+export const RING_LANE = 0.95;
 
 export function installLife(scene: FirstSnowScene): VillageLife | null {
   const mesh = (id: string): number | undefined => scene.meshId(id);
@@ -108,7 +110,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     const r1b = addRoad(R1.lane(LANE, -1));
     const r2f = addRoad(R2.lane(LANE, 1));
     const r2b = addRoad(R2.lane(LANE, -1));
-    const rg = addRoad(ring.lane(LANE, -1), scene.spots.busStop);
+    const rg = addRoad(ring.lane(RING_LANE, -1), scene.spots.busStop);
     const push = (m: number | undefined, road: number, startT: number, speed: number, s: number, isBus = false): void => {
       if (m !== undefined) cars.push({ mesh: m, speed, seed: s, startT, road, bus: isBus });
     };
@@ -145,7 +147,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     const road = NET.road(cy.road);
     const bm = mesh(cy.bike);
     if (!road || bm === undefined) return [];
-    return [{ bike: bm, rider: { mesh: pick(cy.rider[1]), scale: 0.72 }, passenger: { mesh: pick(cy.passenger[1]), scale: 0.7 }, lane: road.lane(0.98, cy.dir), speed: cy.speed, startT: cy.startT }];
+    return [{ bike: bm, rider: { mesh: pick(cy.rider[1]), scale: 0.72 }, passenger: { mesh: pick(cy.passenger[1]), scale: 0.7 }, lane: road.lane(road.spec.id === 'ring' ? road.half - 0.35 : 0.98, cy.dir), speed: cy.speed, startT: cy.startT }];
   });
   const bikes = bikeSpecs.length ? new Bicycles(scene.world, scene.c, ground, bikeSpecs, (x, z) => lifeRef.onBikeBell?.(x, z)) : null;
 
@@ -198,7 +200,8 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   const everyone = [villagers, ...islanders];
   // ---- pigeons round the town square and the park benches; they come to anyone feeding them
   const pigeonMesh = mesh('pigeon_a');
-  const homes = [{ x: 2.6, z: 2.6, r: 1.2 }, { x: -2.8, z: 2.2, r: 1.0 }, { x: 2.2, z: -2.9, r: 1.0 }, ...['market', 'hamlet'].map((id) => scene.islandSpots[id]?.hub).filter((h): h is [number, number] => !!h).map(([x, z]) => ({ x: x + 1.5, z: z + 1.5, r: 1.2 }))];
+  const onPlaza = (deg: number, r: number): [number, number] => [Math.cos((deg * Math.PI) / 180) * r, Math.sin((deg * Math.PI) / 180) * r];
+  const homes = [...[[40, 7], [160, 7], [280, 7], [100, 10.5]].map(([d, r]) => onPlaza(d!, r!)).map(([x, z]) => ({ x, z, r: 1.3 })), ...['market', 'hamlet'].map((id) => scene.islandSpots[id]?.hub).filter((h): h is [number, number] => !!h).map(([x, z]) => ({ x: x + 1.5, z: z + 1.5, r: 1.2 }))];
   const pigeons = pigeonMesh !== undefined ? new Pigeons(scene.world, scene.c, pigeonMesh, homes, 22, ground, 31) : null;
   const everyoneEntities = everyone.flatMap((v) => [...v.entities]);
   const feedXZ = new Float32Array(16);

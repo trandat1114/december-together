@@ -67,13 +67,13 @@ export class IsoCamera {
   }
 
   rebuild(): void {
-    const dist = 60;
+    const dist = 200;
     const t: Vec3 = [this.current.x, this.focusY, this.current.z];
     const eye: Vec3 = [t[0] - this.forward[0] * dist, t[1] - this.forward[1] * dist, t[2] - this.forward[2] * dist];
     lookAt(this.view, eye, t, [0, 1, 0]);
     const hh = this.halfHeight;
     const hw = hh * this.aspect;
-    ortho(this.proj, -hw, hw, -hh, hh, 1, 140);
+    ortho(this.proj, -hw, hw, -hh, hh, 1, 420);
     multiply(this.viewProj, this.proj, this.view);
     invert(this.invViewProj, this.viewProj);
   }

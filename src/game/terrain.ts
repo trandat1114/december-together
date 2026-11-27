@@ -24,7 +24,10 @@ export interface TerrainLayout {
 
 /** Irregular rim radius of an island (shared by the terrain and the world plan before terrains exist). */
 export function edgeRadiusOf(R: number, seed: number, theta: number): number {
-  return R * (1 + 0.035 * Math.sin(3 * theta + 1.1) + 0.025 * Math.sin(7 * theta + 0.4) + 0.02 * fbm(Math.cos(theta) * 2, Math.sin(theta) * 2, seed + 77, 2));
+  // broad lobes (phases from the seed; the main island's are authored so the camera side bulges) + fine wobble
+  const [p1, p2, p3] = seed === 1225 ? [0.7, -1.22, 2.0] : [(seed * 0.731) % 6.283, (seed * 1.37) % 6.283, (seed * 2.11) % 6.283];
+  const lobes = 0.07 * Math.sin(theta + p1) + 0.045 * Math.sin(2 * theta + p2) + 0.03 * Math.sin(3 * theta + p3);
+  return R * (1 + lobes + 0.03 * Math.sin(5 * theta + 1.1 + seed) + 0.02 * Math.sin(7 * theta + 0.4) + 0.02 * fbm(Math.cos(theta) * 2, Math.sin(theta) * 2, seed + 77, 2));
 }
 
 const SNOW = hexToRgb8('#D8E5EF');

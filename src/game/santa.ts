@@ -59,7 +59,9 @@ const TRAIL_STEP = 0.08;
 const TRAIL_LEN = 256;
 const PATH_MAX = 512;
 const SPARKLES = 40;
-const BEADS = 96;
+const BEADS = 240;
+/** spacing of the rope beads (each 0.11 long, so neighbours overlap into a continuous cord) */
+const BEAD_STEP = 0.075;
 const GIFT_POOL = 24;
 const REINDEER_SCALE = 0.62;
 /** height of the sleigh floor (where Santa stands) above the sleigh origin; seated origin is 0.435 */
@@ -97,8 +99,40 @@ export function buildLadderSegment(): MeshData {
   return b.build();
 }
 
-/** Leather rein bead (0.24 long along +Z) with a brass stud. */
+/** Gold harness-cord bead (0.11 long along +Z, octagonal, tapered ends) — the reference's golden traces. */
 export function buildReinBead(): MeshData {
+  const b = new MeshBuilder();
+  const cord = hexToRgb8('#E0AE48');
+  const shade = hexToRgb8('#C08C30');
+  const sides = 8;
+  const r = 0.019;
+  const rings: [number, number][] = [[-0.055, 0.6], [-0.035, 1], [0.035, 1], [0.055, 0.6]];
+  const ring = (z: number, k: number): number[][] => Array.from({ length: sides }, (_, j) => {
+    const a = (j / sides) * Math.PI * 2;
+    return [Math.cos(a) * r * k, Math.sin(a) * r * k, z];
+  });
+  const pts = rings.map(([z, k]) => ring(z, k));
+  for (let ri = 0; ri < pts.length - 1; ri++) {
+    for (let j = 0; j < sides; j++) {
+      const j1 = (j + 1) % sides;
+      const c = j % 2 === 0 ? cord : shade;
+      b.flatTri(pts[ri]![j]!, pts[ri + 1]![j]!, pts[ri + 1]![j1]!, c, MATERIAL.fabric);
+      b.flatTri(pts[ri]![j]!, pts[ri + 1]![j1]!, pts[ri]![j1]!, c, MATERIAL.fabric);
+    }
+  }
+  for (const [end, dir] of [[0, -1], [pts.length - 1, 1]] as [number, number][]) {
+    const tip = [0, 0, rings[end]![0] + dir * 0.004];
+    for (let j = 0; j < sides; j++) {
+      const j1 = (j + 1) % sides;
+      if (dir > 0) b.flatTri(pts[end]![j]!, pts[end]![j1]!, tip, cord, MATERIAL.fabric);
+      else b.flatTri(pts[end]![j1]!, pts[end]![j]!, tip, cord, MATERIAL.fabric);
+    }
+  }
+  return b.build();
+}
+
+/** Former leather bead (kept for reference meshes; unused). */
+function buildLeatherBead(): MeshData {
   const b = new MeshBuilder();
   const leather = hexToRgb8('#6B2E28');
   const brass = hexToRgb8('#E2B45A');
@@ -744,57 +778,73 @@ export class SantaFlight {
     }
   }
 
-  /** Gangline from the sleigh front to the lead pair, a trace from each reindeer, two reins in Santa's hands. */
+  /**
+   * Harness as in the owner's reference: each column of reindeer has its own gold trace. It leaves the sleigh's
+   * front corner, sags up to the nearest reindeer's hip, runs taut along its flank to the collar, then sags forward
+   * to the next reindeer's hip, and so on to the lead. Two reins run from Santa's hands to the bridles of the pair
+   * nearest the sleigh (tied to the dash while he is out). Pair 0 is nearest the sleigh, pair 3 leads.
+   */
   private layoutReins(sx: number, sy: number, sz: number, sh: number, riding: boolean): void {
     if (!this.beads.length) return;
     let n = 0;
     const T = this.c.Transform;
-    const put = (ax: number, ay: number, az: number, bx: number, by: number, bz: number): void => {
-      const len = Math.hypot(bx - ax, bz - az);
-      const count = Math.max(1, Math.round(len / 0.24));
-      const rot = Math.atan2(bx - ax, bz - az);
+    const put = (a: readonly number[], b: readonly number[], sag: number): void => {
+      const len = Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!);
+      const count = Math.max(1, Math.round(len / BEAD_STEP));
       for (let k = 0; k < count && n < this.beads.length; k++) {
-        const t = (k + 0.5) / count;
+        const t0 = k / count;
+        const t1 = (k + 1) / count;
+        const tm = (k + 0.5) / count;
+        const x0 = a[0]! + (b[0]! - a[0]!) * t0;
+        const z0 = a[2]! + (b[2]! - a[2]!) * t0;
+        const x1 = a[0]! + (b[0]! - a[0]!) * t1;
+        const z1 = a[2]! + (b[2]! - a[2]!) * t1;
         const i = entityIndex(this.beads[n++]!);
-        T.x[i] = ax + (bx - ax) * t;
-        T.y[i] = ay + (by - ay) * t - Math.sin(Math.PI * t) * 0.05;
-        T.z[i] = az + (bz - az) * t;
-        T.rotY[i] = rot;
+        T.x[i] = (x0 + x1) / 2;
+        T.y[i] = a[1]! + (b[1]! - a[1]!) * tm - Math.sin(Math.PI * tm) * sag;
+        T.z[i] = (z0 + z1) / 2;
+        T.rotY[i] = Math.atan2(x1 - x0, z1 - z0);
         T.scale[i] = 1;
         this.c.Renderable.flags[i] = 0b11;
       }
     };
+    const slack = (a: readonly number[], b: readonly number[]): number => Math.min(0.12, 0.07 * Math.hypot(b[0]! - a[0]!, b[2]! - a[2]!));
+    /** point on a reindeer: forward / up / outward (towards its column's outer side) in model units × scale */
+    const on = (e: number, fwd: number, up: number, out: number, outward: number): number[] => {
+      const h = T.rotY[e]!;
+      const ox = Math.cos(h) * out * outward;
+      const oz = -Math.sin(h) * out * outward;
+      return [T.x[e]! + Math.sin(h) * fwd + ox, T.y[e]! + up, T.z[e]! + Math.cos(h) * fwd + oz];
+    };
     const fx = Math.sin(sh);
     const fz = Math.cos(sh);
-    const frontX = sx + fx * 1.05;
-    const frontZ = sz + fz * 1.05;
-    const frontY = sy + 0.62;
-    // gangline through the pairs' centres
-    let px = frontX;
-    let py = frontY;
-    let pz = frontZ;
-    for (let pair = REINDEER / 2 - 1; pair >= 0; pair--) {
-      const a = entityIndex(this.deer[pair * 2]!);
-      const b = entityIndex(this.deer[pair * 2 + 1]!);
-      const mx = (T.x[a]! + T.x[b]!) / 2;
-      const mz = (T.z[a]! + T.z[b]!) / 2;
-      const my = (T.y[a]! + T.y[b]!) / 2 + 0.46;
-      // harness point a little behind the chest
-      const h = T.rotY[a]!;
-      const cx = mx - Math.sin(h) * 0.05;
-      const cz = mz - Math.cos(h) * 0.05;
-      put(px, py, pz, cx, my, cz);
-      // traces to both reindeer collars
-      for (const e of [a, b]) put(cx, my, cz, T.x[e]! + Math.sin(h) * 0.15, T.y[e]! + 0.48, T.z[e]! + Math.cos(h) * 0.15);
-      px = cx;
-      py = my;
-      pz = cz;
+    const rx = Math.cos(sh);
+    const rz = -Math.sin(sh);
+    const pairs = REINDEER / 2;
+    for (const column of [0, 1]) {
+      const outward = column === 0 ? -1 : 1; // deer[2p] stand on the left (-right), deer[2p+1] on the right
+      let prev = [sx + fx * 0.95 + rx * outward * 0.3, sy + 0.5, sz + fz * 0.95 + rz * outward * 0.3];
+      for (let pair = 0; pair < pairs; pair++) {
+        const e = entityIndex(this.deer[pair * 2 + column]!);
+        const hip = on(e, -0.17, 0.36, 0.155, outward);
+        const flank = on(e, 0.06, 0.38, 0.16, outward);
+        const collar = on(e, 0.17, 0.45, 0.08, outward);
+        put(prev, hip, slack(prev, hip));
+        put(hip, flank, 0);
+        put(flank, collar, 0);
+        prev = collar;
+      }
     }
-    // reins from Santa's hands to the sleigh front
-    if (riding) {
-      const rx = Math.cos(sh);
-      const rz = -Math.sin(sh);
-      for (const side of [-0.12, 0.12]) put(this.santaX + fx * 0.22 + rx * side, this.santaY + 0.42, this.santaZ + fz * 0.22 + rz * side, frontX + rx * side * 0.5, frontY, frontZ + rz * side * 0.5);
+    // reins: Santa's hands (or the dash ring) to the bridles of the pair nearest the sleigh
+    const dash = [sx + fx * 0.9, sy + 0.78, sz + fz * 0.9];
+    for (const column of [0, 1]) {
+      const outward = column === 0 ? -1 : 1;
+      const e = entityIndex(this.deer[column]!);
+      const bridle = on(e, 0.3, 0.56, 0.06, outward);
+      const from = riding
+        ? [this.santaX + fx * 0.24 + rx * outward * 0.12, this.santaY + 0.42, this.santaZ + fz * 0.24 + rz * outward * 0.12]
+        : [dash[0]! + rx * outward * 0.1, dash[1]!, dash[2]! + rz * outward * 0.1];
+      put(from, bridle, slack(from, bridle) * 0.6);
     }
     for (let k = n; k < this.beads.length; k++) this.c.Renderable.flags[entityIndex(this.beads[k]!)] = 0;
   }

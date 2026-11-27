@@ -17,7 +17,10 @@ import { MAX_LIGHTS, hexLinear } from '../engine/renderer/frame';
 import { MeshBuilder, type MeshData } from '../engine/renderer/meshBuilder';
 import type { DrawRange, Renderer } from '../engine/renderer/renderer';
 import {
+  boulevardR,
   ISLANDS,
+  RING_WALK,
+  RING_WIDTH,
   PLAZA_R,
   RING_R,
   ROADS,
@@ -30,6 +33,7 @@ import {
   buildSnowAngel,
   islandById,
   islandLayout,
+  islandPolar,
   polar,
   type IslandKind,
   type IslandSpec,
@@ -64,17 +68,16 @@ export const rotate = (x: number, z: number, rot: number): [number, number] => [
 export const NET = new RoadNet(ROADS);
 /** Zebra crossings: [road, island, degrees, radius] (polar around the island centre). */
 const CROSSINGS: [string, IslandKind, number, number][] = [
-  ['ring', 'main', 45, RING_R], ['ring', 'main', 110, RING_R], ['ring', 'main', 205, RING_R], ['ring', 'main', 295, RING_R],
-  ['R1', 'main', 330, 15.6], ['R1', 'main', 14, 17], ['R2', 'main', 140, 15.2], ['R2', 'main', 172, 15.6],
-  ['crescent', 'main', 232, 18], ['crescent', 'main', 268, 18],
-  ['R1', 'market', 243, 7], ['R1', 'hamlet', 157, 5.5], ['R1', 'workshop', 75, 6],
-  ['R2', 'forest', 56, 6.5], ['R2', 'lake', 318, 7.2], ['R2', 'farm', 246, 7],
+  ...[27, 52, 96, 118, 143, 196, 228, 271, 309, 336].map((d): [string, IslandKind, number, number] => ['ring', 'main', d, RING_R]),
+  ...([['boulevardFront', 12], ['boulevardFront', 71], ['boulevardFront', 92], ['boulevardBack', 186], ['boulevardBack', 229], ['boulevardBack', 263],
+    ['R1', 307], ['R1', 328], ['R2', 124], ['R2', 151]] as [string, number][]).map(([id, d]): [string, IslandKind, number, number] => [id, 'main', d, boulevardR(d)]),
+  ['avenueFront', 'main', 47, 30], ['avenueWest', 'main', 137, 31], ['avenueEast', 'main', 314, 30],
 ];
 for (const [road, isl, deg, r] of CROSSINGS) {
   const I = islandById(isl);
   const R = NET.road(road);
   if (!R) continue;
-  const [x, z] = polar(deg, r, I.cx, I.cz);
+  const [x, z] = isl === 'main' ? polar(deg, r) : islandPolar(isl, deg, r);
   let best = R.samples[0]!;
   for (const p of R.samples) if (Math.hypot(p.x - x, p.z - z) < Math.hypot(best.x - x, best.z - z)) best = p;
   NET.crossings.push({ road, s: best.s });
@@ -97,21 +100,23 @@ function linesNear(spec: IslandSpec): [number, number][][] {
   return out;
 }
 
+/** Main island plan (radius 68): plaza r 14, roundabout, inner circle of civic buildings, park on the camera side. */
 export const LAYOUT = {
-  pond: { cx: polar(62, 14.2)[0], cz: polar(62, 14.2)[1], rx: 3.4, rz: 2.1 },
-  snowball: { a: polar(26, 12.2), b: polar(40, 15.6) },
-  stall: polar(75, 3.25),
-  stall2: polar(195, 3.25),
-  brazier: polar(15, 3.3),
-  church: { deg: 250, r: 12.8 },
-  busStop: 92,
+  pond: { cx: polar(82, 28)[0], cz: polar(82, 28)[1], rx: 6.5, rz: 4.2 },
+  snowball: { a: polar(8, 25), b: polar(24, 31) },
+  stalls: [30, 75, 120, 165, 210, 255, 300, 345] as number[],
+  braziers: [45, 225] as number[],
+  church: { deg: 225 },
+  busStop: 90,
   /** playground: two swing frames [degrees, radius] facing out towards the camera side */
-  swings: [[100, 12.2], [114, 12.9]] as [number, number][],
-  /** Mỹ Ngọc and Thùy Trang's snowball duel, beside the swings */
-  duel: { a: polar(84, 17.2), b: polar(98, 17.6) },
+  swings: [[108, 23.5], [118, 25.5]] as [number, number][],
+  /** Mỹ Ngọc and Thùy Trang's snowball duel, beside the playground */
+  duel: { a: polar(56, 22.5), b: polar(62, 31) },
   /** open snow for snow angels */
-  angels: [[46, 18.8], [60, 19.6]] as [number, number][],
+  angels: [[30, 36], [100, 35], [122, 35.5]] as [number, number][],
 } as const;
+
+const ROAD_HALF_WALK = RING_WIDTH / 2 + RING_WALK;
 
 /** Swing bar height and seat offsets (tools/asset-factory/playground.py). */
 const SWING_BAR = 2.0;
@@ -128,24 +133,33 @@ export interface SwingSeatSpot {
 }
 
 /** Fields: [degrees, radius, width, depth] around the island centre (flattened ground under each). */
-const MAIN_FIELDS: [number, number, number, number][] = [[52, 22.4, 6.2, 3.6], [76, 21.8, 4.6, 3.2]];
+const MAIN_FIELDS: [number, number, number, number][] = [[9, 55, 9.5, 5], [33, 60, 6, 4], [61, 55, 7, 5.5], [92, 61, 8.5, 4.2], [76, 64, 4.5, 3.5]];
 const FARM_FIELDS: [number, number, number, number][] = [[40, 6.5, 6.4, 4.2], [95, 8.5, 5.6, 4.0], [150, 7.6, 5.0, 3.6]];
-const fieldFlats = (list: [number, number, number, number][]): { x: number; z: number; r: number }[] =>
-  list.map(([deg, r, w, d]) => ({ x: polar(deg, r)[0], z: polar(deg, r)[1], r: Math.hypot(w, d) / 2 / 0.75 + 0.4 }));
+/** Local polar on a satellite with its layout rotation, relative to the island centre (for terrain layouts). */
+const localRot = (id: IslandKind, deg: number, r: number): [number, number] => {
+  const I = islandById(id);
+  const [x, z] = islandPolar(id, deg, r);
+  return [x - I.cx, z - I.cz];
+};
+const fieldFlats = (list: [number, number, number, number][], id: IslandKind = 'main'): { x: number; z: number; r: number }[] =>
+  list.map(([deg, r, w, d]) => {
+    const [x, z] = id === 'main' ? polar(deg, r) : localRot(id, deg, r);
+    return { x, z, r: Math.hypot(w, d) / 2 / 0.75 + 0.4 };
+  });
 
 const EXTRA: Partial<Record<IslandKind, Partial<TerrainLayout>>> = {
   main: {
-    flats: [{ x: 0, z: 0, r: 14 }, ...fieldFlats(MAIN_FIELDS)],
-    pond: { cx: LAYOUT.pond.cx, cz: LAYOUT.pond.cz, rx: LAYOUT.pond.rx, rz: LAYOUT.pond.rz, rot: 0.5, depth: 0.45 },
+    flats: [{ x: 0, z: 0, r: 46 }, ...fieldFlats(MAIN_FIELDS)],
+    pond: { cx: LAYOUT.pond.cx, cz: LAYOUT.pond.cz, rx: LAYOUT.pond.rx, rz: LAYOUT.pond.rz, rot: 0.4, depth: 0.45 },
     paths: [
-      [polar(62, 9.0), polar(60, 10.6), polar(44, 11.4), polar(30, 14.4)],
-      [polar(60, 10.6), polar(84, 11.2), polar(92, 13.5)],
+      [polar(72, RING_R + 3.2), polar(67, 24), polar(57, 28), polar(61, 34.5), polar(79, 36), polar(99, 34.5), polar(106, 29.5), polar(99, 24), polar(86, RING_R + 3.2)],
+      [polar(17, RING_R + 3.2), polar(15, 25.5), polar(27, 30.5), polar(40, 31.5)],
     ],
   },
-  farm: { flats: [{ x: 0, z: 0, r: 5 }, ...fieldFlats(FARM_FIELDS)] },
-  lake: { pond: { cx: polar(150, 4)[0], cz: polar(150, 4)[1], rx: 6.6, rz: 4.4, rot: -0.5, depth: 0.45 } },
+  farm: { flats: [{ x: 0, z: 0, r: 5 }, ...fieldFlats(FARM_FIELDS, 'farm')] },
+  lake: { pond: { cx: localRot('lake', 150, 4)[0], cz: localRot('lake', 150, 4)[1], rx: 6.6, rz: 4.4, rot: -0.5, depth: 0.45 } },
   forest: {
-    mesas: [{ cx: polar(232, 6.2)[0], cz: polar(232, 6.2)[1], r: 3.6, h: 1.8, seed: 9 }],
+    mesas: [{ cx: localRot('forest', 232, 6.2)[0], cz: localRot('forest', 232, 6.2)[1], r: 3.6, h: 1.8, seed: 9 }],
     stairs: [{ mesa: 0, angle: Math.PI / 4, width: 1.1 }],
   },
 };
@@ -155,7 +169,7 @@ export const SATELLITES: { spec: IslandSpec; terrain: Terrain }[] = ISLANDS.filt
 
 const LIGHT_HEX = '#F6B85D';
 const FIRE_HEX = '#FF9A4A';
-const MAX_SCENE_LIGHTS = 512;
+const MAX_SCENE_LIGHTS = 1024;
 
 interface Cluster {
   x: number;
@@ -251,7 +265,7 @@ export class FirstSnowScene {
     for (const spec of ISLANDS) {
       const T = TERRAINS[spec.id];
       const big = spec.id === 'main';
-      this.spawn(renderer.addMesh(T.buildMesh(big ? 84 : 48, big ? 192 : 120), `terrain-${spec.id}`), spec.cx, 0, spec.cz);
+      this.spawn(renderer.addMesh(T.buildMesh(big ? 150 : 48, big ? 340 : 120), `terrain-${spec.id}`), spec.cx, 0, spec.cz);
       if (T.layout.pond) this.spawn(renderer.addMesh(T.land.buildIce(), `ice-${spec.id}`), spec.cx, 0, spec.cz);
       if (T.layout.mesas?.length) this.spawn(renderer.addMesh(T.land.buildCliffs(), `cliffs-${spec.id}`), spec.cx, 0, spec.cz);
       if (T.layout.paths.length) this.spawn(renderer.addMesh(T.buildPathStones(), `paths-${spec.id}`), spec.cx, 0, spec.cz);
@@ -295,7 +309,7 @@ export class FirstSnowScene {
     this.avenueTrees();
     for (const spec of ISLANDS) {
       this.isl = spec;
-      this.rimForest(spec.id === 'main' ? 70 : spec.id === 'forest' ? 46 : 26, spec.seed * 7 + 3);
+      this.rimForest(spec.id === 'main' ? 320 : spec.id === 'forest' ? 46 : 26, spec.seed * 7 + 3);
     }
     this.isl = islandById('main');
     weather.setSmokeEmitters(this.pickSmoke());
@@ -415,60 +429,69 @@ export class FirstSnowScene {
   }
 
   // ------------------------------------------------------------------------------------------ main island
-  /** Round town square inside the roundabout: the Christmas tree, two stalls, a brazier, benches, lamps. */
+  /** Big round town square (r 14): the tree, a ring of market stalls, two braziers, benches, lamps, gifts. */
   private layoutPlaza(): void {
     this.spawn(this.renderer.addMesh(buildRoundPlaza(PLAZA_R, 77), 'plaza'), 0, 0, 0);
-    this.placeWithSockets('herotree_a', 0, 0, 0.2, 1, { lightRadius: 3.0, lightIntensity: 1.3 }, 2.3);
-    const gifts: [string, number, number, number, number][] = [
-      ['gift_a', 1.3, 1.5, 0.3, 1], ['gift_b', 1.8, 0.7, -0.4, 1], ['gift_c', 0.6, 1.9, 0.9, 1], ['gift_a', 2.0, 1.5, 1.2, 0.75],
-      ['gift_c', -1.4, 1.4, -0.2, 0.85], ['gift_b', 1.5, -1.3, 0.5, 0.9],
-    ];
-    for (const [id, x, z, r, s] of gifts) this.place(id, x, z, r, s);
-    const [sx, sz] = LAYOUT.stall;
-    const sr = facing(sx, sz, 14, 14);
-    this.placeWithSockets('stall_a', sx, sz, sr, 1, { lightRadius: 2.6, lightIntensity: 1.5 }, 1.3);
-    const [qx, qz] = rotate(0, 1.15, sr);
-    const [vx, vz] = rotate(0, -0.55, sr);
-    this.spots.stallQueue0 = [sx + qx, sz + qz];
-    this.spots.stallVendor = [sx + vx, sz + vz];
-    this.spots.stallFace = [sx, sz];
-    const [s2x, s2z] = LAYOUT.stall2;
-    this.placeWithSockets('stall_a', s2x, s2z, facing(s2x, s2z, 14, 14), 1, { lightRadius: 2.4, lightIntensity: 1.3 }, 1.3);
-    const [bx, bz] = LAYOUT.brazier;
-    this.placeWithSockets('brazier_a', bx, bz, 0, 1, { lightRadius: 3.2, lightIntensity: 2.0, hex: FIRE_HEX, flicker: 0.22 }, 1.0);
-    this.spots.fire = [bx, bz];
-    for (const deg of [120, 258, 305]) {
-      const [x, z] = polar(deg, 3.6);
+    this.placeWithSockets('herotree_a', 0, 0, 0.2, 1.35, { lightRadius: 3.6, lightIntensity: 1.4 }, 3.0);
+    const rnd = mulberry32(1225);
+    const ids = ['gift_a', 'gift_b', 'gift_c'];
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + rnd() * 0.3;
+      const r = 2.2 + rnd() * 0.6;
+      this.place(ids[i % 3]!, Math.cos(a) * r, Math.sin(a) * r, rnd() * 6.28, 0.8 + rnd() * 0.35);
+    }
+    LAYOUT.stalls.forEach((deg, i) => {
+      const [x, z] = polar(deg, 9.6);
+      const rot = facing(x, z, x + 10, z + 10);
+      this.placeWithSockets('stall_a', x, z, rot, 1, { lightRadius: 2.5, lightIntensity: 1.4 }, 1.3);
+      if (i === 0) {
+        const [qx, qz] = rotate(0, 1.15, rot);
+        const [vx, vz] = rotate(0, -0.55, rot);
+        this.spots.stallQueue0 = [x + qx, z + qz];
+        this.spots.stallVendor = [x + vx, z + vz];
+        this.spots.stallFace = [x, z];
+      }
+    });
+    LAYOUT.braziers.forEach((deg, i) => {
+      const [bx, bz] = polar(deg, 6.2);
+      this.placeWithSockets('brazier_a', bx, bz, 0, 1, { lightRadius: 3.2, lightIntensity: 2.0, hex: FIRE_HEX, flicker: 0.22 }, 1.0);
+      if (i === 0) this.spots.fire = [bx, bz];
+    });
+    for (const deg of [10, 70, 130, 190, 250, 310]) {
+      const [x, z] = polar(deg, 5.0);
       this.bench(x, z, facing(x, z, 0, 0));
     }
-    for (const deg of [40, 160, 225, 335]) {
-      const [x, z] = polar(deg, 4.1);
+    for (const deg of [52, 142, 232, 322]) {
+      const [x, z] = polar(deg, 12.2);
+      this.bench(x, z, facing(x, z, 0, 0));
+    }
+    for (let deg = 15; deg < 360; deg += 30) {
+      const [x, z] = polar(deg, 13.3);
       this.lamp(x, z);
     }
   }
 
-  /** The church at the head of the square and four civic buildings on the inner circle, all facing the tree. */
+  /** The church at the head of the square and a full arc of civic buildings round the back half, facing the tree. */
   private layoutTownCircle(): void {
-    const inner: [string, number, number, number][] = [
-      ['church_a', LAYOUT.church.deg, LAYOUT.church.r, 1],
-      ['tudor_a', 192, 12.6, 1],
-      ['bakery_a', 218, 12.4, 1],
-      ['postoffice_a', 282, 12.4, 1],
-      ['toyshop_a', 308, 12.6, 0.95],
+    // uneven spacing, setbacks and a slight turn per building: a street that grew, not a stamped ring
+    const inner: [string, number, number, number, number][] = [
+      ['tudor_a', 151, 1, 0.6, 0.05], ['bakery_a', 164, 1, 0, -0.04], ['postoffice_a', 181, 1, 1.4, 0.03], ['toyshop_a', 197, 0.95, 0.3, 0.07],
+      ['cottage_golden', 210, 1.1, 2.2, -0.06], ['church_a', LAYOUT.church.deg, 1.1, 1.0, 0], ['bluecottage_a', 243, 1, 0.2, 0.05],
+      ['cottage_b', 256, 1.05, 1.7, -0.08], ['bakery_a', 272, 1, 0.4, 0.02], ['tudor_a', 289, 1, 2.6, -0.05],
     ];
-    for (const [id, deg, r, s] of inner) {
+    const frontLine = RING_R + ROAD_HALF_WALK + 1.4;
+    for (const [id, deg, s, setback, turn] of inner) {
       const mesh = this.meshes[id];
       if (!mesh) continue;
-      // keep the building front on the circle line
       const front = mesh.bounds.max[2] * s;
-      const [cx, cz] = polar(deg, r + front - 2.2);
-      const rot = facing(cx, cz, 0, 0);
+      const [cx, cz] = polar(deg, frontLine + setback + front);
+      const rot = facing(cx, cz, 0, 0) + turn;
       this.house(id, cx, cz, rot, s);
       if (/bakery|toyshop|postoffice/.test(id)) {
         const local = id === 'bakery_a' ? -0.55 : id === 'toyshop_a' ? -0.45 : 1.45;
         const [ox, oz] = rotate(local, front + 0.55, rot);
         const [fx, fz] = rotate(local, front - 0.5, rot);
-        this.shops.push({ id, x: cx + ox, z: cz + oz, face: [cx + fx, cz + fz] });
+        this.shops.push({ id: `${id}-${deg}`, x: cx + ox, z: cz + oz, face: [cx + fx, cz + fz] });
       }
       if (id === 'church_a') {
         const [ox, oz] = rotate(0, front + 0.6, rot);
@@ -477,14 +500,22 @@ export class FirstSnowScene {
     }
   }
 
-  /** Park on the camera side: frozen pond, benches, snowball field with forts, snowman, bus stop. */
+  /** Park on the camera side: a skating pond, benches round it, kids' snowball field with forts, snowmen, bus stop. */
   private layoutPark(): void {
     const p = LAYOUT.pond;
-    this.keepouts.push({ x: p.cx, z: p.cz, r: Math.max(p.rx, p.rz) * 1.1 });
+    this.keepouts.push({ x: p.cx, z: p.cz, r: Math.max(p.rx, p.rz) * 1.08 });
     this.spots.pond = [p.cx, p.cz];
-    for (const deg of [48, 78]) {
-      const [x, z] = polar(deg, 10.9);
-      this.bench(x, z, facing(x, z, p.cx, p.cz));
+    for (const deg of [20, 70, 120, 160, 200, 250, 300, 340]) {
+      const a = (deg * Math.PI) / 180;
+      const x = p.cx + Math.cos(a) * p.rx * 1.3;
+      const z = p.cz + Math.sin(a) * p.rz * 1.4;
+      if (!this.blocked(x, z, 0.2)) this.bench(x, z, facing(x, z, p.cx, p.cz));
+    }
+    for (const deg of [45, 135, 225, 315]) {
+      const a = (deg * Math.PI) / 180;
+      const x = p.cx + Math.cos(a) * p.rx * 1.5;
+      const z = p.cz + Math.sin(a) * p.rz * 1.65;
+      if (!this.blocked(x, z, 0.1)) this.lamp(x, z);
     }
     const [ax, az] = LAYOUT.snowball.a;
     const [bx, bz] = LAYOUT.snowball.b;
@@ -492,43 +523,47 @@ export class FirstSnowScene {
     this.spots.snowballB = [bx, bz];
     this.fort(ax + (bx - ax) * 0.22, az + (bz - az) * 0.22, facing(ax, az, bx, bz));
     this.fort(bx + (ax - bx) * 0.22, bz + (az - bz) * 0.22, facing(bx, bz, ax, az));
-    this.keepouts.push({ x: (ax + bx) / 2, z: (az + bz) / 2, r: 2.6 });
-    const [smx, smz] = polar(70, 18.6);
-    this.place('snowman_a', smx, smz, facing(smx, smz, 30, 30), 0.8);
-    this.keepouts.push({ x: smx, z: smz, r: 1.0 });
-    const [slx, slz] = polar(66, 17.4);
+    this.keepouts.push({ x: (ax + bx) / 2, z: (az + bz) / 2, r: 3.2 });
+    for (const [deg, r, s] of [[40, 37, 0.9], [92, 38, 0.8], [8, 35, 0.75]] as [number, number, number][]) {
+      const [x, z] = polar(deg, r);
+      this.place('snowman_a', x, z, facing(x, z, x + 10, z + 10), s);
+      this.keepouts.push({ x, z, r: 1.0 });
+    }
+    const [slx, slz] = polar(44, 35.5);
     this.place('sled_a', slx, slz, 0.7);
-    // bus stop on the outer sidewalk of the roundabout
-    const [bsx, bsz] = polar(LAYOUT.busStop, RING_R + 2.6);
+    const [bsx, bsz] = polar(LAYOUT.busStop, RING_R + ROAD_HALF_WALK + 0.75);
     this.place('busstop_a', bsx, bsz, facing(bsx, bsz, 0, 0) + Math.PI);
     this.keepouts.push({ x: bsx, z: bsz, r: 1.3 });
-    this.spots.busStop = polar(LAYOUT.busStop, RING_R + 0.62);
-    const park: [string, number, number, number][] = [
-      ['roundtree_a', 50, 18.4, 1], ['roundtree_b', 86, 16.2, 0.9], ['poplar_a', 36, 9.8, 0.9], ['holly_a', 74, 12.0, 0.9], ['shrub_a', 58, 17.0, 0.9],
-    ];
-    for (const [id, deg, r, s] of park) {
-      const [x, z] = polar(deg, r);
-      if (!this.blocked(x, z, 0.3)) this.place(id, x, z, deg, s, id.includes('tree') || id.includes('poplar') ? 0.25 : 0);
-    }
+    this.spots.busStop = polar(LAYOUT.busStop, RING_R + 0.95);
+    // park trees in loose groups
+    this.plantClusters([
+      { x: polar(25, 22)[0], z: polar(25, 22)[1], r: 2.5, n: 4, kinds: ['roundtree_a', 'roundtree_b', 'birch_a'], s: [0.8, 1.0] },
+      { x: polar(40, 30)[0], z: polar(40, 30)[1], r: 2.2, n: 3, kinds: ['roundtree_b', 'poplar_a'], s: [0.8, 1.0] },
+      { x: polar(102, 38)[0], z: polar(102, 38)[1], r: 2.5, n: 4, kinds: ['birch_a', 'roundtree_a'], s: [0.8, 1.0] },
+      { x: polar(352, 34)[0], z: polar(352, 34)[1], r: 3, n: 5, kinds: ['roundtree_a', 'holly_a', 'shrub_b'], s: [0.75, 1.0] },
+    ], 4242);
   }
 
-  /** Winter fields, an orchard and a Christmas-tree lot near the rim on the camera side. */
+  /** Winter fields and orchards beyond the boulevard on the camera side; the playground, duel field and angels. */
   private layoutFields(): void {
-    MAIN_FIELDS.forEach(([deg, r, w, d], i) => this.field(polar(deg, r), w, d, deg, 11 + i));
-    this.orchard(polar(32, 21.5), 3, 4, 32);
-    // playground (owner request: swings people can play on)
+    // fields turned a little off the radial so the rows don't line up like spokes
+    const twist = [7, -11, 4, 15, -6];
+    MAIN_FIELDS.forEach(([deg, r, w, d], i) => this.field(polar(deg, r), w, d, deg + twist[i % twist.length]!, 11 + i));
+    this.orchard(polar(103, 52), 3, 4, 117);
+    this.orchard(polar(349, 56), 2, 5, 338);
+    this.orchard(polar(48, 63), 2, 3, 61);
     for (const [deg, r] of LAYOUT.swings) {
       const [x, z] = polar(deg, r);
       this.swingFrame(x, z, Math.atan2(Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)));
     }
     this.spots.duelA = LAYOUT.duel.a;
     this.spots.duelB = LAYOUT.duel.b;
-    this.keepouts.push({ x: (LAYOUT.duel.a[0] + LAYOUT.duel.b[0]) / 2, z: (LAYOUT.duel.a[1] + LAYOUT.duel.b[1]) / 2, r: 2.6 });
+    this.keepouts.push({ x: (LAYOUT.duel.a[0] + LAYOUT.duel.b[0]) / 2, z: (LAYOUT.duel.a[1] + LAYOUT.duel.b[1]) / 2, r: 3.6 });
     for (const [deg, r] of LAYOUT.angels) this.angelSpot(...polar(deg, r), Math.PI / 4);
     // sidewalks the shoveller keeps clear: in front of the bakery and the post office
-    for (const [a0, a1] of [[204, 232], [268, 292]] as [number, number][]) {
+    for (const [a0, a1] of [[160, 176], [264, 296]] as [number, number][]) {
       const pts: [number, number][] = [];
-      for (let d = a0; d <= a1; d += 4) pts.push(polar(d, RING_R + 1.3 + 0.45));
+      for (let d = a0; d <= a1; d += 3) pts.push(polar(d, RING_R + ROAD_HALF_WALK - 0.45));
       this.shovelPaths.push({ island: 'main', pts });
     }
   }
@@ -563,10 +598,11 @@ export class FirstSnowScene {
     this.keepouts.push({ x: x + ox, z: z + oz, r: 1.0 });
   }
 
+
   // ------------------------------------------------------------------------------------------ satellites
   /** Local polar (degrees, radius) on the island being laid out -> world. */
   private L(deg: number, r: number): [number, number] {
-    return polar(deg, r, this.isl.cx, this.isl.cz);
+    return islandPolar(this.isl.id, deg, r);
   }
 
   private layoutMarket(): void {
@@ -799,7 +835,7 @@ export class FirstSnowScene {
       forest: ['cottage_b'],
       farm: ['cottage_golden'],
     };
-    const limit: Partial<Record<IslandKind, number>> = { main: 22, market: 4, hamlet: 6, lake: 2, forest: 1, farm: 1 };
+    const limit: Partial<Record<IslandKind, number>> = { main: 80, market: 4, hamlet: 6, lake: 2, forest: 1, farm: 1 };
     const count: Partial<Record<IslandKind, number>> = {};
     const rnd = mulberry32(2718);
     for (const r of NET.roads) {
@@ -825,10 +861,15 @@ export class FirstSnowScene {
           // normal pointing away from the road on this side; the house front faces back towards the road
           const nx = -p.tz * side;
           const nz = p.tx * side;
-          const off = r.half + r.spec.walk + 0.9 + front;
+          // uneven setbacks, an occasional garden gap and a slight turn so the street doesn't read stamped
+          if (isl.id === 'main' && rnd() < 0.16) {
+            s += 3 + rnd() * 4;
+            continue;
+          }
+          const off = r.half + r.spec.walk + 0.9 + front + (isl.id === 'main' ? rnd() * 1.6 : rnd() * 0.4);
           const x = p.x + nx * off;
           const z = p.z + nz * off;
-          const rot = Math.atan2(-nx, -nz);
+          const rot = Math.atan2(-nx, -nz) + (rnd() - 0.5) * 0.14;
           const camDot = (-nx - nz) * Math.SQRT1_2;
           if (camDot < -0.45 || !this.lotFree(id, x, z, rot, scale)) {
             s += 1.2;
@@ -870,7 +911,7 @@ export class FirstSnowScene {
   /** Avenue trees on the verges of the loop roads (main, market, hamlet, farm). */
   private avenueTrees(): void {
     const rnd = mulberry32(99);
-    for (const id of ['R1', 'R2', 'crescent']) {
+    for (const id of ['R1', 'R2', 'boulevardFront', 'boulevardBack', 'avenueFront', 'avenueWest', 'avenueEast']) {
       const r = NET.road(id);
       if (!r) continue;
       const off = r.half + r.spec.walk + 0.85;
@@ -907,7 +948,7 @@ export class FirstSnowScene {
     for (let attempt = 0; attempt < count * 16 && made < count; attempt++) {
       const a = rnd() * Math.PI * 2;
       const edge = T.edgeRadius(a);
-      const rr = edge - 1.0 - rnd() * (spec.id === 'main' ? 7 : 5);
+      const rr = edge - 1.0 - rnd() * (spec.id === 'main' ? 20 : 5);
       const lx = Math.cos(a) * rr;
       const lz = Math.sin(a) * rr;
       const x = lx + spec.cx;

@@ -29,14 +29,16 @@ const at = (deg: number, r: number): { cx: number; cz: number } => {
   return { cx, cz };
 };
 
+// main island ×2.5 (owner request 2026-11-27): satellites sit in two chains on either side so bridges stay short;
+// positions, sizes and depths are deliberately uneven (owner: "too symmetric, needs natural asymmetry")
 export const ISLANDS: IslandSpec[] = [
-  { id: 'main', name: 'Làng Tuyết Đầu Mùa', cx: 0, cz: 0, radius: 27, seed: 1225, depth: 21 },
-  { id: 'market', name: 'Chợ Giáng Sinh', ...at(25, 53), radius: 15, seed: 31, depth: 15 },
-  { id: 'hamlet', name: 'Làng Đồi', ...at(340, 63), radius: 14, seed: 71, depth: 14 },
-  { id: 'workshop', name: 'Xưởng Ông Già Noel', ...at(295, 53), radius: 15, seed: 61, depth: 15 },
-  { id: 'forest', name: 'Rừng Thông', ...at(205, 53), radius: 16, seed: 51, depth: 16 },
-  { id: 'lake', name: 'Hồ Băng', ...at(152, 58), radius: 16, seed: 41, depth: 16 },
-  { id: 'farm', name: 'Nông Trại', ...at(100, 53), radius: 16, seed: 81, depth: 15 },
+  { id: 'main', name: 'Làng Tuyết Đầu Mùa', cx: 0, cz: 0, radius: 68, seed: 1225, depth: 30 },
+  { id: 'market', name: 'Chợ Giáng Sinh', ...at(339, 94), radius: 15, seed: 31, depth: 16 },
+  { id: 'hamlet', name: 'Làng Đồi', ...at(316, 114), radius: 13, seed: 71, depth: 12 },
+  { id: 'workshop', name: 'Xưởng Ông Già Noel', ...at(293, 97), radius: 16.5, seed: 61, depth: 18 },
+  { id: 'forest', name: 'Rừng Thông', ...at(184, 98), radius: 17.5, seed: 51, depth: 19 },
+  { id: 'lake', name: 'Hồ Băng', ...at(158, 108), radius: 14.5, seed: 41, depth: 14 },
+  { id: 'farm', name: 'Nông Trại', ...at(134, 97), radius: 17, seed: 81, depth: 15 },
 ];
 
 export const BRIDGES: [IslandKind, IslandKind][] = [
@@ -83,17 +85,61 @@ export function bridgeSpan(a: IslandKind, b: IslandKind): BridgeSpan {
 export const SPANS: BridgeSpan[] = BRIDGES.map(([a, b]) => bridgeSpan(a, b));
 
 // ------------------------------------------------------------------------------------------ road plan
-/** Via points (degrees, radius) of each loop as it crosses an island, in travel order. */
-const VIA: Record<string, [number, number][]> = {
-  'R1:main': [[302, 18.5], [320, 16.5], [342, 14.5], [5, 15.5]],
-  'R1:market': [[228, 7], [258, 7]],
-  'R1:hamlet': [[135, 5.5], [178, 5.5]],
-  'R1:workshop': [[60, 6], [90, 6]],
-  'R2:main': [[128, 16], [155, 14.5], [180, 16.5], [198, 18.5]],
-  'R2:forest': [[45, 6.5], [68, 6.5]],
-  'R2:lake': [[300, 7], [335, 7.5], [5, 7]],
-  'R2:farm': [[235, 7], [258, 7]],
-};
+/** The boulevard is an organic loop, not a circle: its radius wanders between ~36 and ~48. */
+export const BOULEVARD_R = 42;
+export function boulevardR(deg: number): number {
+  const t = (deg * Math.PI) / 180;
+  return BOULEVARD_R + 3.5 * Math.sin(t + 0.4) + 2.2 * Math.sin(2 * t + 2.6) + 1.0 * Math.sin(3 * t + 1.1);
+}
+const onBoulevard = (deg: number, extra = 0): [number, number] => [deg, boulevardR(deg) + extra];
+
+/** Via points (degrees, radius) of each loop across the main island: the loops run along the boulevard. */
+function mainVia(prev: IslandKind, next: IslandKind): [number, number][] {
+  const M = islandById('main');
+  const a = toward(M, islandById(prev));
+  const { sweep } = shortArc(a, toward(M, islandById(next)));
+  const b = a + sweep;
+  const dir = Math.sign(sweep);
+  return [onBoulevard(a, 7.5), onBoulevard(a + dir * 6), onBoulevard(a + sweep / 2), onBoulevard(b - dir * 6), onBoulevard(b, 7.5)];
+}
+
+/** Compass angle (degrees) from island a towards island b. */
+function toward(a: IslandSpec, b: IslandSpec): number {
+  return ((Math.atan2(b.cz - a.cz, b.cx - a.cx) * 180) / Math.PI + 360) % 360;
+}
+
+/** Midpoint of the shorter arc between two angles, and the arc's signed sweep. */
+function shortArc(a: number, b: number): { mid: number; sweep: number } {
+  let sweep = ((b - a + 540) % 360) - 180;
+  if (Math.abs(sweep) < 1e-6) sweep = 180;
+  return { mid: (a + sweep / 2 + 360) % 360, sweep };
+}
+
+/** Road-side bisector of each satellite in the authored (old) layout; layouts rotate by the change. */
+const AUTHORED_BISECTOR: Partial<Record<IslandKind, number>> = { market: 244.4, hamlet: 160, workshop: 75.4, forest: 59.4, lake: 332.2, farm: 245.4 };
+const LOOPS: Record<'R1' | 'R2', IslandKind[]> = { R1: ['main', 'market', 'hamlet', 'workshop'], R2: ['main', 'forest', 'lake', 'farm'] };
+
+/** Rotation (degrees) applied to a satellite's authored local layout so it fits the current road directions. */
+export const ISLAND_ROT = {} as Record<IslandKind, number>;
+const SAT_VIA: Record<string, [number, number][]> = {};
+for (const [loop, seq] of Object.entries(LOOPS)) {
+  seq.forEach((id, k) => {
+    ISLAND_ROT.main = 0;
+    if (id === 'main') return;
+    const X = islandById(id);
+    const a = toward(X, islandById(seq[(k - 1 + seq.length) % seq.length]!));
+    const b = toward(X, islandById(seq[(k + 1) % seq.length]!));
+    const { mid, sweep } = shortArc(a, b);
+    ISLAND_ROT[id] = mid - (AUTHORED_BISECTOR[id] ?? mid);
+    SAT_VIA[`${loop}:${id}`] = [[a + sweep / 3, 6.6], [a + (2 * sweep) / 3, 6.6]];
+  });
+}
+
+/** Local polar point on an island with its layout rotation applied. */
+export function islandPolar(id: IslandKind, deg: number, r: number): [number, number] {
+  const I = islandById(id);
+  return polar(deg + (ISLAND_ROT[id] ?? 0), r, I.cx, I.cz);
+}
 
 function loopRoad(id: 'R1' | 'R2', seq: IslandKind[]): RoadSpec {
   const pts: [number, number][] = [];
@@ -106,7 +152,7 @@ function loopRoad(id: 'R1' | 'R2', seq: IslandKind[]): RoadSpec {
     const ix = (X.cx - prev.cx) / inL;
     const iz = (X.cz - prev.cz) / inL;
     pts.push([ex, ez], [ex + ix * 3.5, ez + iz * 3.5]);
-    for (const [deg, r] of VIA[`${id}:${X.id}`]!) pts.push(polar(deg, r, X.cx, X.cz));
+    for (const [deg, r] of X.id === 'main' ? mainVia(prev.id, next.id) : SAT_VIA[`${id}:${X.id}`]!) pts.push(polar(deg, r, X.cx, X.cz));
     const [ox, oz] = rimToward(X, next);
     const outL = Math.hypot(next.cx - X.cx, next.cz - X.cz);
     const nx = (next.cx - X.cx) / outL;
@@ -116,17 +162,48 @@ function loopRoad(id: 'R1' | 'R2', seq: IslandKind[]): RoadSpec {
   return { id, pts, closed: true, width: ROAD_WIDTH, walk: ROAD_WALK, dashed: true };
 }
 
-export const RING_R = 6.6;
-export const PLAZA_R = RING_R - ROAD_WIDTH / 2 - 0.9;
+/** Town square ×10 in area (owner request): radius 14, ringed by a wide two-lane roundabout. */
+export const PLAZA_R = 14;
+export const RING_WIDTH = 4.4;
+export const RING_WALK = 1.0;
+export const RING_R = PLAZA_R + RING_WIDTH / 2 + 0.9;
+
+/** Points along the organic boulevard between two angles (degrees, increasing). */
+const boulevardArc = (a0: number, a1: number, step = 6): [number, number][] => {
+  const out: [number, number][] = [];
+  const n = Math.max(2, Math.round((a1 - a0) / step));
+  for (let k = 0; k <= n; k++) {
+    const a = a0 + ((a1 - a0) * k) / n;
+    out.push(polar(a, boulevardR(a)));
+  }
+  return out;
+};
+const M0 = islandById('main');
+/** where the loops meet the boulevard: R1 between workshop and market, R2 between farm and forest */
+const R1_IN = toward(M0, islandById('workshop'));
+const R1_OUT = toward(M0, islandById('market'));
+const R2_IN = toward(M0, islandById('farm'));
+const R2_OUT = toward(M0, islandById('forest'));
+/** a curved avenue from the roundabout to the boulevard: leaves at a0, bends through mid, lands at a1 */
+const avenue = (id: string, a0: number, mid: number, a1: number): RoadSpec => ({
+  id,
+  pts: [polar(a0, RING_R), polar(a0 + (mid - a0) * 0.35, RING_R + 5), polar(mid, (RING_R + boulevardR(a1)) / 2 + 1), polar(a1, boulevardR(a1))],
+  closed: false,
+  width: 2.6,
+  walk: 0.9,
+});
 
 export const ROADS: RoadSpec[] = [
-  loopRoad('R1', ['main', 'market', 'hamlet', 'workshop']),
-  loopRoad('R2', ['main', 'forest', 'lake', 'farm']),
-  { id: 'ring', pts: Array.from({ length: 24 }, (_, k) => polar(k * 15, RING_R)), closed: true, width: ROAD_WIDTH, walk: 0.9 },
-  { id: 'spokeE', pts: [polar(342, RING_R), polar(342, 10.5), polar(342, 14.5)], closed: false, width: 2.4, walk: 0.8 },
-  { id: 'spokeW', pts: [polar(155, RING_R), polar(155, 10.5), polar(155, 14.5)], closed: false, width: 2.4, walk: 0.8 },
-  { id: 'spokeN', pts: [polar(250, RING_R), polar(250, 12), polar(250, 18)], closed: false, width: 2.4, walk: 0.8 },
-  { id: 'crescent', pts: [polar(198, 18.5), polar(222, 18), polar(250, 18), polar(278, 18), polar(302, 18.5)], closed: false, width: 2.4, walk: 0.8, dashed: true },
+  loopRoad('R1', LOOPS.R1),
+  loopRoad('R2', LOOPS.R2),
+  { id: 'ring', pts: Array.from({ length: 36 }, (_, k) => polar(k * 10, RING_R)), closed: true, width: RING_WIDTH, walk: RING_WALK, dashed: true },
+  // the organic boulevard: the loops run two of its stretches; these two roads close it front and back
+  { id: 'boulevardFront', pts: boulevardArc(R1_OUT, R2_IN + 360), closed: false, width: ROAD_WIDTH, walk: ROAD_WALK, dashed: true },
+  { id: 'boulevardBack', pts: boulevardArc(R2_OUT, R1_IN), closed: false, width: ROAD_WIDTH, walk: ROAD_WALK, dashed: true },
+  // three avenues at uneven angles, each with its own bend (the church closes the view at 225°)
+  avenue('avenueFront', 38, 49, 44),
+  avenue('avenueWest', 129, 138, 144),
+  avenue('avenueEast', 323, 313, 316),
 ];
 
 /** Terrain layouts (local coordinates): gentle snow, flattened road corridors, floating rock base. */
@@ -150,8 +227,21 @@ export function islandLayout(spec: IslandSpec, roadLines: [number, number][][], 
 const STONE: Rgb8[] = [hexToRgb8('#8C88A3'), hexToRgb8('#807C97'), hexToRgb8('#9792AB')];
 const STONE_DARK = hexToRgb8('#6C6886');
 const SNOW = hexToRgb8('#DCE7F1');
-const PUFF = hexToRgb8('#7E88BC');
-const PUFF_TOP = hexToRgb8('#B4BCE6');
+const PUFF = hexToRgb8('#8C95C6');
+const PUFF_TOP = hexToRgb8('#BCC4EA');
+/** Moonlit glow so far-below clouds read as soft vapour, not dark rocks (emissive rgb + strength/16). */
+const PUFF_GLOW = [130, 140, 200, 2];
+const PUFF_GLOW_TOP = [170, 180, 230, 4];
+
+function cloudTri(b: MeshBuilder, a: V3, c1: V3, c2: V3, color: Rgb8, glow: readonly number[]): void {
+  const ux = c1[0] - a[0], uy = c1[1] - a[1], uz = c1[2] - a[2];
+  const vx = c2[0] - a[0], vy = c2[1] - a[1], vz = c2[2] - a[2];
+  let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  const l = Math.hypot(nx, ny, nz) || 1;
+  nx /= l; ny /= l; nz /= l;
+  const n = [nx, ny, nz];
+  b.tri(b.vertex(a, n, color, MATERIAL.snow, glow), b.vertex(c1, n, color, MATERIAL.snow, glow), b.vertex(c2, n, color, MATERIAL.snow, glow));
+}
 
 type V3 = [number, number, number];
 
@@ -238,23 +328,23 @@ export function buildBridge(b: MeshBuilder, e: BridgeSpan, seed: number): V3[] {
 export function buildCloudFloor(): MeshData {
   const b = new MeshBuilder();
   const rnd = mulberry32(909);
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 240; i++) {
     const a = rnd() * Math.PI * 2;
-    const rr = 8 + Math.sqrt(rnd()) * 120;
+    const rr = 10 + Math.sqrt(rnd()) * 260;
     const cx = Math.cos(a) * rr;
     const cz = Math.sin(a) * rr;
-    const y = -12 - rnd() * 16;
+    const y = -36 - rnd() * 16;
     const n = 3 + Math.floor(rnd() * 5);
-    const big = 0.8 + rnd() * 0.9;
-    for (let k = 0; k < n; k++) dome(b, cx + (rnd() - 0.5) * 8 * big, y + rnd() * 0.6, cz + (rnd() - 0.5) * 4.5 * big, (1.8 + rnd() * 2.6) * big, (1.0 + rnd() * 1.4) * big, rnd);
+    const big = 1.2 + rnd() * 1.4;
+    for (let k = 0; k < n; k++) dome(b, cx + (rnd() - 0.5) * 9 * big, y + rnd() * 0.6, cz + (rnd() - 0.5) * 5 * big, (2.2 + rnd() * 2.8) * big, (0.8 + rnd() * 1.0) * big, rnd);
   }
   return b.build();
 }
 
 function dome(b: MeshBuilder, x: number, y: number, z: number, r: number, h: number, rnd: () => number): void {
-  const segs = 7;
-  const ringR = [1, 0.78, 0.4];
-  const ringY = [0, 0.55, 0.92];
+  const segs = 10;
+  const ringR = [1, 0.86, 0.55, 0.22];
+  const ringY = [0, 0.42, 0.8, 0.97];
   const pts: V3[][] = ringR.map((k, ri) => Array.from({ length: segs }, (_, j) => {
     const a = (j / segs) * Math.PI * 2 + ri * 0.3;
     const w = 1 + (rnd() - 0.5) * 0.2;
@@ -265,12 +355,13 @@ function dome(b: MeshBuilder, x: number, y: number, z: number, r: number, h: num
     for (let j = 0; j < segs; j++) {
       const j1 = (j + 1) % segs;
       const c = ri === 0 ? PUFF : PUFF_TOP;
-      b.flatTri(pts[ri]![j]!, pts[ri + 1]![j1]!, pts[ri + 1]![j]!, c, MATERIAL.snow);
-      b.flatTri(pts[ri]![j]!, pts[ri]![j1]!, pts[ri + 1]![j1]!, c, MATERIAL.snow);
+      const g = ri === 0 ? PUFF_GLOW : PUFF_GLOW_TOP;
+      cloudTri(b, pts[ri]![j]!, pts[ri + 1]![j1]!, pts[ri + 1]![j]!, c, g);
+      cloudTri(b, pts[ri]![j]!, pts[ri]![j1]!, pts[ri + 1]![j1]!, c, g);
     }
   }
   const last = pts[pts.length - 1]!;
-  for (let j = 0; j < segs; j++) b.flatTri(last[j]!, last[(j + 1) % segs]!, top, PUFF_TOP, MATERIAL.snow);
+  for (let j = 0; j < segs; j++) cloudTri(b, last[j]!, last[(j + 1) % segs]!, top, PUFF_TOP, PUFF_GLOW_TOP);
 }
 
 const TILE: Rgb8[] = [hexToRgb8('#AEA8BC'), hexToRgb8('#A39DB2'), hexToRgb8('#B6B0C2')];

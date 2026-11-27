@@ -20,12 +20,17 @@ describe('Golden Scene terrain', () => {
     expect(Math.abs(t.height(px, pz))).toBeLessThan(0.08);
   });
 
-  it('keeps the irregular rim within a few percent of the authored radius', () => {
+  it('keeps the lobed, asymmetric rim within ±20% of the authored radius and not round', () => {
+    let lo = Infinity;
+    let hi = 0;
     for (let a = 0; a < Math.PI * 2; a += 0.1) {
       const r = t.edgeRadius(a);
-      expect(r).toBeGreaterThan(TERRAIN.radius * 0.9);
-      expect(r).toBeLessThan(TERRAIN.radius * 1.1);
+      lo = Math.min(lo, r);
+      hi = Math.max(hi, r);
+      expect(r).toBeGreaterThan(TERRAIN.radius * 0.8);
+      expect(r).toBeLessThan(TERRAIN.radius * 1.2);
     }
+    expect(hi - lo).toBeGreaterThan(TERRAIN.radius * 0.08);
   });
 
   it('builds upward-facing snow (normals) and a valid index buffer', () => {

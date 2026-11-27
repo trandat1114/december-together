@@ -79,11 +79,11 @@ async function boot(onLost: LostHandler): Promise<void> {
   const scene = new FirstSnowScene(renderer, weather, assets.meshes);
   const life = installLife(scene);
   // archipelago: pan across all islands, zoom far out to see the whole world
-  camera.bounds = { minX: -68, maxX: 76, minZ: -66, maxZ: 70 };
-  camera.minZoom = 0.2;
-  camera.target.x = camera.current.x = -1.6;
-  camera.target.z = camera.current.z = -1.6;
-  camera.target.zoom = camera.current.zoom = 0.95;
+  camera.bounds = { minX: -135, maxX: 135, minZ: -135, maxZ: 135 };
+  camera.minZoom = 0.07;
+  camera.target.x = camera.current.x = 3;
+  camera.target.z = camera.current.z = 3;
+  camera.target.zoom = camera.current.zoom = 0.6;
   const controls = new CameraControls(canvas, camera);
   controls.shouldIgnore = (x, y) => !noUi && hud.hitTest(x, y);
   const drift = new AmbientDrift(camera);

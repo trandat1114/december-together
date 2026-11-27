@@ -23,6 +23,7 @@ Status as of 2026-11-27 (evidence: [REPORT-2026-11-27.md](REPORT-2026-11-27.md))
 | DT-17 | P1 Claude | DT-13 | Expand soundtrack and ambience with verified rights, improve lighting and accessibility; review on supported devices |
 | DT-18 | P1 Claude | DT-13 | Public community feasibility gate only: verified costs, moderation and privacy; default local; implement only after owner approval |
 | DT-19 | P0 release gate / Claude | DT-13; completed P1 selected for release | Build/typecheck/tests, licenses, HTTPS Pages subpath, actual hardware smoke, screenshots, known limitations; owner approves release |
+| DT-20 | P1 Codex + Claude | DT-13 | 3D camera rotation (45° snap, optional free rotate, Q/E/R, right-drag, twist, compass) per [DT-20-camera-rotate.md](DT-20-camera-rotate.md); content audit for all view directions; owner approves ART_BIBLE §2 change first |
 
 ## Target windows
 Nov 27–Dec 3: environment, visual reference, engine foundation and blockouts. Dec 4–10: art refinement, renderer, snow, lighting, audio. Dec 11–17: Golden Scene approval and builder if ready. Dec 18–23: quality, performance, release preparation. Dec 24–25: launch if gates pass. If behind schedule, ship approved local experience; never fake benchmark/online status. P2 is explicitly deferred in PRODUCT.
