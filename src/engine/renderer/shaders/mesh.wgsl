@@ -33,36 +33,111 @@ fn rot_x(v: vec3f, a: f32) -> vec3f {
   return vec3f(v.x, c * v.y - s * v.z, s * v.y + c * v.z);
 }
 
-// Villager rig (material classes 16..21). Joint heights of the shared character proportions, model space.
+fn rot_z(v: vec3f, a: f32) -> vec3f {
+  let c = cos(a);
+  let s = sin(a);
+  return vec3f(c * v.x - s * v.y, s * v.x + c * v.y, v.z);
+}
+
+// Villager rig (material classes 16..21). Joint positions of the shared character proportions, model space.
 const HIP_Y = 0.42;
 const SHOULDER_Y = 0.76;
+const SHOULDER_X = 0.205;
 const NECK_Y = 0.86;
 
-// Instance i1.z < 0 selects rig mode: -i1.z = stride swing (radians, 0 = standing), i1.w = stride phase.
+// Pose modes (src/game/rig.ts mirrors these). Instance i1.z < 0 selects the rig:
+//   a = -i1.z, mode = floor(a / 4), v = a - 4 * mode (mode parameter), i1.w = phase.
+const MODE_WALK = 0u;  // v = stride swing (rad)
+const MODE_SIT = 1u;   // v = drink amount (0..1): sips from a cup
+const MODE_TALK = 2u;  // v = gesture intensity
+const MODE_THROW = 3u; // v = intensity, phase drives wind-up -> throw (one cycle per 2π)
+const MODE_HOLD = 4u;  // v = stride swing while carrying something in both hands
+const MODE_SING = 5u;  // v = intensity: carolling sway with a songbook
+const MODE_WAVE = 6u;  // v = intensity: waves with the right arm
+
+fn rot_part(o: ptr<function, Local>, ax: f32, pivot: vec3f) {
+  if (ax == 0.0) { return; }
+  (*o).p = rot_x((*o).p - pivot, ax) + pivot;
+  (*o).n = rot_x((*o).n, ax);
+}
+
 fn rig(v: VIn) -> Local {
   var o: Local;
   o.p = v.pos;
   o.n = v.nrm;
   let cls = u32(round(v.col.a * 255.0));
   if (v.i1.z >= 0.0 || cls < 16u || cls > 21u) { return o; }
-  let swing = -v.i1.z;
+  let a = -v.i1.z;
+  let mode = u32(floor(a / 4.0));
+  let val = a - 4.0 * f32(mode);
   let ph = v.i1.w;
+  let t = F.camFwd.w;
   let s = sin(ph);
-  let walk = min(swing / 0.45, 1.0);
-  var pivot = 0.0;
-  var ang = 0.0;
-  if (cls == 18u) { pivot = HIP_Y; ang = s * swing; }
-  else if (cls == 19u) { pivot = HIP_Y; ang = -s * swing; }
-  else if (cls == 20u) { pivot = SHOULDER_Y; ang = -s * swing * 0.85; }
-  else if (cls == 21u) { pivot = SHOULDER_Y; ang = s * swing * 0.85; }
-  else if (cls == 17u) { pivot = NECK_Y; ang = sin(F.camFwd.w * 0.6 + ph * 0.13) * 0.06 * (1.0 - walk) + cos(ph * 2.0) * 0.03 * walk; }
-  if (ang != 0.0) {
-    o.p = rot_x(vec3f(o.p.x, o.p.y - pivot, o.p.z), ang) + vec3f(0.0, pivot, 0.0);
-    o.n = rot_x(o.n, ang);
+  let hip = vec3f(0.0, HIP_Y, 0.0);
+  let neck = vec3f(0.0, NECK_Y, 0.0);
+  let shL = vec3f(SHOULDER_X, SHOULDER_Y, 0.0);
+  let shR = vec3f(-SHOULDER_X, SHOULDER_Y, 0.0);
+  // negative X-rotation swings a limb forward (+Z)
+  var legL = 0.0; var legR = 0.0; var armL = 0.0; var armR = 0.0; var head = 0.0;
+  var bob = 0.0; var sway = 0.0; var waveZ = 0.0;
+  let breath = sin(t * 1.6 + ph * 0.37) * 0.005;
+  if (mode == MODE_WALK || mode == MODE_HOLD) {
+    let walk = min(val / 0.45, 1.0);
+    legL = s * val; legR = -s * val;
+    armL = -s * val * 0.85; armR = s * val * 0.85;
+    if (mode == MODE_HOLD) { armL = -1.05 + s * 0.05; armR = -1.05 - s * 0.05; }
+    head = sin(t * 0.6 + ph * 0.13) * 0.06 * (1.0 - walk) + cos(ph * 2.0) * 0.03 * walk;
+    bob = (1.0 - abs(s)) * 0.035 * walk;
+  } else if (mode == MODE_SIT) {
+    legL = -1.45; legR = -1.45;
+    armL = -0.55;
+    let sip = smoothstep(0.55, 0.9, sin(ph * 0.5)) * val;
+    armR = -0.55 - 1.45 * sip;
+    head = -0.08 + sin(t * 0.5 + ph) * 0.05 - 0.12 * sip;
+  } else if (mode == MODE_TALK) {
+    let g = max(0.0, sin(ph * 1.3)) * val;
+    armR = -0.25 - 0.55 * g;
+    armL = -0.1 - 0.2 * max(0.0, sin(ph * 0.9 + 2.0)) * val;
+    head = sin(ph * 2.1) * 0.07 * val;
+    sway = sin(ph * 0.7) * 0.03 * val;
+  } else if (mode == MODE_THROW) {
+    // cycle: 0..0.6 wind up behind, 0.6..0.75 fast throw over the shoulder, then follow through
+    let k = fract(ph / 6.2831853);
+    let wind = smoothstep(0.0, 0.6, k);
+    let thr = smoothstep(0.6, 0.75, k);
+    armR = mix(mix(0.0, 1.1, wind), -2.3, thr) * (1.0 - smoothstep(0.85, 1.0, k)) * val;
+    armL = (-0.6 - 0.3 * thr) * val;
+    legL = -0.25 * val; legR = 0.2 * val;
+    sway = (thr - wind) * 0.08 * val;
+    bob = -0.03 * wind * val;
+  } else if (mode == MODE_SING) {
+    armL = -0.95; armR = -0.95;
+    sway = sin(ph) * 0.07 * val;
+    head = sin(ph * 2.0) * 0.06 * val - 0.05;
+    bob = abs(sin(ph)) * 0.01 * val;
+  } else if (mode == MODE_WAVE) {
+    waveZ = (-2.5 + sin(ph * 6.0) * 0.35) * val;
+    armL = -0.15;
+    head = 0.05;
   }
-  // step bob (highest when the legs pass) and idle breathing; feet stay planted
+  if (cls == 18u) { rot_part(&o, legL, hip); }
+  else if (cls == 19u) { rot_part(&o, legR, hip); }
+  else if (cls == 20u) { rot_part(&o, armL, shL); }
+  else if (cls == 21u) {
+    if (waveZ != 0.0) {
+      o.p = rot_z(o.p - shR, waveZ) + shR;
+      o.n = rot_z(o.n, waveZ);
+    } else {
+      rot_part(&o, armR, shR);
+    }
+  } else if (cls == 17u) { rot_part(&o, head, neck); }
+  // upper body: side sway about the hips, step bob and breathing; legs stay planted
   if (cls != 18u && cls != 19u) {
-    o.p.y += (1.0 - abs(s)) * 0.035 * walk + sin(F.camFwd.w * 1.6 + ph * 0.37) * 0.005 * (o.p.y - HIP_Y + 0.4);
+    if (sway != 0.0) {
+      o.p = rot_z(o.p - hip, sway) + hip;
+      o.n = rot_z(o.n, sway);
+    }
+    o.p.y += bob + breath * (o.p.y - HIP_Y + 0.4);
   }
   return o;
 }
