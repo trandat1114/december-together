@@ -2,21 +2,21 @@
   "id": "villager_a",
   "title": "Villager A",
   "family": "villager",
-  "triangles": 1440,
+  "triangles": 1576,
   "bounds_blender_zup": {
     "min": [
-      -0.335,
+      -0.339,
       -0.268,
       0.0
     ],
     "max": [
-      0.335,
+      0.339,
       0.268,
       1.335
     ]
   },
   "size": [
-    0.67,
+    0.678,
     0.536,
     1.335
   ],
@@ -42,14 +42,16 @@
     "rig_head_pom_a",
     "rig_head_shine_a",
     "rig_head_skin_a",
-    "rig_legl_boot_a",
-    "rig_legl_cuff_a",
-    "rig_legl_sole_a",
     "rig_legl_trousers_a",
-    "rig_legr_boot_a",
-    "rig_legr_cuff_a",
-    "rig_legr_sole_a",
-    "rig_legr_trousers_a"
+    "rig_legr_trousers_a",
+    "rig_shinl_boot_a",
+    "rig_shinl_cuff_a",
+    "rig_shinl_sole_a",
+    "rig_shinl_trousers_a",
+    "rig_shinr_boot_a",
+    "rig_shinr_cuff_a",
+    "rig_shinr_sole_a",
+    "rig_shinr_trousers_a"
   ],
   "blender": "5.3.0",
   "footprint": [
@@ -58,10 +60,10 @@
   ],
   "tri_budget": [
     150,
-    1500
+    2000
   ],
   "ground_radius": 0.8,
   "height": 1.33,
-  "glb_bytes": 66772,
-  "glb_sha256": "f64db5cc560a2c7921e3a0a100a7f5264aa5871b7b43c2a7abe94d3af2ab0160"
+  "glb_bytes": 72888,
+  "glb_sha256": "75d1b5bb4c6b18b64a638148f5f0efb0d75896f8acfcc0e1b71b0609b14f7d91"
 }

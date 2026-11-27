@@ -1,0 +1,55 @@
+{
+  "id": "barn_a",
+  "title": "Red barn",
+  "family": "barn",
+  "triangles": 2288,
+  "bounds_blender_zup": {
+    "min": [
+      -2.472,
+      -2.55,
+      0.0
+    ],
+    "max": [
+      2.472,
+      2.1,
+      4.95
+    ]
+  },
+  "size": [
+    4.944,
+    4.65,
+    4.95
+  ],
+  "sockets": [
+    "socket_light_door",
+    "socket_light_inside"
+  ],
+  "materials": [
+    "fabric_hay",
+    "glass_lamp",
+    "glass_window",
+    "metal_black",
+    "snow",
+    "stone",
+    "wood_barn_door",
+    "wood_barn_red",
+    "wood_base",
+    "wood_dark",
+    "wood_dark_loft",
+    "wood_roof_barn",
+    "wood_trim_cream",
+    "wood_vent"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    5,
+    4
+  ],
+  "tri_budget": [
+    400,
+    6000
+  ],
+  "ground_radius": 3.4,
+  "glb_bytes": 131740,
+  "glb_sha256": "3edeb55fda991e2d6137ccd1a5c032d31d5c26199e118487b153cfae10b6a505"
+}

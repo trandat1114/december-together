@@ -2,7 +2,7 @@
   "id": "bakery_a",
   "title": "Bakery",
   "family": "bakery",
-  "triangles": 2010,
+  "triangles": 2070,
   "bounds_blender_zup": {
     "min": [
       -2.1,
@@ -12,13 +12,13 @@
     "max": [
       2.15,
       1.8,
-      4.67
+      4.69
     ]
   },
   "size": [
     4.25,
     4.052,
-    4.67
+    4.69
   ],
   "sockets": [
     "socket_smoke",
@@ -42,6 +42,7 @@
     "stone_brick",
     "stone_brick_dark",
     "stone_slate_roof",
+    "stone_soot",
     "wood_base",
     "wood_cranberry",
     "wood_dark",
@@ -59,6 +60,6 @@
     6000
   ],
   "ground_radius": 3.6,
-  "glb_bytes": 148788,
-  "glb_sha256": "e453dc5386675e54047cb9fcbd69243d123af8afec3a3ae168cba54972c681c7"
+  "glb_bytes": 154612,
+  "glb_sha256": "e98765057619f9ab6e377bf184f3b9ef1f0ef38572b95334830b7f315cb9ffe3"
 }

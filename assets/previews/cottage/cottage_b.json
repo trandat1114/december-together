@@ -2,23 +2,23 @@
   "id": "cottage_b",
   "title": "Lodge Porch",
   "family": "cottage",
-  "triangles": 3472,
+  "triangles": 2180,
   "bounds_blender_zup": {
     "min": [
-      -1.975,
-      -1.958,
-      -0.125
+      -2.0,
+      -1.95,
+      0.0
     ],
     "max": [
       2.05,
-      1.689,
-      2.96
+      1.767,
+      3.01
     ]
   },
   "size": [
-    4.025,
-    3.647,
-    3.085
+    4.05,
+    3.717,
+    3.01
   ],
   "sockets": [
     "socket_smoke",
@@ -34,6 +34,7 @@
     "metal_brass",
     "snow",
     "stone",
+    "stone_soot",
     "wood_base",
     "wood_cranberry",
     "wood_dark",
@@ -49,6 +50,6 @@
     400,
     1800
   ],
-  "glb_bytes": 182620,
-  "glb_sha256": "614ce9944b89b46460f0ab7a7d368e1bbefc75f2c24d7cef73e0d479b937cdd2"
+  "glb_bytes": 151412,
+  "glb_sha256": "052587d7ae4a8cf7c4b889098b372097e17ae520ad20a3a2de1344c9ca75cd0e"
 }

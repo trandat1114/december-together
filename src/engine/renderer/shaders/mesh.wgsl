@@ -41,6 +41,7 @@ fn rot_z(v: vec3f, a: f32) -> vec3f {
 
 // Villager rig (material classes 16..21). Joint positions of the shared character proportions, model space.
 const HIP_Y = 0.42;
+const KNEE_Y = 0.22;
 const SHOULDER_Y = 0.76;
 const SHOULDER_X = 0.205;
 const NECK_Y = 0.86;
@@ -66,7 +67,7 @@ fn rig(v: VIn) -> Local {
   o.p = v.pos;
   o.n = v.nrm;
   let cls = u32(round(v.col.a * 255.0));
-  if (v.i1.z >= 0.0 || cls < 16u || cls > 21u) { return o; }
+  if (v.i1.z >= 0.0 || cls < 16u || cls > 23u) { return o; }
   let a = -v.i1.z;
   let mode = u32(floor(a / 4.0));
   let val = a - 4.0 * f32(mode);
@@ -79,17 +80,22 @@ fn rig(v: VIn) -> Local {
   let shR = vec3f(-SHOULDER_X, SHOULDER_Y, 0.0);
   // negative X-rotation swings a limb forward (+Z)
   var legL = 0.0; var legR = 0.0; var armL = 0.0; var armR = 0.0; var head = 0.0;
+  var kneeL = 0.0; var kneeR = 0.0; // positive = shin folds back (flexion)
   var bob = 0.0; var sway = 0.0; var waveZ = 0.0;
   let breath = sin(t * 1.6 + ph * 0.37) * 0.005;
   if (mode == MODE_WALK || mode == MODE_HOLD) {
     let walk = min(val / 0.45, 1.0);
     legL = s * val; legR = -s * val;
+    // knees flex while each leg swings through (lifts the foot instead of skating)
+    kneeL = max(0.0, sin(ph + 1.3)) * 1.1 * val + 0.04 * walk;
+    kneeR = max(0.0, sin(ph + 1.3 + 3.14159)) * 1.1 * val + 0.04 * walk;
     armL = -s * val * 0.85; armR = s * val * 0.85;
     if (mode == MODE_HOLD) { armL = -1.05 + s * 0.05; armR = -1.05 - s * 0.05; }
     head = sin(t * 0.6 + ph * 0.13) * 0.06 * (1.0 - walk) + cos(ph * 2.0) * 0.03 * walk;
     bob = (1.0 - abs(s)) * 0.035 * walk;
   } else if (mode == MODE_SIT) {
     legL = -1.45; legR = -1.45;
+    kneeL = 1.45; kneeR = 1.45;
     armL = -0.55;
     let sip = smoothstep(0.55, 0.9, sin(ph * 0.5)) * val;
     armR = -0.55 - 1.45 * sip;
@@ -108,6 +114,7 @@ fn rig(v: VIn) -> Local {
     armR = mix(mix(0.0, 1.1, wind), -2.3, thr) * (1.0 - smoothstep(0.85, 1.0, k)) * val;
     armL = (-0.6 - 0.3 * thr) * val;
     legL = -0.25 * val; legR = 0.2 * val;
+    kneeL = 0.3 * val; kneeR = 0.15 * val;
     sway = (thr - wind) * 0.08 * val;
     bob = -0.03 * wind * val;
   } else if (mode == MODE_SING) {
@@ -120,8 +127,11 @@ fn rig(v: VIn) -> Local {
     armL = -0.15;
     head = 0.05;
   }
+  let knee = vec3f(0.0, KNEE_Y, 0.0);
   if (cls == 18u) { rot_part(&o, legL, hip); }
   else if (cls == 19u) { rot_part(&o, legR, hip); }
+  else if (cls == 22u) { rot_part(&o, kneeL, knee); rot_part(&o, legL, hip); }
+  else if (cls == 23u) { rot_part(&o, kneeR, knee); rot_part(&o, legR, hip); }
   else if (cls == 20u) { rot_part(&o, armL, shL); }
   else if (cls == 21u) {
     if (waveZ != 0.0) {
@@ -132,7 +142,7 @@ fn rig(v: VIn) -> Local {
     }
   } else if (cls == 17u) { rot_part(&o, head, neck); }
   // upper body: side sway about the hips, step bob and breathing; legs stay planted
-  if (cls != 18u && cls != 19u) {
+  if (cls != 18u && cls != 19u && cls != 22u && cls != 23u) {
     if (sway != 0.0) {
       o.p = rot_z(o.p - hip, sway) + hip;
       o.n = rot_z(o.n, sway);

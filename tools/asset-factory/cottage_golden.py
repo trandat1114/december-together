@@ -90,8 +90,7 @@ def cottage_golden(col):
     parts.append(dt.box("g_lantern_cap", (0.2, 0.2, 0.05), (-0.08, gy - 0.22, 1.03), m["brass"], col))
     # crooked chimney through the left slope, behind the ridge
     parts.append(dt.box("g_chimney", (0.44, 0.44, 3.3), (-0.5, 0.48, 1.95), m["stone"], col, bev=0.03, rot=(0, -2.5, 0)))
-    parts.append(dt.box("g_chimney_cap", (0.54, 0.54, 0.1), (-0.58, 0.48, 3.63), m["stone_warm"], col, bev=0.02, rot=(0, -2.5, 0)))
-    parts.append(dt.mound("g_chimney_snow", (0.25, 0.25, 0.1), (-0.6, 0.48, 3.68), m["snow"], col))
+    parts += dt.open_flue("g_chimney_top", -0.58, 0.48, 3.6, 0.44, m, col)
     sockets.append(dt.empty("socket_smoke", (-0.6, 0.48, 3.78), col))
     parts += _drifts("g", [(0.98, -0.92, 0.42, 0.34, 0.15), (-1.05, -0.35, 0.22, 0.6, 0.13), (1.02, 0.7, 0.26, 0.48, 0.12)], m, col)
     for name, p, e in (("socket_light_door", (0.2, gy - 0.5, 0.95), 32), ("socket_light_win_up", (0.0, fy - 0.5, 1.9), 16),

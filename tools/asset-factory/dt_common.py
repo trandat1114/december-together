@@ -570,3 +570,27 @@ def render(path: str) -> None:
     sc.render.filepath = path
     sc.render.image_settings.file_format = "PNG"
     bpy.ops.render.render(write_still=True)
+
+
+def open_flue(prefix: str, x: float, y: float, z_top: float, w: float, mats: dict, col=None, rot_deg: float = 0.0) -> list:
+    """Open chimney top (owner request: Santa must be able to get in): a stone rim around a dark flue,
+    snow only on two rim corners — never a snow lid over the opening."""
+    rim_m = mats.get("stone", mats.get("stone_warm"))
+    soot = material("stone_soot", "#15121A", rough=1.0)
+    t = 0.07
+    o = w + 0.1
+    parts = []
+    r = math.radians(rot_deg)
+
+    def at(dx, dy):
+        return (x + dx * math.cos(r) - dy * math.sin(r), y + dx * math.sin(r) + dy * math.cos(r), z_top)
+
+    for i, (dx, dy, sx, sy) in enumerate(((0, -(o - t) / 2, o, t), (0, (o - t) / 2, o, t), (-(o - t) / 2, 0, t, o - 2 * t), ((o - t) / 2, 0, t, o - 2 * t))):
+        px, py, pz = at(dx, dy)
+        parts.append(box(f"{prefix}_rim{i}", (sx, sy, 0.1), (px, py, pz + 0.05), rim_m, col, rot=(0, 0, rot_deg), bev=0.0))
+    px, py, pz = at(0, 0)
+    parts.append(box(f"{prefix}_flue", (o - 2 * t + 0.01, o - 2 * t + 0.01, 0.14), (px, py, pz + 0.02), soot, col, rot=(0, 0, rot_deg), bev=0.0))
+    for i, (dx, dy) in enumerate(((-(o - t) / 2, -(o - t) / 2), ((o - t) / 2, (o - t) / 2))):
+        qx, qy, qz = at(dx, dy)
+        parts.append(mound(f"{prefix}_rimsnow{i}", (0.07, 0.07, 0.04), (qx, qy, qz + 0.1), mats["snow"], col, segments=6))
+    return parts

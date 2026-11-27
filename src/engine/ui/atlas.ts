@@ -69,9 +69,10 @@ const FONT_FILES: readonly { font: UiFont; url: string; unicodeRange: string }[]
   { font: 'title', url: `${import.meta.env.BASE_URL}fonts/fraunces-vietnamese-600-normal.woff2`, unicodeRange: 'U+0300-036F,U+1EA0-1EFF,U+0110-0111' },
 ];
 
+// full Vietnamese alphabet incl. the plain vowels with tone marks (names such as "Mỹ Ngọc", "Khánh Linh")
 const VIETNAMESE = [
-  'ăằắẳẵặâầấẩẫậđêềếểễệôồốổỗộơờớởỡợưừứửữự',
-  'ĂẰẮẲẴẶÂẦẤẨẪẬĐÊỀẾỂỄỆÔỒỐỔỖỘƠỜỚỞỠỢƯỪỨỬỮỰ',
+  'àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ',
+  'ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ',
 ].join('');
 const GLYPH_CHARACTERS = Array.from({ length: 95 }, (_, index) => String.fromCharCode(32 + index)).join('') + VIETNAMESE + '…·•♪';
 const ATLAS_FONT_SIZE = 48;

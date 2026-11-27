@@ -92,7 +92,7 @@ Thứ tự thị giác: hero tree > windows & plaza > houses > paths & props > b
 | Small props | 24–800 | palette or 32–64² |
 | Pine / trees | 80–1.200 | palette/shared atlas |
 | Houses | 400–6.000 | palette or 128–256² |
-| Villager | 150–1.500 | 64–128² |
+| Villager | 150–2.000 (long hair, knees — owner request 2026-11-27) | 64–128² |
 | Hero tree | 1.500–8.000 | shared or up to 512² |
 
 Budgets raised 2026-11-27 at the owner's request for richer detail, based on measured headroom: Golden Scene at 1920×1080 used ≈1.9 ms GPU per frame on an RTX 4060 Laptop, and the bench lab drew 100k pine instances (15.6M tris) at 132 FPS. Re-measure on low-end hardware before release and add LOD1 where needed. Detail goes into form and silhouette (rounded snow, shingles, trims, cloth), never into noise.

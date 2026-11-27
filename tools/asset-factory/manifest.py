@@ -8,7 +8,7 @@ import json
 import os
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-ARCHIVED = {"cottage_a", "cottage_b", "cottage_c"}  # DT-05 blockouts, kept as the design record
+ARCHIVED = {"cottage_a", "cottage_c"}  # DT-05 blockouts, kept as the design record (cottage_b was rebuilt as the lodge)
 SEEDS = {"cottage": "fixed geometry (cottage_golden.py seeds 31/37)", "pine": "41/52/63", "herotree": "77, garland 2512",
          "lantern": "-", "fence": "-", "gift": "-", "snowman": "1/2/3", "fir": "31/47", "spruce": "88", "birch": "123",
          "shrub": "5/9", "holly": "77", "rock": "11/23/37", "woodpile": "4", "brazier": "9", "villager": "-"}

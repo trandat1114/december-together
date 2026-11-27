@@ -9,7 +9,9 @@ import { AmbientDrift } from './game/ambientDrift';
 import { loadAssets } from './game/assets';
 import { createAudio } from './game/audio';
 import { FirstSnowScene, SCENE_ASSETS, applyBlueHour } from './game/firstSnow';
+import { entityIndex } from './engine/ecs';
 import { installLife } from './game/life';
+import { updateNameTags, type TagLabel } from './game/nameTags';
 import { createHud, type UiTestBridge } from './game/ui/hud';
 
 interface DevBridge {
@@ -22,6 +24,8 @@ interface DevBridge {
   assetErrors?: string[];
   /** Dev-only: place the camera for deterministic screenshots (numbers only, no eval). */
   setView?: (x: number, z: number, zoom: number) => void;
+  /** dev: world position of Santa's sleigh */
+  santa?: () => [number, number, number] | null;
   /** Dev-only: RMS level of the master bus (0..1) to verify audio is produced. */
   audioLevel?: () => number;
   /** Dev-only: exercise the device-loss recovery path. */
@@ -69,7 +73,9 @@ async function boot(onLost: LostHandler): Promise<void> {
   const assets = await loadAssets(SCENE_ASSETS);
   const scene = new FirstSnowScene(renderer, weather, assets.meshes);
   const life = installLife(scene);
-  camera.bounds = { minX: -15, maxX: 15, minZ: -15, maxZ: 15 };
+  // archipelago: pan across all islands, zoom far out to see the whole world
+  camera.bounds = { minX: -68, maxX: 76, minZ: -66, maxZ: 70 };
+  camera.minZoom = 0.2;
   camera.target.x = camera.current.x = -1.6;
   camera.target.z = camera.current.z = -1.6;
   camera.target.zoom = camera.current.zoom = 0.95;
@@ -90,6 +96,7 @@ async function boot(onLost: LostHandler): Promise<void> {
 
   weather.reducedMotion = hud.reducedMotion;
 
+  const labelPool: TagLabel[] = [];
   let frames = 0;
   let time = 0;
   let timeBase = 0; // keeps animation time continuous across loop resets (tab hidden -> visible)
@@ -101,15 +108,21 @@ async function boot(onLost: LostHandler): Promise<void> {
     },
     render(_alpha, frameDt) {
       controls.update(frameDt);
-      hud.update(frameDt);
       weather.reducedMotion = hud.reducedMotion;
       drift.update(frameDt, hud.ambient, hud.reducedMotion);
       camera.update(frameDt, hud.reducedMotion);
       weather.update(frameDt, time, camera);
+      // fog, snow volume and shadow fit scale with the zoom so the far islands stay readable when zoomed out
+      const wide = 0.95 / Math.min(0.95, camera.current.zoom);
+      renderer.frame.setVec('fogParams', 14 * wide, 23 * wide, 1 / 2048, 0);
+      weather.extent[0] = weather.extent[2] = 15 * wide;
       scene.extract(camera.current.x, camera.current.z);
+      // name tags above every villager and Santa, projected after the camera moved this frame
+      if (life) updateNameTags(life.tags, scene.c, camera, canvas.clientWidth, canvas.clientHeight, hud.worldLabels, labelPool);
+      hud.update(frameDt);
       // shadow map follows the view: tighter fit (sharper shadows) when zoomed in, texel-snapped in the renderer
       renderer.shadowCenter = [camera.current.x, 0, camera.current.z];
-      renderer.shadowRadius = Math.min(20, Math.max(8, 10.5 / camera.current.zoom + 3));
+      renderer.shadowRadius = Math.min(46, Math.max(8, 10.5 / camera.current.zoom + 3));
       renderer.setCompositeTime(time);
       renderer.render(camera, time);
       if (frameDt > 0) profiler.recordFrame(frameDt * 1000, renderer.lastEncodeMs);
@@ -118,7 +131,8 @@ async function boot(onLost: LostHandler): Promise<void> {
       const profile = profiler.snapshot(gpuTimer.snapshot());
       bridge.stats = {
         ...renderer.stats,
-        villagers: life?.villagers.entities.length ?? 0,
+        villagers: (life?.villagers.entities.length ?? 0) + (life?.islanders.reduce((n, v) => n + v.entities.length, 0) ?? 0),
+        santa: life?.santa?.state ?? 'none',
         vehicles: life?.vehicles?.entities.length ?? 0,
         snow: weather.activeSnowParticles,
         smoke: weather.activeSmokeParticles,
@@ -179,6 +193,12 @@ async function boot(onLost: LostHandler): Promise<void> {
       camera.target.z = camera.current.z = z;
       camera.target.zoom = camera.current.zoom = Math.min(camera.maxZoom, Math.max(camera.minZoom, zoom));
       camera.clampTarget();
+    };
+    bridge.santa = () => {
+      const e = life?.santa?.entities[0];
+      if (e === undefined) return null;
+      const i = entityIndex(e);
+      return [scene.c.Transform.x[i]!, scene.c.Transform.y[i]!, scene.c.Transform.z[i]!];
     };
     bridge.audioLevel = () => audio.getLevel();
     bridge.simulateDeviceLoss = () => {

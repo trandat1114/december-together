@@ -2,7 +2,7 @@
   "id": "bluecottage_a",
   "title": "Blue cottage",
   "family": "bluecottage",
-  "triangles": 1444,
+  "triangles": 1504,
   "bounds_blender_zup": {
     "min": [
       -1.8,
@@ -12,13 +12,13 @@
     "max": [
       1.85,
       1.735,
-      3.32
+      3.34
     ]
   },
   "size": [
     3.65,
     3.92,
-    3.32
+    3.34
   ],
   "sockets": [
     "socket_smoke",
@@ -34,6 +34,7 @@
     "pine_wreath",
     "snow",
     "stone",
+    "stone_soot",
     "stone_warm",
     "wood_base",
     "wood_cranberry",
@@ -52,6 +53,6 @@
     6000
   ],
   "ground_radius": 3.2,
-  "glb_bytes": 90236,
-  "glb_sha256": "69667bbd94bad561f18e5073117027d9cf1f6e146f26b71cfbe4c2ce7a403570"
+  "glb_bytes": 96252,
+  "glb_sha256": "01c00ed824471633654ec856a58a930802c8738682ed57c3cea1b9e515a09b85"
 }

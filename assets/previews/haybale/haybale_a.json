@@ -1,0 +1,42 @@
+{
+  "id": "haybale_a",
+  "title": "Hay bale",
+  "family": "haybale",
+  "triangles": 508,
+  "bounds_blender_zup": {
+    "min": [
+      -0.6,
+      -0.476,
+      -0.008
+    ],
+    "max": [
+      0.6,
+      0.476,
+      0.88
+    ]
+  },
+  "size": [
+    1.2,
+    0.951,
+    0.888
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_hay",
+    "fabric_hay_end",
+    "fabric_twine",
+    "snow"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    60,
+    800
+  ],
+  "ground_radius": 0.7,
+  "glb_bytes": 24704,
+  "glb_sha256": "d92173f4cc8e2ee30a8fd1e73d5dcb59ee48015ddb8ea31777074fe05e4ff0ce"
+}

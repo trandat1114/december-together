@@ -13,6 +13,18 @@ export interface TerrainLayout {
   mesas?: Mesa[];
   pond?: Pond;
   stairs?: StairSpec[];
+  /** height of the soft back hill (default 1; 0 = flat island) */
+  hill?: number;
+  /** road centre lines (local) whose corridor is flattened to y = 0 */
+  flatLines?: [number, number][][];
+  flatLineR?: number;
+  /** floating island (reference: low-poly floating diorama): frozen shelf ring + faceted rock underside */
+  float?: { shelf: number; depth: number };
+}
+
+/** Irregular rim radius of an island (shared by the terrain and the world plan before terrains exist). */
+export function edgeRadiusOf(R: number, seed: number, theta: number): number {
+  return R * (1 + 0.035 * Math.sin(3 * theta + 1.1) + 0.025 * Math.sin(7 * theta + 0.4) + 0.02 * fbm(Math.cos(theta) * 2, Math.sin(theta) * 2, seed + 77, 2));
 }
 
 const SNOW = hexToRgb8('#D8E5EF');
@@ -23,6 +35,10 @@ const EARTH_A = hexToRgb8('#6E6470');
 const EARTH_B = hexToRgb8('#80706F');
 const PLINTH = hexToRgb8('#7B573F');
 const PLINTH_TOP = hexToRgb8('#98765B');
+const SHELF = hexToRgb8('#9ECBE2');
+const SHELF_SIDE = hexToRgb8('#6F97B5');
+const ROCK: Rgb8[] = [hexToRgb8('#B88E8C'), hexToRgb8('#A07E8E'), hexToRgb8('#8A7896'), hexToRgb8('#776E92'), hexToRgb8('#66628A'), hexToRgb8('#585682')];
+const ICICLE = hexToRgb8('#BFE3F2');
 const STONES: Rgb8[] = [hexToRgb8('#8F969F'), hexToRgb8('#9C9893'), hexToRgb8('#878E9A'), hexToRgb8('#A39C92')];
 
 function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): [number, number] {
@@ -59,9 +75,12 @@ export function samplePath(points: [number, number][], step = 0.25): [number, nu
 export class Terrain {
   readonly pathSamples: [number, number][][];
   readonly land: Landforms;
+  private readonly flatSamples: [number, number][][];
 
   constructor(readonly layout: TerrainLayout) {
     this.pathSamples = layout.paths.map((p) => samplePath(p, 0.2));
+    // coarse copies of the road lines (every ~1 unit) keep the flattening query cheap
+    this.flatSamples = (layout.flatLines ?? []).map((l) => l.filter((_, i) => i % 3 === 0 || i === l.length - 1));
     this.land = new Landforms(layout.mesas ?? [], layout.pond ?? null, layout.stairs ?? [], (x, z) => this.height(x, z));
   }
 
@@ -93,12 +112,17 @@ export class Terrain {
     let h = 0.16 * fbm(x * 0.21, z * 0.21, seed, 3) + 0.05 * fbm(x * 0.9, z * 0.9, seed + 5, 2);
     // soft back hill towards the far side of the view (-x, -z)
     const back = -(x + z) / Math.SQRT2;
-    h += smoothstep(3.5, 11, back) * (1.1 + 0.5 * fbm(x * 0.15, z * 0.15, seed + 9, 2));
+    h += smoothstep(3.5, 11, back) * (1.1 + 0.5 * fbm(x * 0.15, z * 0.15, seed + 9, 2)) * (L.hill ?? 1);
     // flattened yards and path corridor
     let flat = 0;
     for (const f of L.flats) flat = Math.max(flat, 1 - smoothstep(f.r * 0.75, f.r, Math.hypot(x - f.x, z - f.z)));
     const pd = this.pathDistance(x, z);
     flat = Math.max(flat, 1 - smoothstep(L.pathWidth * 0.6, L.pathWidth * 1.6, pd));
+    if (this.flatSamples.length) {
+      const fr = L.flatLineR ?? 2.6;
+      const fd = this.lineDistance(x, z, fr + 1.6);
+      flat = Math.max(flat, 1 - smoothstep(fr, fr + 1.6, fd));
+    }
     h *= 1 - flat;
     // packed path sits a touch lower than the surrounding snow
     h -= (1 - smoothstep(0, L.pathWidth, pd)) * 0.05;
@@ -106,14 +130,28 @@ export class Terrain {
     h -= this.land ? this.land.pondDepth(x, z) : 0;
     // the snow surface rounds down slightly towards the diorama rim
     const r = Math.hypot(x, z);
-    h -= smoothstep(this.edgeRadius(Math.atan2(z, x)) - 1.6, this.edgeRadius(Math.atan2(z, x)), r) * 0.3;
+    h -= smoothstep(this.edgeRadius(Math.atan2(z, x)) - 1.6, this.edgeRadius(Math.atan2(z, x)), r) * (L.float ? 0.12 : 0.3);
     return h;
+  }
+
+  /** Distance to the nearest flattened road line (capped at `cap` for speed). */
+  private lineDistance(x: number, z: number, cap: number): number {
+    let best = cap;
+    for (const s of this.flatSamples) {
+      for (let i = 0; i < s.length - 1; i++) {
+        const a = s[i]!;
+        const b = s[i + 1]!;
+        if (Math.min(a[0], b[0]) - cap > x || Math.max(a[0], b[0]) + cap < x || Math.min(a[1], b[1]) - cap > z || Math.max(a[1], b[1]) + cap < z) continue;
+        const [d] = distToSegment(x, z, a[0], a[1], b[0], b[1]);
+        if (d < best) best = d;
+      }
+    }
+    return best;
   }
 
   /** Irregular rim radius of the round diorama base at angle theta. */
   edgeRadius(theta: number): number {
-    const R = this.layout.radius;
-    return R * (1 + 0.035 * Math.sin(3 * theta + 1.1) + 0.025 * Math.sin(7 * theta + 0.4) + 0.02 * fbm(Math.cos(theta) * 2, Math.sin(theta) * 2, this.layout.seed + 77, 2));
+    return edgeRadiusOf(this.layout.radius, this.layout.seed, theta);
   }
 
   /**
@@ -179,6 +217,10 @@ export class Terrain {
       return [e.x * k, y, e.z * k];
     };
     const jitter = edge.map(() => (rnd() - 0.5) * 0.08);
+    if (L.float) {
+      this.buildFloatingBase(b, edge, rnd);
+      return b.build();
+    }
     const bands: { dr0: number; y0: (e: (typeof edge)[number]) => number; dr1: number; y1: (e: (typeof edge)[number]) => number; c: (j: number) => Rgb8; cls: number }[] = [
       { dr0: 0, y0: (e) => e.y, dr1: 0.14, y1: (e) => e.y - 0.12, c: () => LIP, cls: MATERIAL.snow },
       { dr0: 0.14, y0: (e) => e.y - 0.12, dr1: 0.16, y1: (e) => e.y - 0.34, c: () => LIP, cls: MATERIAL.snow },
@@ -204,6 +246,88 @@ export class Terrain {
       }
     }
     return b.build();
+  }
+
+  /**
+   * Floating-island underside (owner reference: low-poly floating diorama): rounded snow lip, a frozen shelf ring
+   * (the "water" layer), its icy side with icicles, then a faceted rock cone tapering to a point far below.
+   */
+  private buildFloatingBase(b: MeshBuilder, edge: { x: number; z: number; y: number; r: number; a: number }[], rnd: () => number): void {
+    const L = this.layout;
+    const shelf = L.float!.shelf;
+    const depth = L.float!.depth;
+    const n = edge.length;
+    const P = (e: (typeof edge)[number], dr: number, y: number, k = 1): number[] => {
+      const f = ((e.r + dr) / e.r) * k;
+      return [e.x * f, y, e.z * f];
+    };
+    // outward-facing band between an upper and a lower ring (same winding as the diorama rim)
+    const band = (upper: (j: number) => number[], lower: (j: number) => number[], c: (j: number) => Rgb8, cls: number): void => {
+      for (let j = 0; j < n; j++) {
+        const j1 = (j + 1) % n;
+        b.flatTri(upper(j), lower(j1), lower(j), c(j), cls);
+        b.flatTri(upper(j), upper(j1), lower(j1), c(j), cls);
+      }
+    };
+    const E = (j: number): (typeof edge)[number] => edge[j]!;
+    band((j) => P(E(j), 0, E(j).y), (j) => P(E(j), 0.18, E(j).y - 0.16), () => LIP, MATERIAL.snow);
+    band((j) => P(E(j), 0.18, E(j).y - 0.16), (j) => P(E(j), 0.24, -0.32), () => LIP, MATERIAL.snow);
+    // frozen shelf (flat ring, faces up) and its icy side
+    band((j) => P(E(j), 0.24, -0.32), (j) => P(E(j), shelf, -0.32), () => SHELF, MATERIAL.ice);
+    band((j) => P(E(j), shelf, -0.32), (j) => P(E(j), shelf + 0.05, -0.85), () => SHELF_SIDE, MATERIAL.stone);
+    // faceted rock cone: rings shrink with depth; facets grouped in threes for big planes
+    // bulging upper strata, then a long taper (reads below the island from the isometric camera)
+    const rings = [
+      { k: 1.0, y: -0.85, dr: shelf + 0.05 },
+      { k: 0.97, y: -0.85 - depth * 0.14, dr: shelf - 0.2 },
+      { k: 0.86, y: -0.85 - depth * 0.36, dr: shelf - 0.6 },
+      { k: 0.62, y: -0.85 - depth * 0.62, dr: shelf - 1.0 },
+      { k: 0.3, y: -0.85 - depth * 0.86, dr: 0 },
+    ];
+    const jit: number[][] = rings.map((_, ri) => {
+      const out: number[] = [];
+      let v = 0;
+      for (let j = 0; j < n; j++) {
+        if (j % 3 === 0) v = ri === 0 ? 0 : (rnd() - 0.5) * 0.16;
+        out.push(v);
+      }
+      return out;
+    });
+    const ringPt = (ri: number, j: number): number[] => {
+      const R = rings[ri]!;
+      const k = R.k + jit[ri]![j]!;
+      return P(E(j), R.dr, R.y + (ri > 0 ? jit[ri]![j]! * depth * 0.4 : 0), k);
+    };
+    for (let ri = 0; ri < rings.length - 1; ri++) {
+      for (let j = 0; j < n; j++) {
+        const j1 = (j + 1) % n;
+        const shade = ROCK[Math.min(ROCK.length - 1, ri + (Math.floor(j / 3) % 2))]!;
+        b.flatTri(ringPt(ri, j), ringPt(ri + 1, j1), ringPt(ri + 1, j), shade, MATERIAL.stone);
+        b.flatTri(ringPt(ri, j), ringPt(ri, j1), ringPt(ri + 1, j1), shade, MATERIAL.stone);
+      }
+    }
+    const tip = [0, -0.85 - depth, 0];
+    const last = rings.length - 1;
+    for (let j = 0; j < n; j++) b.flatTri(ringPt(last, j), ringPt(last, (j + 1) % n), tip, ROCK[ROCK.length - 1]!, MATERIAL.stone);
+    // icicles hanging from the shelf edge
+    for (let j = 0; j < n; j += 2) {
+      if (rnd() < 0.45) continue;
+      const e = E(j);
+      const q = P(e, shelf + 0.02, 0);
+      const x = q[0]!;
+      const z = q[2]!;
+      const len = 0.25 + rnd() * 0.55;
+      const w = 0.07 + rnd() * 0.05;
+      const ca = Math.cos(e.a);
+      const sa = Math.sin(e.a);
+      const t0 = [x + sa * w, -0.84, z - ca * w];
+      const t1 = [x - sa * w, -0.84, z + ca * w];
+      const t2 = [x - ca * w, -0.84, z - sa * w];
+      const point = [x, -0.84 - len, z];
+      b.flatTri(t0, t1, point, ICICLE, MATERIAL.ice);
+      b.flatTri(t1, t2, point, ICICLE, MATERIAL.ice);
+      b.flatTri(t2, t0, point, ICICLE, MATERIAL.ice);
+    }
   }
 
   /** Flat irregular stepping stones along the path, lightly dusted with snow on some. */

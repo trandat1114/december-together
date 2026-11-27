@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addComponent, entityIndex, registerCoreComponents, World } from '../../src/engine/ecs';
 import { Villagers, type NavGraph, type Person, type Town, type VillagerSpec } from '../../src/game/villagers';
 import { RIG } from '../../src/game/rig';
+import { decodeRig } from '../../src/game/rig';
 
 const dt = 1 / 60;
 
@@ -227,5 +228,35 @@ describe('Villagers v2 contract', () => {
     const aPositions = new Float32Array(a.entities.length * 2); const bPositions = new Float32Array(b.entities.length * 2); a.positions(aPositions); b.positions(bPositions);
     expect(Array.from(aPositions)).toEqual(Array.from(bPositions));
     for (const entity of a.entities) expect(aComponents.Sway.amplitude[entityIndex(entity)]!).toBeLessThan(0);
+  });
+
+  it('throws repeatedly with visible full-size snowballs and lands them on targets', () => {
+    const town = modernTown();
+    const cast = { wanderers: [], carolers: [], snowballKids: people(4, 'child'), skaters: [], vendor: null };
+    const world = new World(128); const c = registerCoreComponents(world); const villagers = new Villagers(world, c, () => 0, town, cast, { snowball: 200, cup: 201 });
+    const internals = villagers as unknown as { projectiles: Array<{ entity: number; active: boolean; owner: number; sx: number; sy: number; sz: number; tx: number; ty: number; tz: number }> };
+    const launches = new Uint32Array(4); const previous = new Uint8Array(internals.projectiles.length); let hadVisibleArc = false;
+    for (let step = 0; step < 60 * 20; step += 1) {
+      villagers.update(dt, step * dt, false);
+      for (let p = 0; p < internals.projectiles.length; p += 1) {
+        const projectile = internals.projectiles[p]!; const index = entityIndex(projectile.entity); const active = projectile.active ? 1 : 0;
+        if (active && previous[p] === 0) launches[projectile.owner - 0] = (launches[projectile.owner - 0] ?? 0) + 1;
+        if (active) { expect(c.Renderable.flags[index]).toBe(0b11); expect(c.Transform.scale[index]!).toBeGreaterThanOrEqual(0.9); if (c.Transform.y[index]! > projectile.sy + 0.7) hadVisibleArc = true }
+        if (!active && previous[p] === 1) expect(Math.hypot(c.Transform.x[index]! - projectile.tx, c.Transform.z[index]! - projectile.tz)).toBeLessThan(0.001);
+        previous[p] = active;
+      }
+    }
+    for (let i = 0; i < launches.length; i += 1) expect(launches[i]).toBeGreaterThanOrEqual(3);
+    expect(hadVisibleArc).toBe(true);
+  });
+
+  it('does not use treadmill swing while a villager is standing and projects unsafe points', () => {
+    const town = modernTown(); town.walkable = (x) => Math.abs(x) > 0.5; town.graph.nodes = [{ id: 'a', x: 0, z: 0 }]; town.graph.edges = [];
+    const world = new World(16); const c = registerCoreComponents(world); const villagers = new Villagers(world, c, () => 0, town, { wanderers: people(1), carolers: [], snowballKids: [], skaters: [], vendor: null }, { snowball: 200, cup: 201 });
+    for (let step = 0; step < 120; step += 1) {
+      const before = transform(villagers, 0, c); villagers.update(dt, step * dt, false); const after = transform(villagers, 0, c); const index = entityIndex(villagers.entities[0]!); const actualSpeed = Math.hypot(after[0] - before[0], after[2] - before[2]) / dt;
+      expect(Math.abs(after[0])).toBeGreaterThan(0.5);
+      if (villagers.debug(0).mode === RIG.WALK || villagers.debug(0).mode === RIG.HOLD) { const decoded = decodeRig(c.Sway.amplitude[index]!); if (actualSpeed < 0.03) expect(decoded?.value ?? 99).toBeLessThan(0.05) }
+    }
   });
 });

@@ -1,3 +1,4 @@
+/** DT-16a compatibility: deterministic graph search remains the shared route primitive for safe walkers. */
 import type { NavGraph } from './villagers';
 
 /** Deterministic shortest path over the undirected village navigation graph. */

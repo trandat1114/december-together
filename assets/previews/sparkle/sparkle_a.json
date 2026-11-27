@@ -1,0 +1,39 @@
+{
+  "id": "sparkle_a",
+  "title": "Sparkle",
+  "family": "sparkle",
+  "triangles": 24,
+  "bounds_blender_zup": {
+    "min": [
+      -0.092,
+      -0.092,
+      -0.12
+    ],
+    "max": [
+      0.092,
+      0.092,
+      0.12
+    ]
+  },
+  "size": [
+    0.184,
+    0.184,
+    0.24
+  ],
+  "sockets": [],
+  "materials": [
+    "glass_sparkle"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    8,
+    100
+  ],
+  "ground_radius": 0.3,
+  "glb_bytes": 3152,
+  "glb_sha256": "dfabb3f48e0c0347babfe7679aca3b3d2aac19e18e7a170badf9bf5e6c4a2fdc"
+}

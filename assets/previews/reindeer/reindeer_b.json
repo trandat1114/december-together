@@ -1,0 +1,59 @@
+{
+  "id": "reindeer_b",
+  "title": "Rudolph",
+  "family": "reindeer",
+  "triangles": 2708,
+  "bounds_blender_zup": {
+    "min": [
+      -0.319,
+      -0.685,
+      0.0
+    ],
+    "max": [
+      0.319,
+      0.491,
+      1.474
+    ]
+  },
+  "size": [
+    0.638,
+    1.176,
+    1.474
+  ],
+  "sockets": [],
+  "materials": [
+    "rig_body_bell_rudolph",
+    "rig_body_blanket_rudolph",
+    "rig_body_collar_rudolph",
+    "rig_body_cream_rudolph",
+    "rig_body_fur_rudolph",
+    "rig_body_trim_rudolph",
+    "rig_head_antler_rudolph",
+    "rig_head_cream_rudolph",
+    "rig_head_earin_rudolph",
+    "rig_head_eye_rudolph",
+    "rig_head_fur_rudolph",
+    "rig_head_glint_rudolph",
+    "rig_head_nose_rudolph",
+    "rig_legl_fur_rudolph",
+    "rig_legr_fur_rudolph",
+    "rig_shinl_fur_rudolph",
+    "rig_shinl_hoof_rudolph",
+    "rig_shinl_sock_rudolph",
+    "rig_shinr_fur_rudolph",
+    "rig_shinr_hoof_rudolph",
+    "rig_shinr_sock_rudolph"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    150,
+    2600
+  ],
+  "ground_radius": 0.9,
+  "glb_bytes": 90768,
+  "glb_sha256": "07ad08cd61e83e63ecc63ab1d665e891f0e36245dc8319e335c6e4dbbd2b0404"
+}

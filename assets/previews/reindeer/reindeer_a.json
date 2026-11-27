@@ -1,0 +1,59 @@
+{
+  "id": "reindeer_a",
+  "title": "Reindeer",
+  "family": "reindeer",
+  "triangles": 2708,
+  "bounds_blender_zup": {
+    "min": [
+      -0.319,
+      -0.67,
+      0.0
+    ],
+    "max": [
+      0.319,
+      0.491,
+      1.474
+    ]
+  },
+  "size": [
+    0.638,
+    1.161,
+    1.474
+  ],
+  "sockets": [],
+  "materials": [
+    "rig_body_bell_deer",
+    "rig_body_blanket_deer",
+    "rig_body_collar_deer",
+    "rig_body_cream_deer",
+    "rig_body_fur_deer",
+    "rig_body_trim_deer",
+    "rig_head_antler_deer",
+    "rig_head_cream_deer",
+    "rig_head_earin_deer",
+    "rig_head_eye_deer",
+    "rig_head_fur_deer",
+    "rig_head_glint_deer",
+    "rig_head_nose_deer",
+    "rig_legl_fur_deer",
+    "rig_legr_fur_deer",
+    "rig_shinl_fur_deer",
+    "rig_shinl_hoof_deer",
+    "rig_shinl_sock_deer",
+    "rig_shinr_fur_deer",
+    "rig_shinr_hoof_deer",
+    "rig_shinr_sock_deer"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    150,
+    2600
+  ],
+  "ground_radius": 0.9,
+  "glb_bytes": 90576,
+  "glb_sha256": "35f3d0f04cccb83bfa3eaa9ca9d3702b8cfde2a0fec97b78c7b1a15270e6ea6e"
+}

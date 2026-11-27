@@ -2,7 +2,7 @@
   "id": "toyshop_a",
   "title": "Toy shop",
   "family": "toyshop",
-  "triangles": 1920,
+  "triangles": 1980,
   "bounds_blender_zup": {
     "min": [
       -2.007,
@@ -38,6 +38,7 @@
     "pine_wreath",
     "snow",
     "stone",
+    "stone_soot",
     "stone_warm",
     "wood_base",
     "wood_cranberry",
@@ -56,6 +57,6 @@
     6000
   ],
   "ground_radius": 3.3,
-  "glb_bytes": 128612,
-  "glb_sha256": "995976066b8ae7afb98caa9707eb443d2a05aafe9f3f07d16ea82dace1c0c429"
+  "glb_bytes": 134632,
+  "glb_sha256": "0ff1eecd3b8c717545287f47d51b591c3a8ba77cbe19f4356baa87b8a2aaee0e"
 }

@@ -75,6 +75,9 @@ export async function createHud(
 
 /** Retained-mode journal HUD. Its only visible output is the WebGPU overlay. */
 export class Hud implements OverlayContributor {
+  /** Name tags above villagers (owner request), in CSS px; filled by the scene each frame, drawn under the HUD. */
+  worldLabels: { x: number; y: number; text: string; alpha: number; accent?: boolean }[] = [];
+  private atlas!: GlyphAtlas;
   readonly settings: UiSettings;
   private readonly overlay: UiRenderer;
   private readonly canvas: HTMLCanvasElement;
@@ -113,6 +116,7 @@ export class Hud implements OverlayContributor {
     this.settings = settings;
     this.devBridge = devBridge;
     this.overlay = new UiRenderer(renderer, canvas, atlas);
+    this.atlas = atlas;
     this.hudOpacity = settings.ambient ? 0 : 1;
     this.bridgeHost = document.getElementById('a11y');
     this.weather.setSnowPreset(settings.snowPreset);
@@ -433,6 +437,16 @@ export class Hud implements OverlayContributor {
     const addFocus = (rect: UiRect, radius = 12): void => {
       rects.push({ rect: { x: rect.x - 3, y: rect.y - 3, w: rect.w + 6, h: rect.h + 6 }, fill: [0, 0, 0, 0], border: alpha(PALETTE.ink, opacity), radius: radius + 3, borderWidth: 2 });
     };
+
+    // name tags first so the HUD always draws above them
+    for (const l of this.worldLabels) {
+      const size = 13;
+      const w = this.atlas.measure(l.text, 'body', size) + 14;
+      const h = 20;
+      const a = Math.max(0, Math.min(1, l.alpha)) * opacity; // hidden with the HUD in Ambient Mode
+      rects.push({ rect: { x: l.x - w / 2, y: l.y - h, w, h }, fill: alpha(PALETTE.nightDeep, 0.72 * a), border: alpha(l.accent ? PALETTE.cranberry : PALETTE.brass, 0.85 * a), radius: 10, borderWidth: 1 });
+      texts.push({ text: l.text, x: l.x, baseline: l.y - 6, font: 'body', size, color: alpha(l.accent ? PALETTE.candle : PALETTE.ink, a), align: 'center' });
+    }
 
     if (!this.settings.ambient) {
       // Header: the village remains the protagonist, so the title is deliberately small.

@@ -40,5 +40,26 @@ describe('Vehicles', () => {
     expect(Number.isFinite(components.Transform.x[entityIndexValue])).toBe(true);
     expect(Number.isFinite(components.Transform.z[entityIndexValue])).toBe(true);
   });
+
+  it('stops for a pedestrian in the lane but ignores the sidewalk beside a crossing', () => {
+    const onRoad = make([{ mesh: 1, speed: 2, seed: 12, startT: 0 }]);
+    const carIndex = entityIndex(onRoad.vehicles.entities[0]!); const startX = onRoad.components.Transform.x[carIndex]!;
+    for (let step = 0; step < 60 * 3; step += 1) onRoad.vehicles.update(dt, step * dt, new Float32Array([-2, -2]), 1);
+    const stoppedX = onRoad.components.Transform.x[carIndex]!; expect(stoppedX).toBeLessThan(-2.2);
+
+    const sidewalk = make([{ mesh: 1, speed: 2, seed: 13, startT: 0 }]); const sidewalkIndex = entityIndex(sidewalk.vehicles.entities[0]!);
+    for (let step = 0; step < 60 * 2; step += 1) sidewalk.vehicles.update(dt, step * dt, new Float32Array([-2, -3.2]), 1);
+    expect(sidewalk.components.Transform.x[sidewalkIndex]!).toBeGreaterThan(startX + 0.8);
+  });
+
+  it('supports independent road islands and exports current positions/headings', () => {
+    const secondRoad: Road = { loop: [[20, 0], [24, 0], [24, 4], [20, 4]], crosswalks: [] };
+    const world = new World(16); const components = registerCoreComponents(world); const vehicles = new Vehicles(world, components, () => 0, [road, secondRoad], [
+      { mesh: 1, speed: 1, seed: 1, road: 0, startT: 0 }, { mesh: 1, speed: 1, seed: 2, road: 1, startT: 0 },
+    ]);
+    const positions = new Float32Array(4); const headings = new Float32Array(2); expect(vehicles.positions(positions, headings)).toBe(2);
+    expect(positions[0]).toBeLessThan(10); expect(positions[2]).toBeGreaterThan(10); expect(Number.isFinite(headings[0]!)).toBe(true); expect(Number.isFinite(headings[1]!)).toBe(true);
+    vehicles.update(dt, 0, new Float32Array(0), 0); expect(Number.isFinite(positions[0]!)).toBe(true);
+  });
 });
 

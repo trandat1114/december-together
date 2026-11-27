@@ -142,7 +142,7 @@ def cottage_b(col):
     parts.append(dt.box("b_chim_base", (0.5, 0.7, 1.3), (cx, BY + 0.1, 0.65), m["stone"], col, bev=0.04))
     parts.append(dt.box("b_chim_shoulder", (0.42, 0.56, 0.22), (cx - 0.02, BY + 0.1, 1.38), m["stone"], col, bev=0.04, rot=(0, -18, 0)))
     parts.append(dt.box("b_chim_stack", (0.38, 0.46, 1.45), (cx - 0.04, BY + 0.1, 2.15), m["stone"], col, bev=0.03))
-    parts.append(dt.blob("b_chim_snow", (0.22, 0.26, 0.06), (cx - 0.04, BY + 0.1, 2.9), m["snow"], col, subdiv=2, seed=6))
+    parts += dt.open_flue("b_chim_top", cx - 0.04, BY + 0.1, 2.87, 0.4, m, col)
     sockets.append(dt.empty("socket_smoke", (cx - 0.04, BY + 0.1, 2.95), col))
     # firewood stack on porch (left)
     for i, (dx, dz) in enumerate(((0, 0), (0.17, 0), (0.34, 0), (0.085, 0.15), (0.255, 0.15), (0.17, 0.3))):

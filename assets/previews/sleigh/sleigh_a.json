@@ -1,0 +1,49 @@
+{
+  "id": "sleigh_a",
+  "title": "Santa's sleigh",
+  "family": "sleigh",
+  "triangles": 2860,
+  "bounds_blender_zup": {
+    "min": [
+      -0.469,
+      -1.196,
+      0.02
+    ],
+    "max": [
+      0.469,
+      0.977,
+      1.53
+    ]
+  },
+  "size": [
+    0.938,
+    2.173,
+    1.51
+  ],
+  "sockets": [
+    "socket_light_lantern"
+  ],
+  "materials": [
+    "fabric_cranberry",
+    "fabric_sack",
+    "fabric_velvet_green",
+    "glass_lamp",
+    "metal_gold",
+    "wood_paint_blue",
+    "wood_paint_green",
+    "wood_sleigh_inner",
+    "wood_sleigh_red"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    2
+  ],
+  "tri_budget": [
+    200,
+    2600
+  ],
+  "ground_radius": 1.4,
+  "glb_bytes": 171300,
+  "glb_sha256": "f2f0b1eb94595bb292f697932e64fdb0e371d5734dff7a35f31499c9c8ca32fb"
+}

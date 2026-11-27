@@ -1,0 +1,68 @@
+{
+  "id": "villager_h",
+  "title": "Villager H",
+  "family": "villager",
+  "triangles": 1652,
+  "bounds_blender_zup": {
+    "min": [
+      -0.339,
+      -0.268,
+      0.0
+    ],
+    "max": [
+      0.339,
+      0.323,
+      1.24
+    ]
+  },
+  "size": [
+    0.678,
+    0.591,
+    1.24
+  ],
+  "sockets": [],
+  "materials": [
+    "rig_arml_cuff_h",
+    "rig_arml_mitten_h",
+    "rig_arml_sleeve_h",
+    "rig_armr_cuff_h",
+    "rig_armr_mitten_h",
+    "rig_armr_sleeve_h",
+    "rig_body_button_h",
+    "rig_body_coat_h",
+    "rig_body_collar_h",
+    "rig_body_scarf_h",
+    "rig_body_trim_h",
+    "rig_head_cheek_h",
+    "rig_head_eyes_h",
+    "rig_head_hair_h",
+    "rig_head_hat_h",
+    "rig_head_mouth_h",
+    "rig_head_ribbon_h",
+    "rig_head_shine_h",
+    "rig_head_skin_h",
+    "rig_legl_trousers_h",
+    "rig_legr_trousers_h",
+    "rig_shinl_boot_h",
+    "rig_shinl_cuff_h",
+    "rig_shinl_sole_h",
+    "rig_shinl_trousers_h",
+    "rig_shinr_boot_h",
+    "rig_shinr_cuff_h",
+    "rig_shinr_sole_h",
+    "rig_shinr_trousers_h"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    150,
+    2000
+  ],
+  "ground_radius": 0.8,
+  "height": 1.29,
+  "glb_bytes": 76512,
+  "glb_sha256": "5fb965abde5c39f3ca979f8d935c854edfb70ad98540e3316d85add3fb4ee6b8"
+}

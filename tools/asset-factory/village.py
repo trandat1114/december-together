@@ -144,9 +144,8 @@ def wreath(prefix, loc, col, m, r=0.16):
 
 
 def chimney(prefix, x, y, z0, h, mat, m, col, w=0.42):
-    parts = [dt.box(f"{prefix}", (w, w, h), (x, y, z0 + h / 2), mat, col, bev=0.03),
-             dt.box(f"{prefix}_cap", (w + 0.1, w + 0.1, 0.08), (x, y, z0 + h), m["stone"], col, bev=0.02),
-             dt.mound(f"{prefix}_snow", (w * 0.55, w * 0.55, 0.08), (x, y, z0 + h + 0.04), m["snow"], col)]
+    parts = [dt.box(f"{prefix}", (w, w, h), (x, y, z0 + h / 2), mat, col, bev=0.03)]
+    parts += dt.open_flue(f"{prefix}_top", x, y, z0 + h, w, m, col)
     return parts, (x, y, z0 + h + 0.15)
 
 
@@ -709,3 +708,17 @@ def snowfort(col):
 
 
 FAMILIES["snowfort"] = {"a": ("Snow fort", snowfort)}
+
+
+# ============================================================================================== Santa's flight
+def sparkle(col):
+    gold = dt.material("glass_sparkle", "#FFE9B0", emission_hex="#FFD27A", emission_strength=5.0)
+    parts = [dt.prism("spk_a", [(-0.12, 0), (0, -0.03), (0.12, 0), (0, 0.03)], 0.02, (0, 0, 0), gold, col, axis="Y", bev=0.0),
+             dt.prism("spk_b", [(-0.03, 0), (0, -0.12), (0.03, 0), (0, 0.12)], 0.02, (0, 0, 0), gold, col, axis="Y", bev=0.0)]
+    for p in parts:
+        p.location = (0, 0, 0.0)
+        p.rotation_euler = (0, 0, math.radians(45))
+    return parts, [], [], {"footprint": [1, 1], "tri_budget": [8, 100], "ground_radius": 0.3}
+
+
+FAMILIES["sparkle"] = {"a": ("Sparkle", sparkle)}

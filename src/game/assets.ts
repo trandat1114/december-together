@@ -2,8 +2,8 @@ import { parseGlb } from '../engine/assets/glb';
 import { packGlb, type PackedMesh } from '../engine/assets/pack';
 
 /** All runtime GLBs exported by the asset factory (tools/asset-factory), resolved to hashed build URLs. */
-// Archived blockouts (cottage_a/b/c) stay out of the build.
-const GLB_URLS = import.meta.glob(['../../assets/runtime/*.glb', '!../../assets/runtime/cottage_[abc].glb'], {
+// Archived blockouts (cottage_a/c) stay out of the build; cottage_b is the rebuilt timber cottage.
+const GLB_URLS = import.meta.glob(['../../assets/runtime/*.glb', '!../../assets/runtime/cottage_[ac].glb'], {
   query: '?url',
   import: 'default',
   eager: true,

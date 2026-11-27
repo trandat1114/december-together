@@ -2,7 +2,7 @@
   "id": "cottage_golden",
   "title": "Crooked Lantern (golden candidate)",
   "family": "cottage",
-  "triangles": 1952,
+  "triangles": 2012,
   "bounds_blender_zup": {
     "min": [
       -1.428,
@@ -36,6 +36,7 @@
     "plaster",
     "snow",
     "stone",
+    "stone_soot",
     "stone_warm",
     "wood_base",
     "wood_cranberry",
@@ -51,6 +52,6 @@
     400,
     1800
   ],
-  "glb_bytes": 159140,
-  "glb_sha256": "a46950af04dbd14d42272b2cf0719c5077cade6adb77709fe87585163349b18a"
+  "glb_bytes": 165264,
+  "glb_sha256": "119fd7dcc18bfb12110d1fe9f0a35f8afe2815991e91c9740a4295acf77f3021"
 }

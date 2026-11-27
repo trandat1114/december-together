@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { TERRAIN } from '../../src/game/firstSnow';
+import { TERRAINS } from '../../src/game/firstSnow';
 import { Terrain, samplePath } from '../../src/game/terrain';
 
 describe('Golden Scene terrain', () => {
+  const TERRAIN = TERRAINS.main.layout;
   const t = new Terrain(TERRAIN);
 
   it('is deterministic for a fixed seed', () => {
