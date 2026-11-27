@@ -1,0 +1,46 @@
+# Builds and deploys the static site to GitHub Pages. Activated from config/github-pages.example.yml after the
+# app existed and `npm ci && npm run typecheck && npm test && npm run build` passed locally (2026-11-27).
+# Action major versions checked against their latest releases on 2026-11-27. Nothing deploys until the owner
+# pushes to GitHub and enables Pages ("Source: GitHub Actions"). CI has no GPU: WebGPU rendering and
+# performance are NOT validated here (see docs/RELEASE.md and docs/PERFORMANCE.md).
+name: Deploy Pages
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+        env:
+          DT_BASE: /${{ github.event.repository.name }}/
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5
