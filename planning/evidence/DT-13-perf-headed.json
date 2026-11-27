@@ -1,0 +1,186 @@
+{
+  "schema": "dt-13.perf.v1",
+  "measuredAt": "2026-11-27T06:35:02.321Z",
+  "browser": "chromium",
+  "headed": true,
+  "environment": {
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+    "dpr": 1,
+    "canvas": [
+      1920,
+      1080
+    ],
+    "adapter": {
+      "vendor": "nvidia",
+      "architecture": "lovelace",
+      "device": "",
+      "description": "",
+      "isFallbackAdapter": false,
+      "timestampQuery": true
+    }
+  },
+  "protocol": "warmup 3 s; 3 samples x 5 s per preset; values are the in-game profiler rolling window (last 600 frames) at the end of each sample",
+  "notes": [
+    "Display FPS is capped by the monitor refresh / compositor.",
+    "GPU pass times come from timestamp-query and are quantized by the browser (65.536 µs observed).",
+    "allocatedBytesEstimate counts engine-tracked buffers/textures only; it is not VRAM usage."
+  ],
+  "rows": [
+    {
+      "preset": "Cozy",
+      "sample": 1,
+      "drawCalls": 13,
+      "triangles": 31748,
+      "instances": 56,
+      "width": 1920,
+      "height": 1080,
+      "snow": 3600,
+      "smoke": 56,
+      "lights": 9,
+      "fps": 144.00230403686436,
+      "p50": 6.900000000001683,
+      "p95": 7.099999999997664,
+      "p99": 7.100000000000328,
+      "onePercentLowFps": 140.84507042251988,
+      "cpuEncodeMs": 0.6311666666219632,
+      "gpu": {
+        "shadow": 0.131072,
+        "main": 1.179648,
+        "bloom": 0.196608,
+        "composite": 0.131072,
+        "total": 1.900544
+      },
+      "allocatedBytesEstimate": 0
+    },
+    {
+      "preset": "Cozy",
+      "sample": 2,
+      "drawCalls": 13,
+      "triangles": 31748,
+      "instances": 56,
+      "width": 1920,
+      "height": 1080,
+      "snow": 3600,
+      "smoke": 56,
+      "lights": 9,
+      "fps": 143.9988480092157,
+      "p50": 6.900000000001683,
+      "p95": 7.0000000000014495,
+      "p99": 7.1000000000012164,
+      "onePercentLowFps": 140.84507042251107,
+      "cpuEncodeMs": 0.6333333333457509,
+      "gpu": {
+        "shadow": 0.131072,
+        "main": 1.245184,
+        "bloom": 0.262144,
+        "composite": 0.065536,
+        "total": 1.835008
+      },
+      "allocatedBytesEstimate": 0
+    },
+    {
+      "preset": "Cozy",
+      "sample": 3,
+      "drawCalls": 13,
+      "triangles": 31748,
+      "instances": 56,
+      "width": 1920,
+      "height": 1080,
+      "snow": 3600,
+      "smoke": 56,
+      "lights": 9,
+      "fps": 143.99884800921643,
+      "p50": 6.900000000001683,
+      "p95": 7.099999999997664,
+      "p99": 7.1000000000012164,
+      "onePercentLowFps": 140.8450704224876,
+      "cpuEncodeMs": 0.633666666696469,
+      "gpu": {
+        "shadow": 0.131072,
+        "main": 1.179648,
+        "bloom": 0.196608,
+        "composite": 0.131072,
+        "total": 1.900544
+      },
+      "allocatedBytesEstimate": 0
+    },
+    {
+      "preset": "High",
+      "sample": 1,
+      "drawCalls": 13,
+      "triangles": 31748,
+      "instances": 56,
+      "width": 1920,
+      "height": 1080,
+      "snow": 10000,
+      "smoke": 56,
+      "lights": 9,
+      "fps": 144.0023040368651,
+      "p50": 6.900000000001683,
+      "p95": 7.0000000000014495,
+      "p99": 7.1000000000012164,
+      "onePercentLowFps": 140.84507042251107,
+      "cpuEncodeMs": 0.64450000004222,
+      "gpu": {
+        "shadow": 0.131072,
+        "main": 1.245184,
+        "bloom": 0.196608,
+        "composite": 0.131072,
+        "total": 1.900544
+      },
+      "allocatedBytesEstimate": 0
+    },
+    {
+      "preset": "High",
+      "sample": 2,
+      "drawCalls": 13,
+      "triangles": 31748,
+      "instances": 56,
+      "width": 1920,
+      "height": 1080,
+      "snow": 10000,
+      "smoke": 56,
+      "lights": 9,
+      "fps": 143.99884800921646,
+      "p50": 6.900000000001683,
+      "p95": 7.099999999997664,
+      "p99": 7.100000000001252,
+      "onePercentLowFps": 140.51522248230714,
+      "cpuEncodeMs": 0.6181666666517655,
+      "gpu": {
+        "shadow": 0.131072,
+        "main": 1.245184,
+        "bloom": 0.262144,
+        "composite": 0.065536,
+        "total": 1.900544
+      },
+      "allocatedBytesEstimate": 0
+    },
+    {
+      "preset": "High",
+      "sample": 3,
+      "drawCalls": 13,
+      "triangles": 31748,
+      "instances": 56,
+      "width": 1920,
+      "height": 1080,
+      "snow": 10000,
+      "smoke": 56,
+      "lights": 9,
+      "fps": 144.00576023040944,
+      "p50": 6.900000000001683,
+      "p95": 7.099999999994111,
+      "p99": 7.100000000008322,
+      "onePercentLowFps": 139.86013986006043,
+      "cpuEncodeMs": 0.6244999999615053,
+      "gpu": {
+        "shadow": 0.131072,
+        "main": 1.245184,
+        "bloom": 0.262144,
+        "composite": 0.131072,
+        "total": 1.96608
+      },
+      "allocatedBytesEstimate": 0
+    }
+  ]
+}
