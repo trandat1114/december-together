@@ -1,0 +1,216 @@
+import { addComponent, entityIndex, type CoreComponents, type Entity, type World } from '../../engine/ecs';
+
+export interface RailTrackSpec {
+  id: string;
+  points: readonly (readonly [number, number])[];
+  closed: boolean;
+  blocks?: number;
+}
+
+export interface RailStationSpec {
+  id: string;
+  track: string;
+  distance: number;
+  dwell: number;
+}
+
+export interface TrainSpec {
+  mesh: number;
+  speed: number;
+  seed: number;
+  track?: string;
+  startT?: number;
+}
+
+interface TrackState {
+  readonly spec: RailTrackSpec;
+  readonly cumulative: Float64Array;
+  readonly length: number;
+  readonly blockLength: number;
+  readonly blocks: Int32Array;
+}
+
+interface TrainState {
+  readonly spec: TrainSpec;
+  readonly entity: Entity;
+  readonly track: TrackState;
+  distance: number;
+  speed: number;
+  dwell: number;
+  waiting: number;
+}
+
+const EPSILON = 1e-5;
+function wrap(value: number, length: number): number { if (!(length > EPSILON)) return 0; const n = value % length; return n < 0 ? n + length : n; }
+function clamp(value: number, min: number, max: number): number { return Math.max(min, Math.min(max, value)); }
+function approach(value: number, target: number, amount: number): number { return value < target ? Math.min(target, value + amount) : Math.max(target, value - amount); }
+
+/**
+ * Fixed-block railway simulation. Each train must own its current and next
+ * block before moving, so two trains cannot enter the same block. Stations are
+ * explicit dwell points on the track rather than special-case coordinates.
+ */
+export class RailSystem {
+  readonly entities: readonly Entity[];
+  private readonly entityList: Entity[];
+  private readonly c: CoreComponents;
+  private readonly world: World;
+  private readonly ground: (x: number, z: number) => number;
+  private readonly tracks: TrackState[];
+  private readonly stations: RailStationSpec[];
+  private readonly trains: TrainState[];
+
+  constructor(world: World, c: CoreComponents, ground: (x: number, z: number) => number, trackSpecs: readonly RailTrackSpec[], stations: readonly RailStationSpec[], trainSpecs: readonly TrainSpec[]) {
+    this.world = world;
+    this.c = c;
+    this.ground = ground;
+    this.tracks = trackSpecs.map((spec) => this.makeTrack(spec));
+    this.stations = [...stations];
+    this.trains = trainSpecs.map((spec, index) => this.createTrain(spec, index, trainSpecs.length));
+    this.entityList = this.trains.map((train) => train.entity);
+    this.entities = this.entityList;
+    for (const train of this.trains) this.writeTransform(train);
+  }
+
+  get trainCount(): number { return this.trains.length; }
+
+  get occupiedBlocks(): number {
+    return this.tracks.reduce((total, track) => total + track.blocks.filter((owner) => owner >= 0).length, 0);
+  }
+
+  update(dt: number, time: number): void {
+    void time;
+    if (!(dt > 0) || !Number.isFinite(dt)) return;
+    const steps = Math.max(1, Math.min(8, Math.round(dt * 60)));
+    const step = dt / steps;
+    for (let s = 0; s < steps; s += 1) {
+      this.reserveBlocks();
+      for (const [index, train] of this.trains.entries()) this.updateTrain(train, index, step);
+      for (const train of this.trains) this.writeTransform(train);
+    }
+  }
+
+  positions(out: Float32Array, headings: Float32Array): number {
+    const count = Math.min(this.trains.length, Math.floor(out.length / 2), headings.length);
+    for (let i = 0; i < count; i += 1) {
+      const index = entityIndex(this.trains[i]!.entity);
+      out[i * 2] = this.c.Transform.x[index]!;
+      out[i * 2 + 1] = this.c.Transform.z[index]!;
+      headings[i] = this.c.Transform.rotY[index]!;
+    }
+    return count;
+  }
+
+  blockOwners(trackId: string): readonly number[] {
+    const blocks = this.tracks.find((track) => track.spec.id === trackId)?.blocks;
+    return blocks ? Array.from(blocks) : [];
+  }
+
+  private makeTrack(spec: RailTrackSpec): TrackState {
+    const points: readonly (readonly [number, number])[] = spec.points.length >= 2 ? spec.points : [[0, 0], [1, 0]];
+    const cumulative = new Float64Array(points.length + 1);
+    let length = 0;
+    for (let i = 0; i < points.length - 1; i += 1) {
+      length += Math.hypot(points[i + 1]![0] - points[i]![0], points[i + 1]![1] - points[i]![1]);
+      cumulative[i + 1] = length;
+    }
+    if (spec.closed) {
+      length += Math.hypot(points[0]![0] - points[points.length - 1]![0], points[0]![1] - points[points.length - 1]![1]);
+      cumulative[points.length] = length;
+    }
+    const blockCount = Math.max(4, Math.min(64, spec.blocks ?? Math.ceil(length / 18)));
+    return { spec: { ...spec, points }, cumulative, length, blockLength: length / blockCount, blocks: new Int32Array(blockCount).fill(-1) };
+  }
+
+  private createTrain(spec: TrainSpec, index: number, trainCount: number): TrainState {
+    const track = this.tracks.find((candidate) => candidate.spec.id === spec.track) ?? this.tracks[index % Math.max(1, this.tracks.length)]!;
+    const entity = this.world.create();
+    addComponent(this.c.Transform, entity, { x: 0, y: 0, z: 0, rotY: 0, scale: 1 });
+    addComponent(this.c.Renderable, entity, { mesh: spec.mesh, flags: 0b11, tint: 0xff3030ff });
+    const start = spec.startT ?? ((index + 0.5) / Math.max(1, trainCount));
+    return { spec, entity, track, distance: wrap(start * track.length, track.length), speed: 0, dwell: 0, waiting: 0 };
+  }
+
+  private reserveBlocks(): void {
+    for (const track of this.tracks) track.blocks.fill(-1);
+    for (let i = 0; i < this.trains.length; i += 1) {
+      const train = this.trains[i]!;
+      const current = this.blockAt(train.track, train.distance);
+      const next = this.blockAt(train.track, train.distance + Math.max(2, train.speed * 2));
+      for (const block of [current, next]) {
+        const owner = train.track.blocks[block]!;
+        if (owner < 0 || owner === i) train.track.blocks[block] = i;
+      }
+    }
+  }
+
+  private updateTrain(train: TrainState, index: number, dt: number): void {
+    const current = this.blockAt(train.track, train.distance);
+    const next = this.blockAt(train.track, train.distance + Math.max(2.2, train.speed * 2));
+    const owner = train.track.blocks[next]!;
+    const blocked = owner >= 0 && owner !== index;
+    if (train.dwell > 0) {
+      train.dwell = Math.max(0, train.dwell - dt);
+      train.speed = approach(train.speed, 0, 4 * dt);
+      return;
+    }
+    if (blocked) {
+      train.waiting += dt;
+      train.speed = approach(train.speed, 0, 3.5 * dt);
+      // A reservation wait should be finite even when a caller places two
+      // trains too close together at startup; do not enter the occupied block.
+      if (train.waiting > 10 && train.track.blocks[current] === index) train.speed = Math.min(train.speed, 0.12);
+    } else {
+      train.waiting = 0;
+      train.speed = approach(train.speed, Math.max(0, train.spec.speed), 1.4 * dt);
+    }
+    const travel = train.speed * dt;
+    const nextDistance = train.track.spec.closed ? wrap(train.distance + travel, train.track.length) : clamp(train.distance + travel, 0, train.track.length);
+    const station = this.crossedStation(train, train.distance, nextDistance);
+    if (station) {
+      train.distance = station.distance;
+      train.dwell = Math.max(0, station.dwell);
+      train.speed = 0;
+    } else train.distance = nextDistance;
+  }
+
+  private crossedStation(train: TrainState, from: number, to: number): RailStationSpec & { distance: number } | null {
+    const candidates = this.stations.filter((station) => station.track === train.track.spec.id);
+    for (const station of candidates) {
+      const distance = wrap(station.distance, train.track.length);
+      const ahead = wrap(distance - from, train.track.length);
+      const travel = wrap(to - from, train.track.length);
+      if (ahead > EPSILON && ahead <= travel + EPSILON) return { ...station, distance };
+    }
+    return null;
+  }
+
+  private blockAt(track: TrackState, distance: number): number {
+    return Math.min(track.blocks.length - 1, Math.max(0, Math.floor(wrap(distance, track.length) / track.blockLength)));
+  }
+
+  private pointAt(track: TrackState, distance: number): { x: number; z: number; tx: number; tz: number } {
+    const d = wrap(distance, track.length);
+    const points = track.spec.points;
+    let segment = 0;
+    while (segment + 1 < track.cumulative.length && track.cumulative[segment + 1]! <= d) segment += 1;
+    const end = segment + 1 < points.length ? segment + 1 : 0;
+    const a = points[segment]!;
+    const b = points[end]!;
+    const span = Math.max(EPSILON, (track.cumulative[segment + 1] ?? track.length) - track.cumulative[segment]!);
+    const t = clamp((d - track.cumulative[segment]!) / span, 0, 1);
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const length = Math.hypot(dx, dz) || 1;
+    return { x: a[0] + dx * t, z: a[1] + dz * t, tx: dx / length, tz: dz / length };
+  }
+
+  private writeTransform(train: TrainState): void {
+    const p = this.pointAt(train.track, train.distance);
+    const index = entityIndex(train.entity);
+    this.c.Transform.x[index] = p.x;
+    this.c.Transform.z[index] = p.z;
+    this.c.Transform.y[index] = this.ground(p.x, p.z) + 0.22;
+    this.c.Transform.rotY[index] = Math.atan2(p.tx, p.tz);
+  }
+}

@@ -1,14 +1,17 @@
 import { addComponent, entityIndex, type Entity } from '../engine/ecs';
 import { hexLinear } from '../engine/renderer/frame';
 import { NET, type FirstSnowScene } from './firstSnow';
+import { LaneGraph } from './traffic/laneGraph';
+import { Traffic, type TrafficSpec } from './traffic/traffic';
 import { spurLoopLane } from './roads';
+import { RailSystem } from './rail/rail';
+import { RAIL_ROUTE, RAIL_ROUTE_INNER, RAIL_STATION_DISTANCE } from './rail/railMesh';
 import type { NameTag } from './nameTags';
 import { Bicycles } from './bicycles';
 import { Pigeons } from './pigeons';
 import { RIG, decodeRig } from './rig';
 import { SantaFlight, buildLadderSegment, buildReinBead, type Rooftop } from './santa';
 import { buildTowns } from './town';
-import { Vehicles, type CarSpec, type Road } from './vehicles';
 import { Audience } from './audience';
 import { Promenade } from './promenade';
 import { CampfireCircle } from './campfire';
@@ -21,7 +24,8 @@ export interface VillageLife {
   islanders: Villagers[];
   audience: Audience | null;
   promenade: Promenade | null;
-  vehicles: Vehicles | null;
+  vehicles: Traffic | null;
+  rail: RailSystem | null;
   santa: SantaFlight | null;
   bikes: Bicycles | null;
   tags: NameTag[];
@@ -137,40 +141,35 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     }
   }
 
-  // ---- traffic: both directions of the two island loops, and a bus round the roundabout
-  const R1 = NET.road('R1');
-  const R2 = NET.road('R2');
-  const ring = NET.road('ring');
-  const boulevard = NET.road('boulevard');
-  const roads: Road[] = [];
-  const cars: CarSpec[] = [];
-  const van = mesh('van_a');
-  const car = mesh('car_a');
-  const bus = mesh('bus_a');
-  const addRoad = (loop: [number, number][], busStop?: [number, number]): number => {
-    roads.push({ loop, crosswalks: [], busStop });
-    return roads.length - 1;
-  };
-  if (R1 && R2 && ring && boulevard) {
-    // the satellite loops are spurs off the boulevard: cars close each loop along the boulevard
-    const r1f = addRoad(spurLoopLane(R1, boulevard, LANE, 1));
-    const r1b = addRoad(spurLoopLane(R1, boulevard, LANE, -1));
-    const r2f = addRoad(spurLoopLane(R2, boulevard, LANE, 1));
-    const r2b = addRoad(spurLoopLane(R2, boulevard, LANE, -1));
-    const rg = addRoad(ring.lane(RING_LANE, -1), scene.spots.busStop);
-    const push = (m: number | undefined, road: number, startT: number, speed: number, s: number, isBus = false): void => {
-      if (m !== undefined) cars.push({ mesh: m, speed, seed: s, startT, road, bus: isBus });
-    };
-    push(van, r1f, 0.05, 1.8, 7);
-    push(car, r1f, 0.55, 2.0, 9);
-    push(car, r1b, 0.3, 2.0, 13);
-    push(van, r1b, 0.8, 1.7, 15);
-    push(car, r2f, 0.15, 2.0, 17);
-    push(van, r2f, 0.65, 1.8, 19);
-    push(car, r2b, 0.42, 2.0, 21);
-    push(bus, rg, 0.0, 1.4, 11, true);
+  // ---- traffic: graph-routed cars over every authored road; the old fixed-loop
+  // implementation remains available in vehicles.ts for regression coverage.
+  const trafficGraph = new LaneGraph(NET, LANE);
+  const trafficMeshes = [mesh('car_a'), mesh('van_a'), mesh('bus_a')].filter((m): m is number => m !== undefined);
+  const trafficSpecs: TrafficSpec[] = [];
+  if (trafficMeshes.length > 0 && trafficGraph.size > 0) {
+    for (let i = 0; i < 40; i += 1) {
+      const seed = 700 + i * 19;
+      trafficSpecs.push({
+        mesh: trafficMeshes[i % trafficMeshes.length]!,
+        speed: 1.35 + (i % 5) * 0.12,
+        seed,
+        start: trafficGraph.destination(seed),
+        destination: trafficGraph.destination(seed + 131),
+      });
+    }
   }
-  const vehicles = cars.length ? new Vehicles(scene.world, scene.c, ground, roads, cars) : null;
+  const vehicles = trafficSpecs.length ? new Traffic(scene.world, scene.c, ground, trafficGraph, trafficSpecs) : null;
+  const trainMesh = scene.meshId('train_red');
+  const rail = trainMesh === undefined ? null : new RailSystem(scene.world, scene.c, ground, [
+    { id: 'town-loop-outer', points: RAIL_ROUTE, closed: true, blocks: 12 },
+    { id: 'town-loop-inner', points: RAIL_ROUTE_INNER, closed: true, blocks: 12 },
+  ], [
+    { id: 'main-station-outer', track: 'town-loop-outer', distance: RAIL_STATION_DISTANCE, dwell: 7 },
+    { id: 'main-station-inner', track: 'town-loop-inner', distance: RAIL_STATION_DISTANCE, dwell: 7 },
+  ], [
+    { mesh: trainMesh, speed: 3.2, seed: 901, track: 'town-loop-outer', startT: 0.1 },
+    { mesh: trainMesh, speed: 3.0, seed: 907, track: 'town-loop-inner', startT: 0.58 },
+  ]);
 
   // ---- Santa, eight reindeer (Rudolph leads) and the sleigh; visits chimneys all over the archipelago
   let santa: SantaFlight | null = null;
@@ -189,6 +188,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     if (rudolph !== undefined && firstDeer !== undefined) scene.c.Renderable.mesh[entityIndex(firstDeer)] = rudolph;
   }
   // ---- bicycles near the curb (cars give way to them)
+  const boulevard = NET.road('boulevard');
   const lifeRef: { onBikeBell?: (x: number, z: number) => void } = {};
   const bikeSpecs = CYCLISTS.flatMap((cy) => {
     const road = NET.road(cy.road);
@@ -286,8 +286,8 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   const feedRot = new Float32Array(8);
   const positions = new Float32Array(2 * 256);
   const scratch = new Float32Array(2 * 128);
-  const carXZ = new Float32Array(2 * 16);
-  const carHeading = new Float32Array(16);
+  const carXZ = new Float32Array(2 * 64);
+  const carHeading = new Float32Array(64);
   scene.tickers.push((dt, time, reducedMotion) => {
     const nc = vehicles ? vehicles.positions(carXZ, carHeading) : 0;
     audience?.update(dt, time, reducedMotion);
@@ -310,6 +310,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       n += nb;
     }
     vehicles?.update(dt, time, positions, n);
+    rail?.update(dt, time);
     if (pigeons) {
       let f = 0;
       for (const e of everyoneEntities) {
@@ -335,7 +336,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       }
     }
   });
-  const life: VillageLife = { villagers, islanders, audience, promenade, vehicles, santa, bikes, tags };
+  const life: VillageLife = { villagers, islanders, audience, promenade, vehicles, rail, santa, bikes, tags };
   lifeRef.onBikeBell = (x, z) => life.onBikeBell?.(x, z);
   return life;
 }

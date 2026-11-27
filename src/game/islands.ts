@@ -9,7 +9,7 @@ import { edgeRadiusOf, type TerrainLayout } from './terrain';
  * Two road loops tie the islands together: R1 (east) main → market → hamlet → workshop → main and
  * R2 (west) main → forest → lake → farm → main; both cross the main island beside the town circle.
  */
-export type IslandKind = 'main' | 'market' | 'lake' | 'forest' | 'workshop' | 'hamlet' | 'farm';
+export type IslandKind = 'main' | 'market' | 'lake' | 'forest' | 'workshop' | 'hamlet' | 'farm' | 'mall' | 'eco' | 'tropical';
 
 export interface IslandSpec {
   id: IslandKind;
@@ -39,11 +39,15 @@ export const ISLANDS: IslandSpec[] = [
   { id: 'forest', name: 'Rừng Thông', ...at(185, 101), radius: 20.5, seed: 51, depth: 21 },
   { id: 'lake', name: 'Hồ Băng', ...at(158, 108), radius: 14.5, seed: 41, depth: 14 },
   { id: 'farm', name: 'Nông Trại', ...at(133, 101), radius: 21, seed: 81, depth: 17 },
+  { id: 'mall', name: 'Trung tâm mua sắm', ...at(27, 105), radius: 18, seed: 111, depth: 17 },
+  { id: 'eco', name: 'Khu bảo tồn sinh thái', ...at(153, 119), radius: 23, seed: 131, depth: 23 },
+  { id: 'tropical', name: 'Đảo Nhiệt đới', ...at(77, 114), radius: 21, seed: 151, depth: 18 },
 ];
 
 export const BRIDGES: [IslandKind, IslandKind][] = [
   ['main', 'market'], ['market', 'hamlet'], ['hamlet', 'workshop'], ['workshop', 'main'],
   ['main', 'forest'], ['forest', 'lake'], ['lake', 'farm'], ['farm', 'main'],
+  ['main', 'mall'], ['main', 'eco'], ['main', 'tropical'],
 ];
 
 export const DECK_Y = 0;

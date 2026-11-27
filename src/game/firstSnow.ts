@@ -44,6 +44,8 @@ import {
 } from './islands';
 import { RIG, rigAmplitude, rigTint } from './rig';
 import { ROAD_Y, RoadNet, WALK_Y } from './roads';
+import { buildRailStation, buildRailTrack, buildTrainMesh, RAIL_ROUTE, RAIL_ROUTE_INNER, RAIL_STATION } from './rail/railMesh';
+import { buildEcoReserveMesh, buildMallMesh, buildTropicalBiome, buildWildlifeMesh } from './worldV3';
 import { Terrain, type TerrainLayout } from './terrain';
 
 /**
@@ -194,6 +196,9 @@ const EXTRA: Partial<Record<IslandKind, Partial<TerrainLayout>>> = {
   },
   // the farm island is farmland: flat all over so the plots, rows and greenhouses sit level
   farm: { flats: [{ x: 0, z: 0, r: 19 }] },
+  mall: { flats: [{ x: 0, z: 0, r: 15 }] },
+  eco: { flats: [{ x: 0, z: 0, r: 18 }] },
+  tropical: { flats: [{ x: 0, z: 0, r: 18 }] },
   lake: { pond: { cx: localRot('lake', 150, 4)[0], cz: localRot('lake', 150, 4)[1], rx: 6.6, rz: 4.4, rot: -0.5, depth: 0.45 } },
   forest: {
     mesas: [{ cx: localRot('forest', 232, 6.2)[0], cz: localRot('forest', 232, 6.2)[1], r: 3.6, h: 1.8, seed: 9 }],
@@ -316,6 +321,11 @@ export class FirstSnowScene {
     this.renderQuery = createQuery(this.world, [this.c.Transform, this.c.Renderable]);
     this.lightQuery = createQuery(this.world, [this.c.Transform, this.c.Light]);
     for (const [id, mesh] of Object.entries(meshes)) this.meshIds.set(id, renderer.addMesh(mesh, id));
+    this.meshIds.set('train_red', renderer.addMesh(buildTrainMesh(), 'train-red'));
+    this.meshIds.set('mall-v3', renderer.addMesh(buildMallMesh(), 'mall-v3'));
+    this.meshIds.set('eco-v3', renderer.addMesh(buildEcoReserveMesh(), 'eco-v3'));
+    this.meshIds.set('tropical-v3', renderer.addMesh(buildTropicalBiome(), 'tropical-v3'));
+    this.meshIds.set('wildlife-v3', renderer.addMesh(buildWildlifeMesh(), 'wildlife-v3'));
     for (const id of SCENE_ASSETS) if (!meshes[id]) this.missing.push(id);
 
     // ground, sea of clouds, bridges and roads
@@ -327,12 +337,18 @@ export class FirstSnowScene {
       if (T.layout.pond) this.spawn(renderer.addMesh(T.land.buildIce(), `ice-${spec.id}`), spec.cx, 0, spec.cz);
       if (T.layout.mesas?.length) this.spawn(renderer.addMesh(T.land.buildCliffs(), `cliffs-${spec.id}`), spec.cx, 0, spec.cz);
       if (T.layout.paths.length) this.spawn(renderer.addMesh(T.buildPathStones(), `paths-${spec.id}`), spec.cx, 0, spec.cz);
+      if (spec.id === 'mall') this.spawn(this.meshIds.get('mall-v3')!, spec.cx, 0, spec.cz);
+      if (spec.id === 'eco') this.spawn(this.meshIds.get('eco-v3')!, spec.cx, 0, spec.cz);
+      if (spec.id === 'tropical') this.spawn(this.meshIds.get('tropical-v3')!, spec.cx, 0, spec.cz);
     }
     const bb = new MeshBuilder();
     const lanterns: [number, number, number][] = [];
     SPANS.forEach((e, i) => lanterns.push(...buildBridge(bb, e, 700 + i)));
     this.spawn(renderer.addMesh(bb.build(), 'bridges'), 0, 0, 0);
     this.spawn(renderer.addMesh(NET.build((x, z) => this.onSpan(x, z)), 'roads'), 0, 0, 0);
+    this.spawn(renderer.addMesh(buildRailTrack(RAIL_ROUTE), 'rail-track'), 0, 0, 0);
+    this.spawn(renderer.addMesh(buildRailTrack(RAIL_ROUTE_INNER), 'rail-track-inner'), 0, 0, 0);
+    this.spawn(renderer.addMesh(buildRailStation(), 'rail-station'), RAIL_STATION.x, 0, RAIL_STATION.z, RAIL_STATION.rot);
     for (const [x, y, z] of lanterns) {
       const id = this.meshIds.get('lantern_a');
       if (id === undefined) continue;
@@ -353,6 +369,9 @@ export class FirstSnowScene {
       forest: () => this.layoutForestIsland(),
       lake: () => this.layoutLake(),
       farm: () => this.layoutFarm(),
+      mall: () => this.layoutMall(),
+      eco: () => this.layoutEcoIsland(),
+      tropical: () => this.layoutTropicalIsland(),
     };
     for (const sat of SATELLITES) {
       this.isl = sat.spec;
@@ -367,7 +386,7 @@ export class FirstSnowScene {
     this.avenueTrees();
     for (const spec of ISLANDS) {
       this.isl = spec;
-      this.rimForest(spec.id === 'main' ? 320 : spec.id === 'forest' ? 95 : spec.id === 'farm' ? 14 : 26, spec.seed * 7 + 3);
+      if (spec.id !== 'tropical') this.rimForest(spec.id === 'main' ? 320 : spec.id === 'forest' ? 95 : spec.id === 'farm' ? 14 : spec.id === 'eco' ? 55 : 26, spec.seed * 7 + 3);
     }
     this.isl = islandById('main');
     weather.setSmokeEmitters(this.pickSmoke());
@@ -1287,6 +1306,53 @@ export class FirstSnowScene {
     this.stonePath([P(-3.6, -3.15), P(-8.8, -3.15), P(-13.6, -3.15)], 83);
     this.stonePath([P(-8.8, -8.6), P(-8.8, 8.6)], 84);
     this.orchard(P(12.4, 10.6), 2, 3, (Math.atan2(uz, ux) * 180) / Math.PI);
+  }
+
+  /** World-v3 shopping island: a compact mall plaza with parking, storefronts and a transit path. */
+  private layoutMall(): void {
+    const I = this.isl;
+    const S = this.islandSpots.mall!;
+    S.hub = [I.cx, I.cz];
+    this.spawn(this.renderer.addMesh(buildRoundPlaza(13, 6101), 'mall-plaza'), I.cx, 0.12, I.cz);
+    this.house('toyshop_a', I.cx - 4.8, I.cz + 2.4, 0, 1.05);
+    this.house('postoffice_a', I.cx + 4.8, I.cz + 2.4, Math.PI, 1.0);
+    this.place('stall_b', I.cx - 6.0, I.cz - 5.0, 0.1, 0.9);
+    this.place('stall_c', I.cx, I.cz - 5.4, -0.1, 0.9);
+    this.place('stall_d', I.cx + 6.0, I.cz - 5.0, -0.1, 0.9);
+    for (const [x, z] of [[-8, -8], [8, -8], [-8, 8], [8, 8]] as [number, number][]) this.lamp(I.cx + x, I.cz + z);
+    this.stonePath([[I.cx, I.cz + 13], [I.cx, I.cz + 8], [I.cx, I.cz + 4]], 6102);
+  }
+
+  /** World-v3 eco island: reserve marker, wildlife silhouettes, trails and the mountain portal. */
+  private layoutEcoIsland(): void {
+    const I = this.isl;
+    const S = this.islandSpots.eco!;
+    S.hub = [I.cx, I.cz + 7];
+    const wildlife = this.meshIds.get('wildlife-v3');
+    if (wildlife !== undefined) {
+      for (const [x, z, rot] of [[-11, 4, 0.2], [-4, 11, 1.2], [5, 8, -0.5], [12, 0, 2.1], [-8, -5, 2.8], [7, -3, 0.8]] as [number, number, number][]) {
+        const wx = I.cx + x;
+        const wz = I.cz + z;
+        if (this.islandAt(wx, wz, 0.8)) this.spawn(wildlife, wx, this.walkHeight(wx, wz), wz, rot, 0.9);
+      }
+    }
+    this.place('stump_a', I.cx - 11, I.cz - 9, 0.2, 1);
+    this.place('woodpile_a', I.cx + 10, I.cz + 8, -0.3, 0.9);
+    this.place('rock_a', I.cx - 13, I.cz + 10, 0.4, 1.2);
+    this.stonePath([[I.cx - 16, I.cz - 8], [I.cx - 8, I.cz - 3], [I.cx, I.cz], [I.cx, I.cz - 10]], 6111);
+    this.lamp(I.cx, I.cz + 10);
+  }
+
+  /** World-v3 tropical island: a local warm biome with palms, lagoon edge and a small beach hut. */
+  private layoutTropicalIsland(): void {
+    const I = this.isl;
+    const S = this.islandSpots.tropical!;
+    S.hub = [I.cx, I.cz];
+    this.place('cottage_b', I.cx, I.cz + 11, Math.PI, 0.85);
+    this.place('bench_a', I.cx - 5, I.cz + 7, 0.4, 0.9);
+    this.place('rock_b', I.cx + 11, I.cz - 8, -0.2, 0.9);
+    this.placeWithSockets('brazier_a', I.cx - 10, I.cz - 9, 0, 0.8, { lightRadius: 2.6, lightIntensity: 1.1, hex: '#FFB86B', flicker: 0.15 }, 0.8);
+    this.lamp(I.cx, I.cz + 5);
   }
 
   /** A gravel path of flat stepping stones along a polyline (two staggered rows). */

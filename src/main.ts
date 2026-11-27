@@ -172,6 +172,7 @@ async function boot(onLost: LostHandler): Promise<void> {
         villagers: (life?.villagers.entities.length ?? 0) + (life?.islanders.reduce((n, v) => n + v.entities.length, 0) ?? 0),
         santa: life?.santa?.state ?? 'none',
         vehicles: life?.vehicles?.entities.length ?? 0,
+        trains: life?.rail?.trainCount ?? 0,
         snow: weather.activeSnowParticles,
         smoke: weather.activeSmokeParticles,
         lights: renderer.frame.lightCount,
