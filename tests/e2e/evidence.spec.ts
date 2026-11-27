@@ -20,7 +20,7 @@ test.use({ viewport: { width: 1920, height: 1080 } });
 test('engine evidence screenshots at near/default/far', async ({ page }) => {
   const logs: string[] = [];
   page.on('console', (m) => logs.push(`${m.type()}: ${m.text()}`));
-  await page.goto('/?evidence=1');
+  await page.goto('/?noui=1');
   await page.waitForFunction(() => ((window as unknown as { __dt?: Bridge }).__dt?.frame ?? 0) > 60, null, { timeout: 45_000 });
   for (const v of VIEWS) {
     await page.evaluate(({ x, z, zoom }) => (window as unknown as { __dt: Bridge }).__dt.setView?.(x, z, zoom), v);

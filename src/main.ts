@@ -5,6 +5,7 @@ import { CameraControls } from './engine/input/cameraControls';
 import { IsoCamera } from './engine/renderer/camera';
 import { Renderer } from './engine/renderer/renderer';
 import { GpuTimer, Profiler } from './engine/profiler';
+import { AmbientDrift } from './game/ambientDrift';
 import { loadAssets } from './game/assets';
 import { createAudio } from './game/audio';
 import { FirstSnowScene, SCENE_ASSETS, applyBlueHour } from './game/firstSnow';
@@ -15,14 +16,24 @@ interface DevBridge {
   error?: string;
   adapter?: unknown;
   frame?: number;
+  boots?: number;
   stats?: Record<string, unknown>;
   assetErrors?: string[];
   /** Dev-only: place the camera for deterministic screenshots (numbers only, no eval). */
   setView?: (x: number, z: number, zoom: number) => void;
+  /** Dev-only: RMS level of the master bus (0..1) to verify audio is produced. */
+  audioLevel?: () => number;
+  /** Dev-only: exercise the device-loss recovery path. */
+  simulateDeviceLoss?: () => void;
   ui?: UiTestBridge;
 }
-const bridge: DevBridge = { ready: false };
+const bridge: DevBridge = { ready: false, boots: 0 };
 (window as unknown as { __dt: DevBridge }).__dt = bridge;
+
+/** Audio lives outside the GPU session so music keeps playing across a device recovery. */
+const audio = createAudio();
+const MAX_DEVICE_RECOVERIES = 1;
+let recoveries = 0;
 
 function showFallback(message: string): void {
   const msg = document.getElementById('fallback-msg');
@@ -30,7 +41,11 @@ function showFallback(message: string): void {
   document.getElementById('fallback')?.classList.add('show');
 }
 
-async function boot(): Promise<void> {
+type LostHandler = (message: string, dispose: () => void) => void;
+
+async function boot(onLost: LostHandler): Promise<void> {
+  const params = new URLSearchParams(location.search);
+  const noUi = import.meta.env.DEV && params.has('noui'); // evidence renders without UI (ART_BIBLE §8)
   const canvas = document.getElementById('gpu') as HTMLCanvasElement;
   const gpu = await initGpu(canvas);
   const renderer = new Renderer(gpu);
@@ -41,14 +56,14 @@ async function boot(): Promise<void> {
   const weather = new WeatherEffects(renderer);
   renderer.addContributor(weather);
   applyBlueHour(renderer);
-  const audio = createAudio();
   const reducedMotionPreference = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const devUiBridge = import.meta.env.DEV ? (bridge.ui = { widgets: [], ambient: false }) : undefined;
   const hud = await createHud(renderer, canvas, weather, audio, reducedMotionPreference, devUiBridge);
-  renderer.addOverlay(hud);
-  window.addEventListener('pagehide', (e) => {
+  if (!noUi) renderer.addOverlay(hud);
+  const onPageHide = (e: PageTransitionEvent): void => {
     if (!e.persisted) void hud.dispose(); // keep the HUD alive for back/forward-cache restores
-  });
+  };
+  window.addEventListener('pagehide', onPageHide);
 
   const assets = await loadAssets(SCENE_ASSETS);
   const scene = new FirstSnowScene(renderer, weather, assets.meshes);
@@ -56,7 +71,9 @@ async function boot(): Promise<void> {
   camera.target.z = camera.current.z = -0.4;
   camera.target.zoom = camera.current.zoom = 1.2;
   const controls = new CameraControls(canvas, camera);
-  controls.shouldIgnore = (x, y) => hud.hitTest(x, y);
+  controls.shouldIgnore = (x, y) => !noUi && hud.hitTest(x, y);
+  const drift = new AmbientDrift(camera);
+  controls.onInteract = () => drift.interact();
 
   const resize = (): void => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -65,7 +82,8 @@ async function boot(): Promise<void> {
     renderer.resize(canvas.width, canvas.height);
   };
   resize();
-  new ResizeObserver(resize).observe(canvas);
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(canvas);
 
   weather.reducedMotion = hud.reducedMotion;
 
@@ -74,15 +92,15 @@ async function boot(): Promise<void> {
   let timeBase = 0; // keeps animation time continuous across loop resets (tab hidden -> visible)
   // Fixed 60 Hz simulation (ECS state), presentation every animation frame (ENGINE.md: ECS contract).
   const loop = createFixedLoop({
-    update(dt, simTime) {
+    update(_dt, simTime) {
       time = timeBase + simTime;
       scene.update(time, hud.reducedMotion);
-      void dt;
     },
     render(_alpha, frameDt) {
       controls.update(frameDt);
       hud.update(frameDt);
       weather.reducedMotion = hud.reducedMotion;
+      drift.update(frameDt, hud.ambient, hud.reducedMotion);
       camera.update(frameDt, hud.reducedMotion);
       weather.update(frameDt, time, camera);
       scene.extract();
@@ -110,24 +128,40 @@ async function boot(): Promise<void> {
   });
 
   let running = true;
+  let disposed = false;
+  let simulatedLoss = false;
   const tick = (now: number): void => {
     if (!running) return;
     loop.tick(now / 1000);
     requestAnimationFrame(tick);
   };
-  document.addEventListener('visibilitychange', () => {
+  const onVisibility = (): void => {
     if (document.hidden) {
       running = false;
-    } else if (!running) {
+    } else if (!running && !disposed) {
       running = true;
       timeBase = time;
       loop.reset();
       requestAnimationFrame(tick);
     }
-  });
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    running = false;
+    resizeObserver.disconnect();
+    controls.dispose();
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pagehide', onPageHide);
+    void hud.dispose();
+    gpuTimer.dispose();
+  };
   gpu.lost.then((info) => {
     running = false;
-    if (info.reason !== 'destroyed') showFallback(`The GPU device was lost (${info.message || info.reason}). Please reload the page.`);
+    // 'destroyed' is our own teardown; anything else is a real loss (driver reset, TDR, ...)
+    if (info.reason !== 'destroyed' || simulatedLoss) onLost(info.message || String(info.reason), dispose);
   });
   requestAnimationFrame(tick);
   if (import.meta.env.DEV) {
@@ -138,15 +172,37 @@ async function boot(): Promise<void> {
       camera.target.zoom = camera.current.zoom = Math.min(camera.maxZoom, Math.max(camera.minZoom, zoom));
       camera.clampTarget();
     };
+    bridge.audioLevel = () => audio.getLevel();
+    bridge.simulateDeviceLoss = () => {
+      simulatedLoss = true;
+      gpu.device.destroy();
+    };
   }
+  bridge.boots = (bridge.boots ?? 0) + 1;
   bridge.ready = true;
   bridge.adapter = gpu.adapter;
   bridge.assetErrors = assets.errors;
 }
 
-boot().catch((e: unknown) => {
-  console.error(e);
-  showFallback(e instanceof GpuUnavailableError ? e.message : `Something went wrong starting the renderer: ${String(e)}`);
+/** Start (or restart after a device loss, at most MAX_DEVICE_RECOVERIES times). */
+function start(): void {
   bridge.ready = false;
-  bridge.error = String(e);
-});
+  boot((message, dispose) => {
+    dispose();
+    bridge.ready = false;
+    if (recoveries < MAX_DEVICE_RECOVERIES) {
+      recoveries++;
+      console.warn(`[gpu] device lost (${message}); recreating the renderer (attempt ${recoveries}/${MAX_DEVICE_RECOVERIES})`);
+      setTimeout(start, 500);
+    } else {
+      showFallback(`The GPU device was lost (${message}). Your settings are saved — please reload the page.`);
+    }
+  }).catch((e: unknown) => {
+    console.error(e);
+    showFallback(e instanceof GpuUnavailableError ? e.message : `Something went wrong starting the renderer: ${String(e)}`);
+    bridge.ready = false;
+    bridge.error = String(e);
+  });
+}
+
+start();
