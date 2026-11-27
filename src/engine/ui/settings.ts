@@ -2,9 +2,16 @@ import type { SnowPreset } from '../effects/particles';
 
 export const UI_SETTINGS_KEY = 'dt.settings.v1';
 
+/** Weather preset (owner request: blizzard setting with wind gusts that shake the trees). */
+export type WeatherPreset = 'calm' | 'breezy' | 'blizzard';
+export const WEATHER_PRESETS: readonly WeatherPreset[] = ['calm', 'breezy', 'blizzard'];
+
 export interface UiSettings {
   version: 1;
   snowPreset: SnowPreset;
+  weather: WeatherPreset;
+  /** music selection: 'all' (play every carol in turn) or a piece id */
+  music: string;
   reducedMotion: boolean;
   ambient: boolean;
   musicVolume: number;
@@ -14,6 +21,8 @@ export interface UiSettings {
 export const DEFAULT_UI_SETTINGS: UiSettings = Object.freeze({
   version: 1,
   snowPreset: 'cozy',
+  weather: 'breezy',
+  music: 'all',
   reducedMotion: false,
   ambient: false,
   musicVolume: 0.55,
@@ -39,6 +48,8 @@ export function validateUiSettings(input: unknown, prefersReducedMotion = DEFAUL
   return {
     version: 1,
     snowPreset,
+    weather: WEATHER_PRESETS.includes(value.weather as WeatherPreset) ? (value.weather as WeatherPreset) : defaults.weather,
+    music: typeof value.music === 'string' && /^[a-z0-9-]{1,40}$/.test(value.music) ? value.music : defaults.music,
     reducedMotion: typeof value.reducedMotion === 'boolean' ? value.reducedMotion : defaults.reducedMotion,
     ambient: typeof value.ambient === 'boolean' ? value.ambient : defaults.ambient,
     musicVolume: volume(value.musicVolume, defaults.musicVolume),

@@ -26,6 +26,8 @@ export class MusicPlayer {
   private scheduler: AudioScheduler | null = null;
   private pieceIndex = 0;
   private running = false;
+  /** 'all' cycles every piece; otherwise the chosen piece loops. */
+  private selection = 'all';
 
   public constructor(mixer: AudioMixer, pieces: readonly ScorePiece[] = PIECES) {
     this.mixer = mixer;
@@ -41,6 +43,33 @@ export class MusicPlayer {
 
   public get isPlaying(): boolean {
     return this.running;
+  }
+
+  /** Pieces available for the music selector. */
+  public get pieceList(): readonly { id: string; title: string }[] {
+    return this.pieces.map((p) => ({ id: p.id, title: p.title }));
+  }
+
+  public get selected(): string {
+    return this.selection;
+  }
+
+  /** Choose 'all' (play every carol in turn) or one piece to loop; crossfades when already playing. */
+  public select(id: string): void {
+    const index = this.pieces.findIndex((p) => p.id === id);
+    this.selection = index >= 0 ? id : 'all';
+    if (index < 0) {
+      const piece = this.pieces[this.pieceIndex];
+      const context = this.mixer.context;
+      if (this.running && piece && context) this.scheduleTransition(piece, context.currentTime);
+      return;
+    }
+    if (!this.running) {
+      this.pieceIndex = index;
+      return;
+    }
+    this.clearTransitionTimer();
+    if (index !== this.pieceIndex) this.transitionTo(index);
   }
 
   public start(): void {
@@ -88,7 +117,7 @@ export class MusicPlayer {
       this.start();
       return;
     }
-    this.transitionToNext();
+    this.transitionTo((this.pieceIndex + 1) % this.pieces.length);
   }
 
   public dispose(): void {
@@ -140,7 +169,7 @@ export class MusicPlayer {
   private scheduleTransition(piece: ScorePiece, startAt: number): void {
     this.clearTransitionTimer();
     const context = this.mixer.context;
-    if (!context || this.pieces.length < 2) {
+    if (!context || this.pieces.length < 2 || this.selection !== 'all') {
       return;
     }
 
@@ -149,11 +178,11 @@ export class MusicPlayer {
     const delay = Math.max(0, (transitionAt - context.currentTime) * 1000);
     this.transitionTimer = setTimeout(() => {
       this.transitionTimer = null;
-      this.transitionToNext();
+      this.transitionTo((this.pieceIndex + 1) % this.pieces.length);
     }, delay);
   }
 
-  private transitionToNext(): void {
+  private transitionTo(target: number): void {
     if (!this.running || this.pieces.length === 0) {
       return;
     }
@@ -163,7 +192,7 @@ export class MusicPlayer {
       return;
     }
 
-    this.pieceIndex = (this.pieceIndex + 1) % this.pieces.length;
+    this.pieceIndex = ((target % this.pieces.length) + this.pieces.length) % this.pieces.length;
     const nextPiece = this.pieces[this.pieceIndex];
     if (!nextPiece) {
       return;

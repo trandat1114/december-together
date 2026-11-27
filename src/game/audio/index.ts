@@ -1,11 +1,13 @@
 import { AudioMixer } from '../../engine/audio/mixer';
 import { WinterAmbience } from './ambience';
 import { MusicPlayer } from './music';
+import { VillageSfx } from './sfx';
 
 export interface GameAudio {
   readonly mixer: AudioMixer;
   readonly music: MusicPlayer;
   readonly ambience: WinterAmbience;
+  readonly sfx: VillageSfx;
   start(): Promise<void>;
   toggleMute(): boolean;
   getLevel(): number;
@@ -16,11 +18,13 @@ export function createAudio(): GameAudio {
   const mixer = new AudioMixer();
   const music = new MusicPlayer(mixer);
   const ambience = new WinterAmbience(mixer);
+  const sfx = new VillageSfx(mixer);
 
   return {
     mixer,
     music,
     ambience,
+    sfx,
     async start(): Promise<void> {
       await mixer.unlock();
       music.start();

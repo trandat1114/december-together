@@ -79,14 +79,18 @@ describe('persisted UI settings', () => {
   });
 
   it('validates the version, preset and volume values', () => {
-    expect(validateUiSettings({ version: 1, snowPreset: 'high', reducedMotion: true, ambient: true, musicVolume: 4, ambienceVolume: -2 })).toEqual({
+    expect(validateUiSettings({ version: 1, snowPreset: 'high', weather: 'blizzard', music: 'jingle-bells', reducedMotion: true, ambient: true, musicVolume: 4, ambienceVolume: -2 })).toEqual({
       version: 1,
       snowPreset: 'high',
+      weather: 'blizzard',
+      music: 'jingle-bells',
       reducedMotion: true,
       ambient: true,
       musicVolume: 1,
       ambienceVolume: 0,
     });
     expect(validateUiSettings({ version: 99 }, false)).toEqual(DEFAULT_UI_SETTINGS);
+    expect(validateUiSettings({ version: 1, weather: 'hurricane', music: '../x' }).weather).toBe('breezy');
+    expect(validateUiSettings({ version: 1, music: '../x' }).music).toBe('all');
   });
 });

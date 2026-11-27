@@ -10,6 +10,7 @@ import { loadAssets } from './game/assets';
 import { createAudio } from './game/audio';
 import { FirstSnowScene, SCENE_ASSETS, applyBlueHour } from './game/firstSnow';
 import { entityIndex } from './engine/ecs';
+import { SNOW_PRESETS } from './engine/effects/particles';
 import { installLife } from './game/life';
 import { updateNameTags, type TagLabel } from './game/nameTags';
 import { createHud, type UiTestBridge } from './game/ui/hud';
@@ -26,6 +27,8 @@ interface DevBridge {
   setView?: (x: number, z: number, zoom: number) => void;
   /** dev: world position of Santa's sleigh */
   santa?: () => [number, number, number] | null;
+  /** dev: world position of a bicycle */
+  bike?: (i: number) => [number, number] | null;
   /** dev: [x, z, rotY, swayAmplitude] of every villager (jitter probe) */
   people?: () => number[];
   /** Dev-only: RMS level of the master bus (0..1) to verify audio is produced. */
@@ -99,6 +102,15 @@ async function boot(onLost: LostHandler): Promise<void> {
   weather.reducedMotion = hud.reducedMotion;
 
   const labelPool: TagLabel[] = [];
+  let bellTimer = 25;
+  let lastWind = -1;
+  if (life) life.onBikeBell = (x, z) => audio.sfx.bikeBell(Math.max(0, 1 - Math.hypot(camera.current.x - x, camera.current.z - z) / (22 / Math.max(0.35, camera.current.zoom))));
+  const WEATHER = {
+    calm: { wx: 0.06, wz: 0.04, storm: 0, fall: 0.8, snow: 0.8, fog: 1.05 },
+    breezy: { wx: 0.22, wz: 0.12, storm: 0.22, fall: 1, snow: 1, fog: 1 },
+    blizzard: { wx: 1.9, wz: 1.05, storm: 1, fall: 1.8, snow: 2.3, fog: 0.62 },
+  } as const;
+  const weatherNow: Record<"wx" | "wz" | "storm" | "fall" | "snow" | "fog", number> = { ...WEATHER[hud.settings.weather] };
   let frames = 0;
   let time = 0;
   let timeBase = 0; // keeps animation time continuous across loop resets (tab hidden -> visible)
@@ -114,9 +126,30 @@ async function boot(onLost: LostHandler): Promise<void> {
       drift.update(frameDt, hud.ambient, hud.reducedMotion);
       camera.update(frameDt, hud.reducedMotion);
       weather.update(frameDt, time, camera);
+      // church bells every two minutes, louder near the church; wind in the ambience follows the weather
+      bellTimer -= frameDt;
+      if (bellTimer <= 0) {
+        bellTimer = 120;
+        const [cx, cz] = scene.spots.carol ?? [0, -12];
+        audio.sfx.churchBell(Math.max(0.25, 1 - Math.hypot(camera.current.x - cx, camera.current.z - cz) / 70));
+      }
+      if (Math.abs(weatherNow.storm - lastWind) > 0.03) {
+        lastWind = weatherNow.storm;
+        audio.ambience.setWindIntensity(0.4 + 0.6 * weatherNow.storm);
+      }
+      // weather preset (calm / breezy / blizzard) eases in: wind on the snow and smoke, gusts in the trees, fog
+      const W = WEATHER[hud.settings.weather];
+      const ease = Math.min(1, frameDt * 0.7);
+      for (const k of ['wx', 'wz', 'storm', 'fall', 'snow', 'fog'] as const) weatherNow[k] += (W[k] - weatherNow[k]) * ease;
+      const gust = 1 + weatherNow.storm * 0.45 * Math.sin(time * 0.7) * Math.sin(time * 0.23 + 1.3);
+      weather.wind[0] = weatherNow.wx * gust;
+      weather.wind[1] = weatherNow.wz * gust;
+      weather.fallScale = weatherNow.fall;
+      weather.setSnowCount(Math.round(SNOW_PRESETS[hud.settings.snowPreset] * weatherNow.snow));
+      renderer.frame.setVec('wind', weather.wind[0], weather.wind[1], weatherNow.storm, 1);
       // fog, snow volume and shadow fit scale with the zoom so the far islands stay readable when zoomed out
       const wide = 0.95 / Math.min(0.95, camera.current.zoom);
-      renderer.frame.setVec('fogParams', 14 * wide, 23 * wide, 1 / 2048, 0);
+      renderer.frame.setVec('fogParams', 14 * wide * weatherNow.fog, 23 * wide * weatherNow.fog, 1 / 2048, 0);
       weather.extent[0] = weather.extent[2] = 15 * wide;
       scene.extract(camera.current.x, camera.current.z, alpha);
       // name tags above every villager and Santa, projected after the camera moved this frame
@@ -201,6 +234,12 @@ async function boot(onLost: LostHandler): Promise<void> {
       if (e === undefined) return null;
       const i = entityIndex(e);
       return [scene.c.Transform.x[i]!, scene.c.Transform.y[i]!, scene.c.Transform.z[i]!];
+    };
+    bridge.bike = (i: number) => {
+      const e = life?.bikes?.entities[i * 3];
+      if (e === undefined) return null;
+      const k = entityIndex(e);
+      return [scene.c.Transform.x[k]!, scene.c.Transform.z[k]!];
     };
     bridge.people = () => {
       const out: number[] = [];

@@ -47,6 +47,17 @@ export function updateNameTags(tags: readonly NameTag[], c: CoreComponents, came
     l.accent = t.accent;
     out.push(l);
   }
-  // farther characters sit higher on screen in the isometric view: draw them first so nearer tags overlap
+  // nearer characters (lower on screen) keep their spot; a tag that would overlap one below is lifted above it
+  out.sort((a, b) => b.y - a.y);
+  for (let i = 1; i < out.length; i++) {
+    const l = out[i]!;
+    const w = l.text.length * 6.6 + 16;
+    for (let j = 0; j < i; j++) {
+      const o = out[j]!;
+      const ow = o.text.length * 6.6 + 16;
+      if (Math.abs(l.x - o.x) < (w + ow) / 2 && Math.abs(l.y - o.y) < 21) l.y = o.y - 21;
+    }
+  }
+  // draw far (higher) tags first so nearer ones overlap them
   out.sort((a, b) => a.y - b.y);
 }

@@ -150,10 +150,8 @@ export function islandLayout(spec: IslandSpec, roadLines: [number, number][][], 
 const STONE: Rgb8[] = [hexToRgb8('#8C88A3'), hexToRgb8('#807C97'), hexToRgb8('#9792AB')];
 const STONE_DARK = hexToRgb8('#6C6886');
 const SNOW = hexToRgb8('#DCE7F1');
-const CLOUD_A = hexToRgb8('#5B679A');
-const CLOUD_B = hexToRgb8('#6A77AC');
-const PUFF = hexToRgb8('#8C98C8');
-const PUFF_TOP = hexToRgb8('#AAB5E0');
+const PUFF = hexToRgb8('#7E88BC');
+const PUFF_TOP = hexToRgb8('#B4BCE6');
 
 type V3 = [number, number, number];
 
@@ -233,45 +231,22 @@ export function buildBridge(b: MeshBuilder, e: BridgeSpan, seed: number): V3[] {
   return lamps;
 }
 
-/** A sea of clouds far below the islands; it catches their shadows and gives the night depth. */
+/**
+ * Clouds drifting far below the floating islands at several depths (the starry sky shows between them): light
+ * moonlit puffs that catch the islands' shadows and give the night depth.
+ */
 export function buildCloudFloor(): MeshData {
   const b = new MeshBuilder();
-  const Y = -30;
-  const R = 170;
-  const rings = 24;
-  const segs = 72;
-  const centre = b.vertex([0, Y, 0], [0, 1, 0], CLOUD_A, MATERIAL.stone);
-  const ring0 = b.vertexCount;
-  for (let r = 1; r <= rings; r++) {
-    for (let j = 0; j < segs; j++) {
-      const a = (j / segs) * Math.PI * 2;
-      const rr = (r / rings) ** 1.4 * R;
-      const x = Math.cos(a) * rr;
-      const z = Math.sin(a) * rr;
-      const k = 0.5 + 0.5 * fbm(x * 0.03, z * 0.03, 77, 3);
-      const c: Rgb8 = [0, 1, 2].map((i) => Math.round(CLOUD_A[i]! + (CLOUD_B[i]! - CLOUD_A[i]!) * k)) as unknown as Rgb8;
-      b.vertex([x, Y + fbm(x * 0.05, z * 0.05, 78, 2) * 1.2, z], [0, 1, 0], c, MATERIAL.stone);
-    }
-  }
-  for (let j = 0; j < segs; j++) b.tri(centre, ring0 + ((j + 1) % segs), ring0 + j);
-  for (let r = 0; r < rings - 1; r++) {
-    const a0 = ring0 + r * segs;
-    const a1 = a0 + segs;
-    for (let j = 0; j < segs; j++) {
-      const j1 = (j + 1) % segs;
-      b.tri(a0 + j, a0 + j1, a1 + j1);
-      b.tri(a0 + j, a1 + j1, a1 + j);
-    }
-  }
-  // cloud puffs: clusters of faceted half-domes
   const rnd = mulberry32(909);
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 90; i++) {
     const a = rnd() * Math.PI * 2;
-    const rr = 20 + Math.sqrt(rnd()) * 110;
+    const rr = 8 + Math.sqrt(rnd()) * 120;
     const cx = Math.cos(a) * rr;
     const cz = Math.sin(a) * rr;
-    const n = 3 + Math.floor(rnd() * 4);
-    for (let k = 0; k < n; k++) dome(b, cx + (rnd() - 0.5) * 9, Y + 0.5, cz + (rnd() - 0.5) * 5, 2.2 + rnd() * 3.2, 1.2 + rnd() * 1.6, rnd);
+    const y = -12 - rnd() * 16;
+    const n = 3 + Math.floor(rnd() * 5);
+    const big = 0.8 + rnd() * 0.9;
+    for (let k = 0; k < n; k++) dome(b, cx + (rnd() - 0.5) * 8 * big, y + rnd() * 0.6, cz + (rnd() - 0.5) * 4.5 * big, (1.8 + rnd() * 2.6) * big, (1.0 + rnd() * 1.4) * big, rnd);
   }
   return b.build();
 }
@@ -404,5 +379,35 @@ export function buildField(w: number, d: number, seed: number, rowGap = 0.55): M
       x = x1 + (rnd() < 0.25 ? 0.25 : 0.04);
     }
   }
+  return b.build();
+}
+
+const ANGEL = hexToRgb8('#C4D2E4');
+const ANGEL_RIM = hexToRgb8('#E8EFF6');
+
+/**
+ * Snow-angel imprint (local, lying figure along −Z with the head at −0.45, feet at +0.4): pressed body, fanned
+ * wings and legs, a soft raised rim. Flat, a hair above the snow.
+ */
+export function buildSnowAngel(): MeshData {
+  const b = new MeshBuilder();
+  const up = [0, 1, 0];
+  const fan = (cx: number, cz: number, r0: number, r1: number, a0: number, a1: number, n: number, c: Rgb8, y = 0): void => {
+    const centre = b.vertex([cx, y, cz], up, c, MATERIAL.snow);
+    const ring: number[] = [];
+    for (let k = 0; k <= n; k++) {
+      const a = a0 + ((a1 - a0) * k) / n;
+      const r = k === 0 || k === n ? r0 : r1;
+      ring.push(b.vertex([cx + Math.cos(a) * r, y, cz + Math.sin(a) * r], up, c, MATERIAL.snow));
+    }
+    for (let k = 0; k < n; k++) b.tri(centre, ring[k + 1]!, ring[k]!);
+  };
+  // rim first (slightly larger, lighter), imprint on top
+  fan(0, -0.12, 0.2, 0.62, Math.PI * 0.05, Math.PI * 0.95, 9, ANGEL_RIM, -0.002);
+  fan(0, -0.12, 0.2, 0.62, Math.PI * 1.05, Math.PI * 1.95, 9, ANGEL_RIM, -0.002);
+  fan(0, -0.12, 0.18, 0.56, Math.PI * 0.08, Math.PI * 0.92, 9, ANGEL);
+  fan(0, -0.12, 0.18, 0.56, Math.PI * 1.08, Math.PI * 1.92, 9, ANGEL);
+  fan(0, 0.05, 0.1, 0.42, Math.PI * 0.3, Math.PI * 0.7, 6, ANGEL);
+  fan(0, -0.48, 0.0, 0.13, 0, Math.PI * 2, 10, ANGEL, 0.001);
   return b.build();
 }

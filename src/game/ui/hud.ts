@@ -2,7 +2,7 @@ import type { GameAudio } from '../audio';
 import { type SnowPreset, type WeatherEffects } from '../../engine/effects/particles';
 import { contains, hitTestWidgets, nextFocusId, type LayoutWidget, type UiRect } from '../../engine/ui/layout';
 import { createGlyphAtlas, type GlyphAtlas } from '../../engine/ui/atlas';
-import { loadUiSettings, saveUiSettings, type UiSettings } from '../../engine/ui/settings';
+import { WEATHER_PRESETS, loadUiSettings, saveUiSettings, type UiSettings, type WeatherPreset } from '../../engine/ui/settings';
 import { UiRenderer, type RectCommand, type TextCommand, type UiColor } from '../../engine/ui/renderer';
 import type { OverlayContributor, Renderer } from '../../engine/renderer/renderer';
 
@@ -43,6 +43,7 @@ const PALETTE = {
 
 const SNOW_LABELS: Record<SnowPreset, string> = { off: 'Off', low: 'Low', cozy: 'Cozy', high: 'High' };
 const SNOW_ORDER: readonly SnowPreset[] = ['off', 'low', 'cozy', 'high'];
+const WEATHER_LABELS: Record<WeatherPreset, string> = { calm: 'Calm', breezy: 'Breezy', blizzard: 'Blizzard' };
 const UI_FADE_SECONDS = 0.4;
 const CONTROL_HEIGHT = 48;
 const CONTROL_GAP = 8;
@@ -122,6 +123,7 @@ export class Hud implements OverlayContributor {
     this.weather.setSnowPreset(settings.snowPreset);
     this.weather.reducedMotion = settings.reducedMotion;
     this.audio.mixer.setVolume('music', settings.musicVolume);
+    this.audio.music.select(settings.music);
     this.audio.mixer.setVolume('ambience', settings.ambienceVolume);
     this.installBridge();
     canvas.addEventListener('pointermove', this.onPointerMove);
@@ -180,7 +182,8 @@ export class Hud implements OverlayContributor {
     while (this.bridgeHost.firstChild) this.bridgeHost.removeChild(this.bridgeHost.firstChild);
     const buttons = [
       ['sound', 'Sound'], ['snow', 'Snow intensity'], ['settings', 'Settings'], ['ambient', 'Ambient mode'],
-      ['reduced-motion', 'Reduced motion'], ['snow-intensity', 'Snow intensity'], ['close-settings', 'Close settings'], ['ambient-recover', 'Restore HUD'],
+      ['reduced-motion', 'Reduced motion'], ['snow-intensity', 'Snow intensity'], ['weather', 'Weather'], ['music-track', 'Music'],
+      ['close-settings', 'Close settings'], ['ambient-recover', 'Restore HUD'],
     ] as const;
     for (const [id, label] of buttons) {
       const element = document.createElement('button');
@@ -328,6 +331,22 @@ export class Hud implements OverlayContributor {
       case 'reduced-motion':
         this.setReducedMotion(!this.settings.reducedMotion);
         break;
+      case 'weather': {
+        const i = WEATHER_PRESETS.indexOf(this.settings.weather);
+        this.settings.weather = WEATHER_PRESETS[(i + 1) % WEATHER_PRESETS.length] ?? 'breezy';
+        saveUiSettings(this.settings);
+        this.rebuild();
+        break;
+      }
+      case 'music-track': {
+        const ids = ['all', ...this.audio.music.pieceList.map((p) => p.id)];
+        const i = ids.indexOf(this.settings.music);
+        this.settings.music = ids[(i + 1) % ids.length] ?? 'all';
+        this.audio.music.select(this.settings.music);
+        saveUiSettings(this.settings);
+        this.rebuild();
+        break;
+      }
     }
   }
 
@@ -520,7 +539,7 @@ export class Hud implements OverlayContributor {
     addFocus: (rect: UiRect, radius?: number) => void,
   ): void {
     const panelWidth = Math.min(360, width - PAGE_MARGIN * 2);
-    const panelHeight = 408;
+    const panelHeight = 516;
     const panelX = width - PAGE_MARGIN - panelWidth;
     const panelY = Math.max(80, controlsTop - panelHeight);
     this.settingsPanel = { x: panelX, y: panelY, w: panelWidth, h: panelHeight };
@@ -558,8 +577,19 @@ export class Hud implements OverlayContributor {
     addText(SNOW_LABELS[this.settings.snowPreset], snowRect.x + snowRect.w, snowRect.y + 28, 'body', 15, PALETTE.quiet, 'right');
     if (this.focusedId === 'snow-intensity') addFocus(snowRect, 9);
 
-    const closeRect = { x: panelX + panelWidth - 120, y: panelY + 344, w: 96, h: 44 };
-    widgets.push({ id: 'close-settings', label: 'Close settings', kind: 'button', value: 'close', rect: closeRect, visible: true, enabled: true, focusable: true, order: 14 });
+    const row = (id: 'weather' | 'music-track', label: string, value: string, y: number, order: number): void => {
+      const rect = { x: panelX + 24, y, w: panelWidth - 48, h: 44 };
+      widgets.push({ id, label, kind: 'button', value, rect, visible: true, enabled: true, focusable: true, order });
+      addText(label, rect.x, rect.y + 28, 'body', 15, PALETTE.ink);
+      addText(value, rect.x + rect.w, rect.y + 28, 'body', 15, PALETTE.quiet, 'right');
+      if (this.focusedId === id) addFocus(rect, 9);
+    };
+    row('weather', 'Weather', WEATHER_LABELS[this.settings.weather], panelY + 324, 14);
+    const track = this.settings.music === 'all' ? 'All carols' : (this.audio.music.pieceList.find((p) => p.id === this.settings.music)?.title ?? 'All carols');
+    row('music-track', 'Music', track, panelY + 378, 15);
+
+    const closeRect = { x: panelX + panelWidth - 120, y: panelY + 452, w: 96, h: 44 };
+    widgets.push({ id: 'close-settings', label: 'Close settings', kind: 'button', value: 'close', rect: closeRect, visible: true, enabled: true, focusable: true, order: 16 });
     addRect(closeRect, PALETTE.cranberry, PALETTE.ink, 12, 1);
     addText('Close', closeRect.x + closeRect.w / 2, closeRect.y + 28, 'body', 15, PALETTE.ink, 'center');
     if (this.focusedId === 'close-settings') addFocus(closeRect, 12);

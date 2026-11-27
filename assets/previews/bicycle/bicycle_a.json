@@ -1,0 +1,49 @@
+{
+  "id": "bicycle_a",
+  "title": "Bicycle (red)",
+  "family": "bicycle",
+  "triangles": 1952,
+  "bounds_blender_zup": {
+    "min": [
+      -0.235,
+      -0.572,
+      -0.022
+    ],
+    "max": [
+      0.235,
+      0.572,
+      0.663
+    ]
+  },
+  "size": [
+    0.47,
+    1.144,
+    0.685
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_cranberry",
+    "fabric_cushion_plaid",
+    "fabric_grip",
+    "fabric_saddle",
+    "fabric_tyre",
+    "glass_headlight",
+    "metal_bike_paint_B8423A",
+    "metal_black",
+    "metal_chrome",
+    "metal_gold",
+    "wood_wicker"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    100,
+    2400
+  ],
+  "ground_radius": 0.7,
+  "glb_bytes": 155096,
+  "glb_sha256": "9192df85429f18204058032fb04df20d9fa18646bad766b6528230f411e6ab22"
+}

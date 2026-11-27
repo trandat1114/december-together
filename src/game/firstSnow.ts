@@ -14,7 +14,7 @@ import {
 import type { WeatherEffects } from '../engine/effects/particles';
 import { mulberry32 } from '../engine/math/random';
 import { MAX_LIGHTS, hexLinear } from '../engine/renderer/frame';
-import { MeshBuilder } from '../engine/renderer/meshBuilder';
+import { MeshBuilder, type MeshData } from '../engine/renderer/meshBuilder';
 import type { DrawRange, Renderer } from '../engine/renderer/renderer';
 import {
   ISLANDS,
@@ -27,13 +27,14 @@ import {
   buildField,
   buildPlaza,
   buildRoundPlaza,
+  buildSnowAngel,
   islandById,
   islandLayout,
   polar,
   type IslandKind,
   type IslandSpec,
 } from './islands';
-import { RIG, rigAmplitude } from './rig';
+import { RIG, rigAmplitude, rigTint } from './rig';
 import { ROAD_Y, RoadNet, WALK_Y } from './roads';
 import { Terrain, type TerrainLayout } from './terrain';
 
@@ -51,7 +52,7 @@ export const SCENE_ASSETS = [
   'brazier_a', 'lightpoles_a', 'stump_a', 'signpost_a', 'van_a', 'car_a', 'bus_a', 'snowball_a', 'cup_a', 'snowfort_a',
   'villager_a', 'villager_b', 'villager_c', 'villager_d', 'villager_e', 'villager_f', 'villager_g', 'villager_h',
   'villager_i', 'villager_j', 'santa_a', 'sleigh_a', 'reindeer_a', 'reindeer_b', 'sparkle_a', 'lantern_a',
-  'barn_a', 'haybale_a', 'greenhouse_a', 'scarecrow_a',
+  'barn_a', 'haybale_a', 'greenhouse_a', 'scarecrow_a', 'villager_k', 'swingframe_a', 'swingseat_a', 'pigeon_a', 'bicycle_a', 'bicycle_b',
 ] as const;
 
 /** rotY that makes a model's +Z front face the point (tx, tz) from (x, z). */
@@ -104,7 +105,27 @@ export const LAYOUT = {
   brazier: polar(15, 3.3),
   church: { deg: 250, r: 12.8 },
   busStop: 92,
+  /** playground: two swing frames [degrees, radius] facing out towards the camera side */
+  swings: [[100, 12.2], [114, 12.9]] as [number, number][],
+  /** Mỹ Ngọc and Thùy Trang's snowball duel, beside the swings */
+  duel: { a: polar(84, 17.2), b: polar(98, 17.6) },
+  /** open snow for snow angels */
+  angels: [[46, 18.8], [60, 19.6]] as [number, number][],
 } as const;
+
+/** Swing bar height and seat offsets (tools/asset-factory/playground.py). */
+const SWING_BAR = 2.0;
+const SWING_SEAT_X = 0.65;
+export interface SwingSeatSpot {
+  x: number;
+  z: number;
+  rotY: number;
+  groundY: number;
+  pivotY: number;
+  seat: Entity;
+  pair: number;
+  island: IslandKind;
+}
 
 /** Fields: [degrees, radius, width, depth] around the island centre (flattened ground under each). */
 const MAIN_FIELDS: [number, number, number, number][] = [[52, 22.4, 6.2, 3.6], [76, 21.8, 4.6, 3.2]];
@@ -175,7 +196,12 @@ export class FirstSnowScene {
   /** Named spots for villagers / vehicles (filled during layout). */
   readonly spots: Record<string, [number, number]> = {};
   readonly shops: { id: string; x: number; z: number; face: [number, number] }[] = [];
-  readonly doors: { id: string; x: number; z: number; island: IslandKind }[] = [];
+  readonly doors: { id: string; x: number; z: number; island: IslandKind; face: [number, number] }[] = [];
+  /** Swing seats (scene-owned seat entities the villager system swings with their riders). */
+  readonly swings: SwingSeatSpot[] = [];
+  /** Snow-angel spots and duel / shovel areas per island (world coordinates). */
+  readonly angels: { x: number; z: number; rotY: number; island: IslandKind }[] = [];
+  readonly shovelPaths: { island: IslandKind; pts: [number, number][] }[] = [];
   /** Hooks for the living village (villagers, vehicles) installed after layout. */
   readonly tickers: ((dt: number, time: number, reducedMotion: boolean) => void)[] = [];
   /** Per-island points of interest for the living village (world coordinates). */
@@ -185,6 +211,10 @@ export class FirstSnowScene {
   readonly footprints: Footprint[] = [];
   /** Chimney tops (world) for Santa's visits. */
   readonly chimneys: [number, number, number][] = [];
+  /** Santa's rooftops: chimney top, ridge height, street direction, door. */
+  readonly rooftops: { x: number; z: number; roofY: number; chimney: [number, number, number]; front: [number, number]; door: [number, number]; doorY: number }[] = [];
+  /** Tall things the sleigh must clear (hero trees, church towers). */
+  readonly tall: { x: number; z: number; top: number; r: number }[] = [];
   private readonly renderQuery;
   private readonly lightQuery;
   private readonly batches: InstanceBatches;
@@ -204,6 +234,7 @@ export class FirstSnowScene {
   /** Island being laid out; its plazas (world). */
   private isl: IslandSpec = islandById('main');
   private readonly plazas: { x: number; z: number; half: number }[] = [];
+  private angelMesh: number | undefined;
 
   constructor(private readonly renderer: Renderer, weather: WeatherEffects, meshes: Record<string, PackedMesh>) {
     this.meshes = meshes;
@@ -271,6 +302,11 @@ export class FirstSnowScene {
 
   meshId(id: string): number | undefined {
     return this.meshIds.get(id);
+  }
+
+  /** Register a procedural mesh (e.g. Santa's rein beads) and return its id. */
+  addMesh(mesh: MeshData, label: string): number {
+    return this.renderer.addMesh(mesh, label);
   }
 
   /** Ground for walkers and vehicles: carriageway, sidewalks, plazas, island snow, bridge decks. */
@@ -444,10 +480,51 @@ export class FirstSnowScene {
   private layoutFields(): void {
     MAIN_FIELDS.forEach(([deg, r, w, d], i) => this.field(polar(deg, r), w, d, deg, 11 + i));
     this.orchard(polar(32, 21.5), 3, 4, 32);
-    const [lx, lz] = polar(100, 11.6);
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) this.place('pine_b', lx - 1 + i * 0.95, lz - 1 + j * 0.95, i * 1.3 + j, 0.42, 0.25, i + j * 0.3);
-    this.keepouts.push({ x: lx, z: lz, r: 2.0 });
-    this.place('signpost_a', lx + 1.8, lz - 1.2, -0.6);
+    // playground (owner request: swings people can play on)
+    for (const [deg, r] of LAYOUT.swings) {
+      const [x, z] = polar(deg, r);
+      this.swingFrame(x, z, Math.atan2(Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)));
+    }
+    this.spots.duelA = LAYOUT.duel.a;
+    this.spots.duelB = LAYOUT.duel.b;
+    this.keepouts.push({ x: (LAYOUT.duel.a[0] + LAYOUT.duel.b[0]) / 2, z: (LAYOUT.duel.a[1] + LAYOUT.duel.b[1]) / 2, r: 2.6 });
+    for (const [deg, r] of LAYOUT.angels) this.angelSpot(...polar(deg, r), Math.PI / 4);
+    // sidewalks the shoveller keeps clear: in front of the bakery and the post office
+    for (const [a0, a1] of [[204, 232], [268, 292]] as [number, number][]) {
+      const pts: [number, number][] = [];
+      for (let d = a0; d <= a1; d += 4) pts.push(polar(d, RING_R + 1.3 + 0.45));
+      this.shovelPaths.push({ island: 'main', pts });
+    }
+  }
+
+  /** A-frame with two seats; seats are separate entities swung by the villager system (RIG.SWING). */
+  private swingFrame(x: number, z: number, rot: number): void {
+    const frame = this.meshIds.get('swingframe_a');
+    const seatMesh = this.meshIds.get('swingseat_a');
+    if (frame === undefined || seatMesh === undefined) return;
+    const gy = this.walkHeight(x, z);
+    this.spawn(frame, x, gy, z, rot);
+    // only the A-legs block walkers; the seats are approached from the front
+    this.footprints.push({ x, z, rot, minX: -1.45, maxX: -0.98, minZ: -0.75, maxZ: 0.75 });
+    this.footprints.push({ x, z, rot, minX: 0.98, maxX: 1.45, minZ: -0.75, maxZ: 0.75 });
+    this.keepouts.push({ x, z, r: 1.7 });
+    const first = this.swings.length;
+    for (const sx of [-SWING_SEAT_X, SWING_SEAT_X]) {
+      const [ox, oz] = rotate(sx, 0, rot);
+      const seat = this.spawn(seatMesh, x + ox, gy, z + oz, rot, 1, rigAmplitude(RIG.SWING, SWING_BAR), 0, rigTint(0));
+      this.swings.push({ x: x + ox, z: z + oz, rotY: rot, groundY: gy, pivotY: gy + SWING_BAR, seat, pair: -1, island: this.isl.id });
+    }
+    this.swings[first]!.pair = first + 1;
+    this.swings[first + 1]!.pair = first;
+  }
+
+  /** Open snow where people lie down; a soft imprint stays in the snow. */
+  private angelSpot(x: number, z: number, rot: number): void {
+    const mesh = this.angelMesh ?? (this.angelMesh = this.renderer.addMesh(buildSnowAngel(), 'snow-angel'));
+    const [ox, oz] = rotate(0, -0.36, rot);
+    this.spawn(mesh, x + ox, this.walkHeight(x + ox, z + oz) + 0.012, z + oz, rot);
+    this.angels.push({ x, z, rotY: rot, island: this.isl.id });
+    this.keepouts.push({ x: x + ox, z: z + oz, r: 1.0 });
   }
 
   // ------------------------------------------------------------------------------------------ satellites
@@ -490,6 +567,9 @@ export class FirstSnowScene {
     this.keepouts.push({ x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, r: 2.6 });
     const [smx, smz] = this.L(20, 10);
     this.place('snowman_a', smx, smz, facing(smx, smz, smx + 9, smz + 9), 0.75);
+    const [swx, swz] = this.L(85, 10.5);
+    this.swingFrame(swx, swz, Math.atan2(Math.cos((85 * Math.PI) / 180), Math.sin((85 * Math.PI) / 180)));
+    this.angelSpot(...this.L(160, 10), Math.PI / 4);
     this.plantClusters([
       { x: 9.5, z: -5, r: 2.2, n: 5, kinds: ['roundtree_a', 'roundtree_b', 'poplar_a'], s: [0.75, 1.0] },
       { x: -4, z: 10, r: 2.0, n: 4, kinds: ['birch_a', 'shrub_b', 'pine_b'], s: [0.7, 0.9] },
@@ -524,6 +604,8 @@ export class FirstSnowScene {
     }
     this.keepouts.push({ x: gx, z: gz, r: 3.2 });
     this.place('snowman_a', ...this.L(100, 8), 0.8, 0.7);
+    this.angelSpot(...this.L(78, 10.2), Math.PI / 4);
+    this.shovelPaths.push({ island: 'hamlet', pts: [[px - 2.4, pz + 3.0], [px, pz + 3.1], [px + 2.4, pz + 3.0]] });
   }
 
   private layoutWorkshop(): void {
@@ -624,6 +706,7 @@ export class FirstSnowScene {
     }
     this.place('snowman_a', ...this.L(55, 11.5), 1.0, 0.75);
     this.place('rock_c', ...this.L(175, 11.5), 1.1, 0.8);
+    this.angelSpot(...this.L(96, 12.2), Math.PI / 4);
     this.keepouts.push({ x: (S.snowballA[0] + S.snowballB[0]) / 2, z: (S.snowballA[1] + S.snowballB[1]) / 2, r: 2.2 });
   }
 
@@ -917,7 +1000,11 @@ export class FirstSnowScene {
   private house(id: string, x: number, z: number, rot: number, scale = 1): void {
     const mesh = this.meshes[id];
     if (!mesh) return;
+    const firstChimney = this.chimneys.length;
     this.placeWithSockets(id, x, z, rot, scale, { lightRadius: 2.5, lightIntensity: 1.3 }, 0);
+    const y0 = this.walkHeight(x, z);
+    const top = y0 + mesh.bounds.max[1] * scale;
+    if (id.startsWith('church')) this.tall.push({ x, z, top, r: 2.5 * scale });
     this.footprint(id, x, z, rot, scale);
     const front = mesh.bounds.max[2] * scale;
     const back = -mesh.bounds.min[2] * scale;
@@ -925,7 +1012,11 @@ export class FirstSnowScene {
     this.keepouts.push({ x, z, r: Math.max(half, (front + back) / 2) + 0.3 });
     const door = mesh.sockets.find((s) => s.name.includes('door') || s.name.includes('shop'));
     const [dx, dz] = rotate(door ? door.position[0] * scale : 0, front + 0.35, rot);
-    this.doors.push({ id: `${this.isl.id}:${id}:${this.doors.length}`, x: x + dx, z: z + dz, island: this.isl.id });
+    this.doors.push({ id: `${this.isl.id}:${id}:${this.doors.length}`, x: x + dx, z: z + dz, island: this.isl.id, face: [x, z] });
+    const [fx, fz] = rotate(0, 1, rot);
+    for (let k = firstChimney; k < this.chimneys.length; k++) {
+      this.rooftops.push({ x, z, roofY: top, chimney: this.chimneys[k]!, front: [fx, fz], door: [x + dx, z + dz], doorY: this.walkHeight(x + dx, z + dz) });
+    }
   }
 
   private plaza(x: number, z: number, half: number, seed: number): void {
@@ -968,6 +1059,7 @@ export class FirstSnowScene {
     if (mesh === undefined) return;
     const y0 = this.walkHeight(x, z);
     this.spawn(mesh, x, y0, z, rot, scale);
+    if (id === 'herotree_a') this.tall.push({ x, z, top: y0 + (this.meshes[id]?.bounds.max[1] ?? 7) * scale, r: 2.2 * scale });
     for (const sk of this.meshes[id]?.sockets ?? []) {
       const [sx, sy, sz] = sk.position;
       const [ox, oz] = rotate(sx * scale, sz * scale, rot);
@@ -1112,7 +1204,7 @@ export function applyBlueHour(renderer: Renderer): void {
   f.setVec('moonColor', ...hexLinear('#C8CDF4'), 0);
   f.setVec('skyAmb', 0.11, 0.12, 0.27, 0);
   f.setVec('groundAmb', 0.07, 0.06, 0.1, 0);
-  f.setVec('fogColor', ...hexLinear('#2E3456'), 0);
+  f.setVec('fogColor', ...hexLinear('#2B2F5C'), 0);
   f.setVec('fogParams', 14, 23, 1 / 2048, 0);
   f.setVec('wind', 0.22, 0.12, 0, 1);
 }

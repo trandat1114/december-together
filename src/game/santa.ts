@@ -1,159 +1,677 @@
-/** DT-16a: deterministic fixed-step Santa flight, rooftop delivery, reindeer rigging, and sparkle pooling. */
+/**
+ * Santa's flight v2 (owner feedback 2026-11-27: "fly low and visit every house", "smoother movement", "reins on
+ * the reindeer"). A lead point flies smooth Bézier legs from chimney to chimney with eased speed; the team follows
+ * its trail like a train (each reindeer pair and the sleigh sample the trail at a fixed distance behind the lead),
+ * so turns and climbs are continuous for every member. Harness: a gangline from the sleigh to the lead pair, a short
+ * trace from every reindeer and two reins in Santa's hands, drawn as small bead instances. At each house the sleigh
+ * hovers beside the chimney over the street side, Santa climbs onto the chimney, slips down, leaves a present at the
+ * door and climbs back. Fixed step, no allocation per step.
+ */
 import { addComponent, entityIndex, type CoreComponents, type Entity, type World } from '../engine/ecs';
-import { mulberry32 } from '../engine/math/random';
-import { RIG, rigAmplitude } from './rig';
+import { MATERIAL, MeshBuilder, hexToRgb8, type MeshData } from '../engine/renderer/meshBuilder';
+import { RIG, rigAmplitude, rigTint } from './rig';
 
-export interface Rooftop { x: number; z: number; roofY: number; chimney: [number, number, number] }
-export interface SantaSpec { sleigh: number; reindeer: number; santa: number; sparkle: number; route: [number, number, number][]; rooftops: Rooftop[]; seed: number }
+export interface Rooftop {
+  x: number;
+  z: number;
+  /** top of the building (ridge) */
+  roofY: number;
+  /** top centre of the flue */
+  chimney: [number, number, number];
+  /** unit direction from the house towards its street (the team hovers over the street) */
+  front?: [number, number];
+  /** where the present is left */
+  door?: [number, number];
+  /** ground height at the door */
+  doorY?: number;
+}
+export interface TallObstacle {
+  x: number;
+  z: number;
+  top: number;
+  r: number;
+}
+export interface SantaSpec {
+  sleigh: number;
+  reindeer: number;
+  santa: number;
+  sparkle: number;
+  rein?: number;
+  gifts?: number[];
+  rooftops: Rooftop[];
+  obstacles?: TallObstacle[];
+  start: [number, number, number];
+  seed: number;
+  /** kept for compatibility with the v1 spec; unused */
+  route?: [number, number, number][];
+}
 export type SantaState = 'flying' | 'descending' | 'delivering' | 'ascending';
 
-type VisitPhase = 'toRoof' | 'walkOut' | 'sink' | 'wait' | 'rise' | 'walkBack' | 'sit' | 'toRoute';
-interface Sparkle { entity: Entity; active: boolean; age: number; x: number; y: number; z: number; }
+const STEP = 1 / 60;
+const REINDEER = 8;
+const PAIR_GAP = 1.15;
+const SLEIGH_BACK = (REINDEER / 2 - 1) * PAIR_GAP + 2.05; // lead pair → sleigh centre
+const SPEED = 4.2;
+const ACCEL = 1.6;
+const TRAIL_STEP = 0.08;
+const TRAIL_LEN = 256;
+const PATH_MAX = 512;
+const SPARKLES = 40;
+const BEADS = 96;
+const GIFT_POOL = 24;
+const REINDEER_SCALE = 0.62;
+const SANTA_SCALE = 0.72;
 
-const FIXED_STEP = 1 / 60;
-const TWO_PI = Math.PI * 2;
-const ROUTE_SPEED = 4.5;
-const REINDEER_COUNT = 8;
-const SPARKLE_COUNT = 48;
+type Phase = 'leg' | 'hover' | 'standUp' | 'hop' | 'sink' | 'inside' | 'rise' | 'hopBack' | 'sitDown';
 
-function finite(value: number, fallback: number): number { return Number.isFinite(value) ? value : fallback }
-function clamp(value: number, min: number, max: number): number { return Math.max(min, Math.min(max, value)) }
-function smoothstep(value: number): number { const t = clamp(value, 0, 1); return t * t * (3 - 2 * t) }
-function wrap(value: number, total: number): number { if (!(total > 1e-5)) return 0; const result = value % total; return result < 0 ? result + total : result }
-function heading(dx: number, dz: number, fallback = 0): number { return Math.hypot(dx, dz) > 1e-5 ? Math.atan2(dx, dz) : fallback }
+/** Leather rein bead (0.24 long along +Z) with a brass stud. */
+export function buildReinBead(): MeshData {
+  const b = new MeshBuilder();
+  const leather = hexToRgb8('#6B2E28');
+  const brass = hexToRgb8('#E2B45A');
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, c: typeof leather): void => {
+    const P = (x: number, y: number, z: number): number[] => [x, y, z];
+    const q = (a: number[], bb: number[], cc: number[], d: number[]): void => {
+      b.flatTri(a, bb, cc, c, MATERIAL.fabric);
+      b.flatTri(a, cc, d, c, MATERIAL.fabric);
+    };
+    q(P(x0, y1, z0), P(x0, y1, z1), P(x1, y1, z1), P(x1, y1, z0));
+    q(P(x0, y0, z0), P(x1, y0, z0), P(x1, y0, z1), P(x0, y0, z1));
+    q(P(x0, y0, z0), P(x0, y1, z0), P(x1, y1, z0), P(x1, y0, z0));
+    q(P(x0, y0, z1), P(x1, y0, z1), P(x1, y1, z1), P(x0, y1, z1));
+    q(P(x0, y0, z0), P(x0, y0, z1), P(x0, y1, z1), P(x0, y1, z0));
+    q(P(x1, y0, z0), P(x1, y1, z0), P(x1, y1, z1), P(x1, y0, z1));
+  };
+  box(-0.018, -0.014, -0.125, 0.018, 0.014, 0.125, leather);
+  box(-0.024, -0.02, -0.02, 0.024, 0.02, 0.02, brass);
+  return b.build();
+}
 
-/** Deterministic Santa and sleigh flight. Meshes are supplied by the scene asset registry. */
 export class SantaFlight {
-  readonly entities: readonly Entity[]
-  private readonly world: World
-  private readonly c: CoreComponents
-  private readonly spec: SantaSpec
-  private readonly entityList: Entity[]
-  private readonly reindeerEntities: Entity[]
-  private readonly santaEntity: Entity
-  private readonly sparkles: Sparkle[]
-  private readonly random: () => number
-  private readonly routeCumulative: Float64Array
-  private readonly routeScratch = new Float64Array(6)
-  private readonly from = new Float64Array(3)
-  private readonly to = new Float64Array(3)
-  private readonly santaPosition = new Float64Array(3)
-  private routeDistance = 0
-  private routeLength = 0
-  private savedRouteDistance = 0
-  private sleighX = 0
-  private sleighY = 0
-  private sleighZ = 0
-  private sleighHeading = 0
-  private gallopTime = 0
-  private flightTime = 0
-  private nextVisit = 50
-  private sparkleTimer = 0
-  private accumulator = 0
-  private visitPhase: VisitPhase | null = null
-  private visitTime = 0
-  private visitDuration = 1
-  private rooftop: Rooftop | null = null
-  private santaHidden = false
-  private currentState: SantaState = 'flying'
-  private sleighInitialized = false
+  readonly entities: Entity[] = [];
+  private readonly c: CoreComponents;
+  private readonly spec: SantaSpec;
+  private readonly rnd: () => number;
+  private readonly sleigh: Entity;
+  private readonly deer: Entity[] = [];
+  private readonly santa: Entity;
+  private readonly sparkles: { e: Entity; age: number; x: number; y: number; z: number; on: boolean }[] = [];
+  private readonly beads: Entity[] = [];
+  private readonly gifts: Entity[] = [];
+  private giftNext = 0;
+  // lead point and its planned path
+  private lx: number;
+  private ly: number;
+  private lz: number;
+  private heading = 0;
+  private speed = 0;
+  private readonly path = new Float32Array(PATH_MAX * 3);
+  private pathCount = 0;
+  private pathIndex = 0;
+  // trail of the lead (ring buffer of points every TRAIL_STEP of travel)
+  private readonly trail = new Float32Array(TRAIL_LEN * 3);
+  private trailHead = 0;
+  private trailFill = 0;
+  private trailCarry = 0;
+  // visit planning
+  private readonly order: number[] = [];
+  private visit = 0;
+  private phase: Phase = 'leg';
+  private timer = 0;
+  private hover: [number, number, number] = [0, 0, 0];
+  private hoverDir: [number, number] = [0, 1];
+  private gallop = 0;
+  private time = 0;
+  private sparkleTimer = 0;
+  private santaX = 0;
+  private santaY = 0;
+  private santaZ = 0;
+  private santaRot = 0;
+  private santaMode: number = RIG.SIT;
+  private santaValue = 1;
+  private hidden = false;
+  private currentState: SantaState = 'flying';
+  private readonly scratch = new Float32Array(4);
 
   constructor(world: World, c: CoreComponents, spec: SantaSpec) {
-    this.world = world; this.c = c; this.spec = { ...spec, route: spec.route.slice(), rooftops: spec.rooftops.slice() }; this.random = mulberry32(spec.seed); this.entityList = []; this.reindeerEntities = []; this.sparkles = []
-    this.routeCumulative = new Float64Array(this.spec.route.length + 1)
-    for (let i = 0; i < this.spec.route.length; i += 1) { const a = this.spec.route[i]!; const b = this.spec.route[(i + 1) % Math.max(1, this.spec.route.length)] ?? a; this.routeLength += Math.hypot(b[0] - a[0], b[2] - a[2]); this.routeCumulative[i + 1] = this.routeLength }
-    this.entityList.push(this.createEntity(spec.sleigh, 1, 0b11, false))
-    for (let i = 0; i < REINDEER_COUNT; i += 1) { const reindeer = this.createEntity(spec.reindeer, 0.62, 0b11, true); this.reindeerEntities.push(reindeer); this.entityList.push(reindeer) }
-    this.santaEntity = this.createEntity(spec.santa, 0.72, 0b11, true); this.entityList.push(this.santaEntity)
-    for (let i = 0; i < SPARKLE_COUNT; i += 1) { const sparkle = this.createEntity(spec.sparkle, 0, 0, false); this.sparkles.push({ entity: sparkle, active: false, age: 0, x: 0, y: -100, z: 0 }); this.entityList.push(sparkle) }
-    this.entities = this.entityList
-    this.nextVisit = 50 + this.random() * 20
-    this.setRouteSleigh()
-    this.updateReindeer()
-    this.updateSanta(0)
+    this.c = c;
+    this.spec = spec;
+    let s = spec.seed >>> 0 || 1;
+    this.rnd = () => {
+      s = (s + 0x6d2b79f5) >>> 0;
+      let t = s;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const make = (mesh: number, scale: number, rigged: boolean, flags = 0b11): Entity => {
+      const e = world.create();
+      addComponent(c.Transform, e, { x: spec.start[0], y: spec.start[1], z: spec.start[2], rotY: 0, scale });
+      addComponent(c.Renderable, e, { mesh, flags, tint: rigged ? rigTint(1) : 0xffffffff });
+      if (rigged) addComponent(c.Sway, e, { amplitude: rigAmplitude(RIG.WALK, 0), frequency: 1, phase: 0 });
+      this.entities.push(e);
+      return e;
+    };
+    this.sleigh = make(spec.sleigh, 1, false);
+    for (let i = 0; i < REINDEER; i++) this.deer.push(make(spec.reindeer, REINDEER_SCALE, true));
+    this.santa = make(spec.santa, SANTA_SCALE, true);
+    for (let i = 0; i < SPARKLES; i++) this.sparkles.push({ e: make(spec.sparkle, 0, false, 0), age: 0, x: 0, y: -50, z: 0, on: false });
+    if (spec.rein !== undefined) for (let i = 0; i < BEADS; i++) this.beads.push(make(spec.rein, 1, false, 0));
+    if (spec.gifts?.length) for (let i = 0; i < GIFT_POOL; i++) this.gifts.push(make(spec.gifts[i % spec.gifts.length]!, 0, false, 0));
+    [this.lx, this.ly, this.lz] = spec.start;
+    // prime the trail behind the start so the team is laid out from the first frame
+    for (let k = 0; k < TRAIL_LEN; k++) this.pushTrail(this.lx, this.ly, this.lz - (TRAIL_LEN - 1 - k) * TRAIL_STEP);
+    this.planOrder();
+    this.planLeg();
+    this.layout(0);
   }
 
-  get state(): SantaState { return this.currentState }
-
-  update(dt: number, time: number, reducedMotion: boolean): void {
-    void time
-    if (!(dt > 0) || !Number.isFinite(dt)) return
-    this.accumulator += Math.min(dt, 0.25)
-    let steps = 0
-    while (this.accumulator >= FIXED_STEP && steps < 8) { this.fixedStep(reducedMotion); this.accumulator -= FIXED_STEP; steps += 1 }
+  get state(): SantaState {
+    return this.currentState;
   }
 
-  /** [reindeer nose x/y/z, sleigh x/y/z]. */
+  /** [reindeer nose x,y,z, sleigh lantern x,y,z] for the two moving lights. */
   lights(out: Float32Array): void {
-    const reindeer = entityIndex(this.reindeerEntities[0]!); const sleigh = entityIndex(this.entityList[0]!); const noseAngle = this.c.Transform.rotY[reindeer]!; out[0] = finite(this.c.Transform.x[reindeer]! + Math.sin(noseAngle) * 0.28, 0); out[1] = finite(this.c.Transform.y[reindeer]! + 0.08, 0); out[2] = finite(this.c.Transform.z[reindeer]! + Math.cos(noseAngle) * 0.28, 0); out[3] = finite(this.c.Transform.x[sleigh]!, 0); out[4] = finite(this.c.Transform.y[sleigh]!, 0); out[5] = finite(this.c.Transform.z[sleigh]!, 0)
+    const d = entityIndex(this.deer[0]!);
+    const T = this.c.Transform;
+    const h = T.rotY[d]!;
+    out[0] = T.x[d]! + Math.sin(h) * 0.42;
+    out[1] = T.y[d]! + 0.6;
+    out[2] = T.z[d]! + Math.cos(h) * 0.42;
+    const s = entityIndex(this.sleigh);
+    const hs = T.rotY[s]!;
+    out[3] = T.x[s]! + Math.sin(hs) * 1.08;
+    out[4] = T.y[s]! + 1.0;
+    out[5] = T.z[s]! + Math.cos(hs) * 1.08;
   }
 
-  private createEntity(mesh: number, scale: number, flags: number, rigged: boolean): Entity {
-    const entity = this.world.create(); addComponent(this.c.Transform, entity, { x: 0, y: -100, z: 0, rotY: 0, scale }); addComponent(this.c.Renderable, entity, { mesh, flags, tint: 0xffffffff }); if (rigged) addComponent(this.c.Sway, entity, { amplitude: -0.0001, frequency: 1, phase: 0 }); return entity
+  update(dt: number, _time: number, reducedMotion: boolean): void {
+    if (!(dt > 0)) return;
+    this.time += dt;
+    const k = reducedMotion ? 0.6 : 1;
+    this.gallop += dt * 9 * k * (0.45 + 0.55 * Math.min(1, this.speed / SPEED));
+    if (this.phase === 'leg') this.fly(dt, k);
+    else this.atHouse(dt, k);
+    this.layout(dt);
+    this.updateSparkles(dt, reducedMotion);
+    this.updateGifts(dt);
   }
 
-  private fixedStep(reducedMotion: boolean): void {
-    const speedScale = reducedMotion ? 0.6 : 1; const travelSpeed = ROUTE_SPEED * speedScale; this.gallopTime += 9 * speedScale * FIXED_STEP
-    if (this.currentState === 'flying') {
-      this.routeDistance = wrap(this.routeDistance + travelSpeed * FIXED_STEP, this.routeLength); this.flightTime += FIXED_STEP; this.setRouteSleigh(speedScale)
-      if (this.flightTime >= this.nextVisit && this.spec.rooftops.length > 0) this.beginVisit(travelSpeed)
-    } else { this.updateVisit(travelSpeed); this.writeSleighTransform() }
-    this.updateReindeer(); this.updateSanta(FIXED_STEP); this.updateSparkles(FIXED_STEP, reducedMotion)
+  // ------------------------------------------------------------------------------------------ planning
+  /** Greedy nearest-neighbour tour over every chimney, starting near the start point. */
+  private planOrder(): void {
+    const roofs = this.spec.rooftops;
+    const left = roofs.map((_, i) => i);
+    let x = this.lx;
+    let z = this.lz;
+    while (left.length) {
+      let bi = 0;
+      let bd = Infinity;
+      for (let i = 0; i < left.length; i++) {
+        const r = roofs[left[i]!]!;
+        const d = Math.hypot(r.chimney[0] - x, r.chimney[2] - z);
+        if (d < bd) {
+          bd = d;
+          bi = i;
+        }
+      }
+      const idx = left.splice(bi, 1)[0]!;
+      this.order.push(idx);
+      x = roofs[idx]!.chimney[0];
+      z = roofs[idx]!.chimney[2];
+    }
   }
 
-  private setRouteSleigh(speedScale = 1): void { this.sampleRoute(this.routeDistance, this.routeScratch); const desiredX = this.routeScratch[0]!; const desiredY = this.routeScratch[1]! + Math.sin(this.gallopTime * 0.65) * 0.25; const desiredZ = this.routeScratch[2]!; if (!this.sleighInitialized) { this.sleighX = desiredX; this.sleighY = desiredY; this.sleighZ = desiredZ; this.sleighInitialized = true } else { const dx = desiredX - this.sleighX; const dy = desiredY - this.sleighY; const dz = desiredZ - this.sleighZ; const length = Math.hypot(dx, dy, dz); const maxTravel = ROUTE_SPEED * speedScale * FIXED_STEP * 1.45; const fraction = length > maxTravel && length > 1e-5 ? maxTravel / length : 1; this.sleighX += dx * fraction; this.sleighY += dy * fraction; this.sleighZ += dz * fraction } this.sleighHeading = heading(this.routeScratch[3]!, this.routeScratch[4]!, this.sleighHeading); this.writeSleighTransform() }
-  private writeSleighTransform(): void { const index = entityIndex(this.entityList[0]!); this.c.Transform.x[index] = finite(this.sleighX, 0); this.c.Transform.y[index] = finite(this.sleighY, 0); this.c.Transform.z[index] = finite(this.sleighZ, 0); this.c.Transform.rotY[index] = finite(this.sleighHeading, 0) }
-
-  private beginVisit(travelSpeed: number): void {
-    const index = Math.floor(this.random() * this.spec.rooftops.length); this.rooftop = this.spec.rooftops[index] ?? null; if (!this.rooftop) return
-    this.savedRouteDistance = this.routeDistance; this.from[0] = this.sleighX; this.from[1] = this.sleighY; this.from[2] = this.sleighZ; this.to[0] = this.rooftop.chimney[0] + 0.7; this.to[1] = this.rooftop.roofY + 0.5; this.to[2] = this.rooftop.chimney[2]; this.visitTime = 0; this.visitDuration = Math.max(0.5, Math.hypot(this.to[0]! - this.from[0]!, this.to[1]! - this.from[1]!, this.to[2]! - this.from[2]!) / Math.max(0.1, travelSpeed)); this.visitPhase = 'toRoof'; this.currentState = 'descending'; this.flightTime = 0
+  /** Bézier from the current lead state to the approach point, then a straight descent onto the hover point. */
+  private planLeg(): void {
+    const roofs = this.spec.rooftops;
+    if (!roofs.length) {
+      this.pathCount = 0;
+      return;
+    }
+    const roof = roofs[this.order[this.visit % this.order.length]!]!;
+    const [cx, cy, cz] = roof.chimney;
+    let fx = roof.front?.[0] ?? cx - roof.x;
+    let fz = roof.front?.[1] ?? cz - roof.z;
+    const fl = Math.hypot(fx, fz) || 1;
+    fx /= fl;
+    fz /= fl;
+    // hover beside the chimney, a little towards the street, just above the ridge
+    const hy = Math.max(cy + 0.2, roof.roofY + 0.35);
+    const sx = cx + fx * 0.75;
+    const sz = cz + fz * 0.75;
+    this.hover = [sx, hy, sz];
+    this.hoverDir = [fx, fz];
+    // the lead stops SLEIGH_BACK ahead of the sleigh along the street direction
+    const ex = sx + fx * SLEIGH_BACK;
+    const ez = sz + fz * SLEIGH_BACK;
+    const approach = SLEIGH_BACK + 3;
+    const ax = ex - fx * approach;
+    const az = ez - fz * approach;
+    let cruise = Math.max(hy + 2.6, 6.2);
+    for (const o of this.spec.obstacles ?? []) {
+      if (segDist(o.x, o.z, this.lx, this.lz, ax, az) < o.r + 2.5) cruise = Math.max(cruise, o.top + 2.2);
+    }
+    const hx = Math.sin(this.heading);
+    const hz = Math.cos(this.heading);
+    // steer a virtual team with a bounded turn rate (radius ≥ 3.2) by pure pursuit: far away it heads for a carrot
+    // before the approach line, then follows the line A→E with a look-ahead, so every leg is smooth and ends
+    // lined up over the street
+    const R_MIN = 3.2;
+    const ds = 0.25;
+    let x = this.lx;
+    let z = this.lz;
+    let h = this.heading;
+    let k = 0;
+    for (let guard = 0; guard < PATH_MAX - 2; guard++) {
+      const proj = (x - ax) * fx + (z - az) * fz;
+      let tx: number;
+      let tz: number;
+      const lateral = Math.abs(-(x - ax) * fz + (z - az) * fx);
+      if (proj < -1 || lateral > 3) {
+        const toA = Math.hypot(ax - x, az - z);
+        const lead = Math.max(0, Math.min(toA * 0.6, 6));
+        tx = ax - fx * lead;
+        tz = az - fz * lead;
+      } else {
+        const sc = Math.min(approach, Math.max(0, proj) + 2.2);
+        tx = ax + fx * sc;
+        tz = az + fz * sc;
+      }
+      let want = Math.atan2(tx - x, tz - z) - h;
+      want -= Math.round(want / (Math.PI * 2)) * Math.PI * 2;
+      const maxTurn = ds / R_MIN;
+      h += Math.max(-maxTurn, Math.min(maxTurn, want));
+      const step = Math.min(ds, Math.hypot(ex - x, ez - z));
+      x += Math.sin(h) * step;
+      z += Math.cos(h) * step;
+      this.path[k * 3] = x;
+      this.path[k * 3 + 2] = z;
+      k++;
+      if (Math.hypot(ex - x, ez - z) < 0.2 || (proj > approach - 0.3 && lateral < 1)) break;
+    }
+    // altitude: climb to cruise over the first stretch, glide down along the approach line onto the hover height
+    const y0 = this.ly;
+    let travelled = 0;
+    for (let i = 0; i < k; i++) {
+      travelled += ds;
+      const px = this.path[i * 3]!;
+      const pz = this.path[i * 3 + 2]!;
+      const proj = (px - ax) * fx + (pz - az) * fz;
+      const climb = y0 + (cruise - y0) * smooth(travelled / 6);
+      const lateral = Math.abs(-(px - ax) * fz + (pz - az) * fx);
+      const glide = lateral < 3 ? smooth(proj / approach) : 0;
+      this.path[i * 3 + 1] = climb + (hy - climb) * glide;
+    }
+    this.pathCount = k;
+    this.pathIndex = 0;
+    this.currentState = 'flying';
   }
 
-  private updateVisit(travelSpeed: number): void {
-    const roof = this.rooftop; const phase = this.visitPhase; if (!roof || !phase) { this.currentState = 'flying'; return }
-    if (phase === 'toRoof' || phase === 'toRoute') { this.visitTime += FIXED_STEP; const u = smoothstep(this.visitTime / this.visitDuration); const desiredX = this.from[0]! + (this.to[0]! - this.from[0]!) * u; const desiredY = this.from[1]! + (this.to[1]! - this.from[1]!) * u; const desiredZ = this.from[2]! + (this.to[2]! - this.from[2]!) * u; const arrived = this.moveSleigh(desiredX, desiredY, desiredZ, travelSpeed * FIXED_STEP * 1.45); this.sleighHeading = heading(this.to[0]! - this.from[0]!, this.to[2]! - this.from[2]!, this.sleighHeading); if (u >= 1 && arrived) { if (phase === 'toRoof') this.beginWalkOut(); else this.finishVisit(travelSpeed) }; return }
-    if (phase === 'walkOut' || phase === 'walkBack') { this.visitTime += FIXED_STEP; const u = smoothstep(this.visitTime / this.visitDuration); const seat = this.seatPosition(); const chimney = roof.chimney; const out = phase === 'walkOut'; this.santaPosition[0] = out ? seat[0] + (chimney[0] - seat[0]) * u : chimney[0] + (seat[0] - chimney[0]) * u; this.santaPosition[1] = out ? seat[1] + (chimney[1] - seat[1]) * u : chimney[1] + (seat[1] - chimney[1]) * u; this.santaPosition[2] = out ? seat[2] + (chimney[2] - seat[2]) * u : chimney[2] + (seat[2] - chimney[2]) * u; if (u >= 1) { if (out) { this.visitPhase = 'sink'; this.visitTime = 0; this.visitDuration = 1.4; this.currentState = 'delivering' } else { this.visitPhase = 'sit'; this.visitTime = 0; this.visitDuration = 0.4 } }; return }
-    if (phase === 'sink' || phase === 'rise') { this.visitTime += FIXED_STEP; const u = smoothstep(this.visitTime / this.visitDuration); this.santaPosition[0] = roof.chimney[0]; this.santaPosition[2] = roof.chimney[2]; this.santaPosition[1] = phase === 'sink' ? roof.chimney[1] - 1.3 * u : roof.chimney[1] - 1.3 * (1 - u); if (phase === 'sink' && u >= 1) { this.santaHidden = true; this.visitPhase = 'wait'; this.visitTime = 0; this.visitDuration = 4 }; if (phase === 'rise' && u >= 1) { this.santaHidden = false; this.visitPhase = 'walkBack'; this.visitTime = 0; this.visitDuration = Math.max(0.4, this.walkDuration()); this.currentState = 'ascending' }; return }
-    if (phase === 'wait') { this.visitTime += FIXED_STEP; this.santaPosition[0] = roof.chimney[0]; this.santaPosition[1] = roof.chimney[1] - 1.3; this.santaPosition[2] = roof.chimney[2]; if (this.visitTime >= this.visitDuration) { this.santaHidden = false; this.visitPhase = 'rise'; this.visitTime = 0; this.visitDuration = 1.4; this.currentState = 'ascending' }; return }
-    if (phase === 'sit') { this.visitTime += FIXED_STEP; const seat = this.seatPosition(); this.santaPosition[0] = seat[0]; this.santaPosition[1] = seat[1]; this.santaPosition[2] = seat[2]; if (this.visitTime >= this.visitDuration) { this.from[0] = this.sleighX; this.from[1] = this.sleighY; this.from[2] = this.sleighZ; this.sampleRoute(this.savedRouteDistance, this.routeScratch); this.to[0] = this.routeScratch[0]!; this.to[1] = this.routeScratch[1]! + Math.sin(this.gallopTime * 0.65) * 0.25; this.to[2] = this.routeScratch[2]!; this.visitTime = 0; this.visitDuration = Math.max(0.5, Math.hypot(this.to[0]! - this.from[0]!, this.to[1]! - this.from[1]!, this.to[2]! - this.from[2]!) / Math.max(0.1, travelSpeed)); this.visitPhase = 'toRoute' } }
+  // ------------------------------------------------------------------------------------------ motion
+  private fly(dt: number, k: number): void {
+    // remaining distance along the planned path → ease out to a stop at the end
+    let remain = 0;
+    let px = this.lx;
+    let pz = this.lz;
+    for (let i = this.pathIndex; i < this.pathCount && remain < 12; i++) {
+      remain += Math.hypot(this.path[i * 3]! - px, this.path[i * 3 + 2]! - pz);
+      px = this.path[i * 3]!;
+      pz = this.path[i * 3 + 2]!;
+    }
+    const target = Math.min(SPEED * k, Math.sqrt(2 * ACCEL * Math.max(0, remain - 0.05)) + 0.05);
+    this.speed += Math.max(-ACCEL * 1.5 * dt, Math.min(ACCEL * dt, target - this.speed));
+    if (remain < 2) this.currentState = 'descending';
+    let travel = this.speed * dt;
+    while (travel > 1e-5 && this.pathIndex < this.pathCount) {
+      const tx = this.path[this.pathIndex * 3]!;
+      const ty = this.path[this.pathIndex * 3 + 1]!;
+      const tz = this.path[this.pathIndex * 3 + 2]!;
+      const d = Math.hypot(tx - this.lx, tz - this.lz);
+      if (d <= travel) {
+        this.moveLead(tx, ty, tz);
+        travel -= d;
+        this.pathIndex++;
+      } else {
+        const f = travel / d;
+        this.moveLead(this.lx + (tx - this.lx) * f, this.ly + (ty - this.ly) * f, this.lz + (tz - this.lz) * f);
+        travel = 0;
+      }
+    }
+    if (this.pathIndex >= this.pathCount && this.speed < 0.3) {
+      this.speed = 0;
+      this.phase = 'hover';
+      this.timer = 0.6;
+      this.currentState = 'descending';
+    }
   }
 
-  private beginWalkOut(): void { const roof = this.rooftop!; const seat = this.seatPosition(); this.santaPosition[0] = seat[0]; this.santaPosition[1] = seat[1]; this.santaPosition[2] = seat[2]; this.visitPhase = 'walkOut'; this.visitTime = 0; this.visitDuration = Math.max(0.4, this.walkDuration()); }
-  private finishVisit(travelSpeed: number): void { this.visitPhase = null; this.rooftop = null; this.santaHidden = false; this.currentState = 'flying'; this.routeDistance = this.savedRouteDistance; this.flightTime = 0; this.nextVisit = 50 + this.random() * 40; this.setRouteSleigh(); void travelSpeed }
-  private moveSleigh(targetX: number, targetY: number, targetZ: number, maxTravel: number): boolean { const dx = targetX - this.sleighX; const dy = targetY - this.sleighY; const dz = targetZ - this.sleighZ; const length = Math.hypot(dx, dy, dz); if (length <= Math.max(1e-4, maxTravel)) { this.sleighX = targetX; this.sleighY = targetY; this.sleighZ = targetZ; return true } const fraction = maxTravel / length; this.sleighX += dx * fraction; this.sleighY += dy * fraction; this.sleighZ += dz * fraction; return false }
-  private walkDuration(): number { const roof = this.rooftop; if (!roof) return 0.5; const seat = this.seatPosition(); return Math.hypot(roof.chimney[0] - seat[0], roof.chimney[1] - seat[1], roof.chimney[2] - seat[2]) / 1.1 }
-
-  private seatPosition(): [number, number, number] { return [this.sleighX - Math.sin(this.sleighHeading) * 0.2, this.sleighY + 0.43, this.sleighZ - Math.cos(this.sleighHeading) * 0.2] }
-
-  private updateReindeer(): void {
-    const forwardX = Math.sin(this.sleighHeading); const forwardZ = Math.cos(this.sleighHeading); const rightX = Math.cos(this.sleighHeading); const rightZ = -Math.sin(this.sleighHeading)
-    for (let i = 0; i < REINDEER_COUNT; i += 1) { const pair = Math.floor(i / 2); const side = i % 2 === 0 ? -0.38 : 0.38; const along = 2.1 + pair * 1.15; const index = entityIndex(this.reindeerEntities[i]!); this.c.Transform.x[index] = this.sleighX + forwardX * along + rightX * side; this.c.Transform.y[index] = this.sleighY + 0.12 + Math.sin(this.gallopTime * 2 + i * 0.7) * 0.06; this.c.Transform.z[index] = this.sleighZ + forwardZ * along + rightZ * side; this.c.Transform.rotY[index] = this.sleighHeading; this.c.Sway.amplitude[index] = rigAmplitude(RIG.WALK, 0.75); this.c.Sway.phase[index] = this.gallopTime + i * 0.43 }
+  private moveLead(x: number, y: number, z: number): void {
+    const dx = x - this.lx;
+    const dz = z - this.lz;
+    const d = Math.hypot(dx, dz);
+    if (d > 1e-5) this.heading = Math.atan2(dx, dz);
+    const dy = y - this.ly;
+    this.lx = x;
+    this.ly = y;
+    this.lz = z;
+    this.trailCarry += d;
+    // trail points sit exactly every TRAIL_STEP of travel: the newest one is `carry` behind the lead
+    while (this.trailCarry >= TRAIL_STEP) {
+      this.trailCarry -= TRAIL_STEP;
+      const back = d > 1e-6 ? Math.min(1, this.trailCarry / d) : 0;
+      this.pushTrail(x - dx * back, y - dy * back, z - dz * back);
+    }
   }
 
-  private updateSanta(dt: number): void {
-    const index = entityIndex(this.santaEntity); const phase = this.visitPhase; const visible = !this.santaHidden; this.c.Renderable.flags[index] = visible ? 0b11 : 0
-    // riding: Santa sits on the seat (the transform is written below for every phase)
-    if (!phase || phase === 'toRoof' || phase === 'toRoute') { const seat = this.seatPosition(); this.santaPosition[0] = seat[0]; this.santaPosition[1] = seat[1]; this.santaPosition[2] = seat[2]; this.setSantaPose(RIG.SIT, 0, dt) }
-    else if (phase === 'walkOut' || phase === 'walkBack') { this.setSantaPose(RIG.WALK, 0.35, dt); }
-    else if (phase === 'rise') this.setSantaPose(RIG.WAVE, 0.8, dt)
-    else this.setSantaPose(RIG.SIT, 0, dt)
-    this.c.Transform.x[index] = finite(this.santaPosition[0]!, 0); this.c.Transform.y[index] = finite(this.santaPosition[1]!, 0); this.c.Transform.z[index] = finite(this.santaPosition[2]!, 0); this.c.Transform.rotY[index] = this.sleighHeading
+  private pushTrail(x: number, y: number, z: number): void {
+    this.trailHead = (this.trailHead + 1) % TRAIL_LEN;
+    this.trail[this.trailHead * 3] = x;
+    this.trail[this.trailHead * 3 + 1] = y;
+    this.trail[this.trailHead * 3 + 2] = z;
+    this.trailFill = Math.min(TRAIL_LEN, this.trailFill + 1);
   }
 
-  private setSantaPose(mode: number, value: number, dt: number): void { const index = entityIndex(this.santaEntity); const phase = this.c.Sway.phase[index]! + (mode === RIG.SIT ? 1.1 : mode === RIG.WAVE ? 3 : 5) * dt; this.c.Sway.phase[index] = wrap(phase, TWO_PI); this.c.Sway.amplitude[index] = rigAmplitude(mode as typeof RIG[keyof typeof RIG], value) }
+  /** Point and heading on the trail `back` units behind the lead. */
+  private sampleTrail(back: number, out: Float32Array): void {
+    const steps = (back - this.trailCarry) / TRAIL_STEP;
+    if (steps <= 0) {
+      out[0] = this.lx + (this.trail[this.trailHead * 3]! - this.lx) * Math.max(0, back / Math.max(1e-4, this.trailCarry));
+      out[1] = this.ly;
+      out[2] = this.lz + (this.trail[this.trailHead * 3 + 2]! - this.lz) * Math.max(0, back / Math.max(1e-4, this.trailCarry));
+      out[3] = this.heading;
+      return;
+    }
+    const i0 = Math.min(this.trailFill - 2, Math.floor(steps));
+    const f = Math.min(1, steps - i0);
+    const a = (this.trailHead - i0 + TRAIL_LEN) % TRAIL_LEN;
+    const b = (a - 1 + TRAIL_LEN) % TRAIL_LEN;
+    const ax = this.trail[a * 3]!;
+    const bx = this.trail[b * 3]!;
+    const az = this.trail[a * 3 + 2]!;
+    const bz = this.trail[b * 3 + 2]!;
+    out[0] = ax + (bx - ax) * f;
+    out[1] = this.trail[a * 3 + 1]! + (this.trail[b * 3 + 1]! - this.trail[a * 3 + 1]!) * f;
+    out[2] = az + (bz - az) * f;
+    // heading from a wider window for smoothness (newer minus older; never past the newest point)
+    const newer = (this.trailHead - Math.max(0, i0 - 8) + TRAIL_LEN) % TRAIL_LEN;
+    const older = (this.trailHead - Math.min(this.trailFill - 1, i0 + 9) + TRAIL_LEN) % TRAIL_LEN;
+    const hx = this.trail[newer * 3]! - this.trail[older * 3]!;
+    const hz = this.trail[newer * 3 + 2]! - this.trail[older * 3 + 2]!;
+    out[3] = Math.hypot(hx, hz) > 1e-4 ? Math.atan2(hx, hz) : this.heading;
+  }
 
+  // ------------------------------------------------------------------------------------------ the visit
+  private atHouse(dt: number, k: number): void {
+    this.timer -= dt * k;
+    const roof = this.spec.rooftops[this.order[this.visit % this.order.length]!]!;
+    const [cx, cy, cz] = roof.chimney;
+    const seat = this.seat();
+    switch (this.phase) {
+      case 'hover':
+        if (this.timer <= 0) this.next('standUp', 0.5);
+        break;
+      case 'standUp':
+        this.santaMode = RIG.SIT;
+        this.santaValue = Math.max(0, this.timer / 0.5);
+        if (this.timer <= 0) this.next('hop', 0.9);
+        break;
+      case 'hop':
+      case 'hopBack': {
+        const u = 1 - Math.max(0, this.timer) / 0.9;
+        const s = smooth(u);
+        const [fx, fy, fz] = this.phase === 'hop' ? seat : [cx, cy, cz];
+        const [tx, ty, tz] = this.phase === 'hop' ? [cx, cy, cz] : seat;
+        this.santaX = fx + (tx - fx) * s;
+        this.santaZ = fz + (tz - fz) * s;
+        this.santaY = fy + (ty - fy) * s + Math.sin(Math.PI * u) * 0.45;
+        this.santaRot = Math.atan2(tx - fx, tz - fz);
+        this.santaMode = RIG.CHEER;
+        this.santaValue = Math.sin(Math.PI * u) * 0.6;
+        if (this.timer <= 0) this.next(this.phase === 'hop' ? 'sink' : 'sitDown', this.phase === 'hop' ? 1.2 : 0.5);
+        break;
+      }
+      case 'sink': {
+        const u = 1 - Math.max(0, this.timer) / 1.2;
+        this.santaX = cx;
+        this.santaZ = cz;
+        this.santaY = cy - 1.35 * smooth(u);
+        this.santaMode = RIG.WAVE;
+        this.santaValue = 1 - u;
+        this.currentState = 'delivering';
+        if (this.timer <= 0) {
+          this.hidden = true;
+          this.dropGift(roof);
+          this.next('inside', 3.2);
+        }
+        break;
+      }
+      case 'inside':
+        if (this.timer <= 0) {
+          this.hidden = false;
+          this.next('rise', 1.2);
+        }
+        break;
+      case 'rise': {
+        const u = 1 - Math.max(0, this.timer) / 1.2;
+        this.santaX = cx;
+        this.santaZ = cz;
+        this.santaY = cy - 1.35 * (1 - smooth(u));
+        this.santaMode = RIG.WAVE;
+        this.santaValue = Math.min(1, u * 1.5);
+        this.santaRot = Math.atan2(this.hoverDir[0] + 0.7, this.hoverDir[1] + 0.7);
+        this.currentState = 'ascending';
+        if (this.timer <= 0) this.next('hopBack', 0.9);
+        break;
+      }
+      case 'sitDown':
+        this.santaMode = RIG.SIT;
+        this.santaValue = 1 - Math.max(0, this.timer) / 0.5;
+        if (this.timer <= 0) {
+          this.visit++;
+          this.phase = 'leg';
+          this.planLeg();
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  private next(phase: Phase, time: number): void {
+    this.phase = phase;
+    this.timer = time;
+  }
+
+  private seat(): [number, number, number] {
+    const s = entityIndex(this.sleigh);
+    const T = this.c.Transform;
+    const h = T.rotY[s]!;
+    return [T.x[s]! - Math.sin(h) * 0.2, T.y[s]! + 0.43, T.z[s]! - Math.cos(h) * 0.2];
+  }
+
+  // ------------------------------------------------------------------------------------------ pose the team
+  private layout(dt: number): void {
+    const T = this.c.Transform;
+    const S = this.c.Sway;
+    const o = this.scratch;
+    const bobT = this.time * 1.4;
+    // sleigh
+    this.sampleTrail(SLEIGH_BACK, o);
+    const si = entityIndex(this.sleigh);
+    const sleighY = o[1]! + Math.sin(bobT) * 0.12;
+    T.x[si] = o[0]!;
+    T.y[si] = sleighY;
+    T.z[si] = o[2]!;
+    T.rotY[si] = o[3]!;
+    const sh = o[3]!;
+    const sx = o[0]!;
+    const sz = o[2]!;
+    // reindeer pairs along the trail
+    for (let i = 0; i < REINDEER; i++) {
+      const pair = Math.floor(i / 2);
+      const side = i % 2 === 0 ? -0.36 : 0.36;
+      this.sampleTrail((REINDEER / 2 - 1 - pair) * PAIR_GAP, o);
+      const e = entityIndex(this.deer[i]!);
+      const h = o[3]!;
+      T.x[e] = o[0]! + Math.cos(h) * side;
+      T.z[e] = o[2]! - Math.sin(h) * side;
+      T.y[e] = o[1]! + 0.12 + Math.sin(this.gallop * 2 + i * 0.7) * 0.05 + Math.sin(bobT + 0.6) * 0.1;
+      T.rotY[e] = h;
+      S.amplitude[e] = rigAmplitude(RIG.WALK, 0.38 + 0.37 * Math.min(1, this.speed / SPEED) + (this.phase === 'leg' ? 0 : 0.12));
+      S.phase[e] = this.gallop + i * 0.43;
+    }
+    // Santa: riding on the seat, or at the chimney during a visit
+    const se = entityIndex(this.santa);
+    const riding = this.phase === 'leg' || this.phase === 'hover' || this.phase === 'standUp' || this.phase === 'sitDown';
+    if (riding) {
+      this.santaX = sx - Math.sin(sh) * 0.2;
+      this.santaY = sleighY + 0.43;
+      this.santaZ = sz - Math.cos(sh) * 0.2;
+      this.santaRot = sh;
+      if (this.phase === 'leg') {
+        this.santaMode = RIG.SIT;
+        this.santaValue = 1;
+      }
+    }
+    T.x[se] = this.santaX;
+    T.y[se] = this.santaY;
+    T.z[se] = this.santaZ;
+    T.rotY[se] = this.santaRot;
+    S.amplitude[se] = rigAmplitude(this.santaMode as typeof RIG.SIT, this.santaValue);
+    S.phase[se] = this.time * 2;
+    this.c.Renderable.flags[se] = this.hidden ? 0 : 0b11;
+    this.layoutReins(sx, sleighY, sz, sh, riding);
+    void dt;
+  }
+
+  /** Gangline from the sleigh front to the lead pair, a trace from each reindeer, two reins in Santa's hands. */
+  private layoutReins(sx: number, sy: number, sz: number, sh: number, riding: boolean): void {
+    if (!this.beads.length) return;
+    let n = 0;
+    const T = this.c.Transform;
+    const put = (ax: number, ay: number, az: number, bx: number, by: number, bz: number): void => {
+      const len = Math.hypot(bx - ax, bz - az);
+      const count = Math.max(1, Math.round(len / 0.24));
+      const rot = Math.atan2(bx - ax, bz - az);
+      for (let k = 0; k < count && n < this.beads.length; k++) {
+        const t = (k + 0.5) / count;
+        const i = entityIndex(this.beads[n++]!);
+        T.x[i] = ax + (bx - ax) * t;
+        T.y[i] = ay + (by - ay) * t - Math.sin(Math.PI * t) * 0.05;
+        T.z[i] = az + (bz - az) * t;
+        T.rotY[i] = rot;
+        T.scale[i] = 1;
+        this.c.Renderable.flags[i] = 0b11;
+      }
+    };
+    const fx = Math.sin(sh);
+    const fz = Math.cos(sh);
+    const frontX = sx + fx * 1.05;
+    const frontZ = sz + fz * 1.05;
+    const frontY = sy + 0.62;
+    // gangline through the pairs' centres
+    let px = frontX;
+    let py = frontY;
+    let pz = frontZ;
+    for (let pair = REINDEER / 2 - 1; pair >= 0; pair--) {
+      const a = entityIndex(this.deer[pair * 2]!);
+      const b = entityIndex(this.deer[pair * 2 + 1]!);
+      const mx = (T.x[a]! + T.x[b]!) / 2;
+      const mz = (T.z[a]! + T.z[b]!) / 2;
+      const my = (T.y[a]! + T.y[b]!) / 2 + 0.46;
+      // harness point a little behind the chest
+      const h = T.rotY[a]!;
+      const cx = mx - Math.sin(h) * 0.05;
+      const cz = mz - Math.cos(h) * 0.05;
+      put(px, py, pz, cx, my, cz);
+      // traces to both reindeer collars
+      for (const e of [a, b]) put(cx, my, cz, T.x[e]! + Math.sin(h) * 0.15, T.y[e]! + 0.48, T.z[e]! + Math.cos(h) * 0.15);
+      px = cx;
+      py = my;
+      pz = cz;
+    }
+    // reins from Santa's hands to the sleigh front
+    if (riding) {
+      const rx = Math.cos(sh);
+      const rz = -Math.sin(sh);
+      for (const side of [-0.12, 0.12]) put(this.santaX + fx * 0.22 + rx * side, this.santaY + 0.42, this.santaZ + fz * 0.22 + rz * side, frontX + rx * side * 0.5, frontY, frontZ + rz * side * 0.5);
+    }
+    for (let k = n; k < this.beads.length; k++) this.c.Renderable.flags[entityIndex(this.beads[k]!)] = 0;
+  }
+
+  // ------------------------------------------------------------------------------------------ effects
   private updateSparkles(dt: number, reducedMotion: boolean): void {
-    for (const sparkle of this.sparkles) { if (!sparkle.active) continue; sparkle.age += dt; const u = clamp(sparkle.age / 1.4, 0, 1); const index = entityIndex(sparkle.entity); sparkle.y -= 0.3 * dt; this.c.Transform.x[index] = sparkle.x; this.c.Transform.y[index] = sparkle.y; this.c.Transform.z[index] = sparkle.z; this.c.Transform.scale[index] = 0.14 * (1 - u); if (u >= 1) { sparkle.active = false; this.c.Renderable.flags[index] = 0; this.c.Transform.scale[index] = 0 } }
-    if (this.currentState === 'delivering') return
-    this.sparkleTimer -= dt; const interval = reducedMotion ? 0.12 : 0.04; if (this.sparkleTimer > 0) return; this.sparkleTimer += interval; const sparkle = this.sparkles.find((candidate) => !candidate.active); if (!sparkle) return
-    const index = entityIndex(sparkle.entity); const forwardX = Math.sin(this.sleighHeading); const forwardZ = Math.cos(this.sleighHeading); const jitter = (this.random() - 0.5) * 0.22; sparkle.active = true; sparkle.age = 0; sparkle.x = this.sleighX - forwardX * 0.55 + jitter; sparkle.y = this.sleighY - 0.08; sparkle.z = this.sleighZ - forwardZ * 0.55 + jitter; this.c.Transform.x[index] = sparkle.x; this.c.Transform.y[index] = sparkle.y; this.c.Transform.z[index] = sparkle.z; this.c.Transform.scale[index] = 0.14; this.c.Renderable.flags[index] = 0b11
+    const T = this.c.Transform;
+    this.sparkleTimer -= dt;
+    const moving = this.phase === 'leg' && this.speed > 0.8;
+    if (moving && this.sparkleTimer <= 0) {
+      this.sparkleTimer = reducedMotion ? 0.12 : 0.04;
+      const sp = this.sparkles.find((p) => !p.on);
+      if (sp) {
+        const s = entityIndex(this.sleigh);
+        const h = T.rotY[s]!;
+        sp.on = true;
+        sp.age = 0;
+        sp.x = T.x[s]! - Math.sin(h) * 0.9 + (this.rnd() - 0.5) * 0.5;
+        sp.y = T.y[s]! + 0.2 + this.rnd() * 0.4;
+        sp.z = T.z[s]! - Math.cos(h) * 0.9 + (this.rnd() - 0.5) * 0.5;
+      }
+    }
+    for (const sp of this.sparkles) {
+      const i = entityIndex(sp.e);
+      if (!sp.on) continue;
+      sp.age += dt;
+      sp.y -= 0.3 * dt;
+      const life = 1.4;
+      if (sp.age >= life) {
+        sp.on = false;
+        this.c.Renderable.flags[i] = 0;
+        continue;
+      }
+      T.x[i] = sp.x;
+      T.y[i] = sp.y;
+      T.z[i] = sp.z;
+      T.scale[i] = 1 - sp.age / life;
+      T.rotY[i] = sp.age * 3;
+      this.c.Renderable.flags[i] = 0b11;
+    }
   }
 
-  private sampleRoute(distanceAlong: number, out: Float64Array): void {
-    const points = this.spec.route; if (points.length === 0 || !(this.routeLength > 1e-5)) { out[0] = 0; out[1] = 2; out[2] = 0; out[3] = 0; out[4] = 1; return }
-    const d = wrap(distanceAlong, this.routeLength); let segment = 0; while (segment + 1 < this.routeCumulative.length && this.routeCumulative[segment + 1]! <= d) segment += 1; const p1Index = segment % points.length; const p2Index = (segment + 1) % points.length; const p0 = points[(segment - 1 + points.length) % points.length]!; const p1 = points[p1Index]!; const p2 = points[p2Index]!; const p3 = points[(segment + 2) % points.length]!; const length = Math.max(1e-5, this.routeCumulative[segment + 1]! - this.routeCumulative[segment]!); const t = clamp((d - this.routeCumulative[segment]!) / length, 0, 1); const t2 = t * t; const t3 = t2 * t
-    const cubic = (a: number, b: number, c: number, e: number): number => 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - e) * t2 + (-a + 3 * b - 3 * c + e) * t3)
-    const tangent = (a: number, b: number, c: number, e: number): number => 0.5 * ((-a + c) + 2 * (2 * a - 5 * b + 4 * c - e) * t + 3 * (-a + 3 * b - 3 * c + e) * t2)
-    out[0] = cubic(p0[0], p1[0], p2[0], p3[0]); out[1] = cubic(p0[1], p1[1], p2[1], p3[1]); out[2] = cubic(p0[2], p1[2], p2[2], p3[2]); const tx = tangent(p0[0], p1[0], p2[0], p3[0]); const tz = tangent(p0[2], p1[2], p2[2], p3[2]); const magnitude = Math.max(1e-5, Math.hypot(tx, tz)); out[3] = tx / magnitude; out[4] = tz / magnitude
+  private dropGift(roof: Rooftop): void {
+    if (!this.gifts.length || !roof.door) return;
+    const e = this.gifts[this.giftNext % this.gifts.length]!;
+    this.giftNext++;
+    const i = entityIndex(e);
+    const T = this.c.Transform;
+    T.x[i] = roof.door[0] + (this.rnd() - 0.5) * 0.4;
+    T.y[i] = roof.doorY ?? 0;
+    T.z[i] = roof.door[1] + (this.rnd() - 0.5) * 0.4;
+    T.rotY[i] = this.rnd() * 6.28;
+    T.scale[i] = 0.01;
+    this.c.Renderable.flags[i] = 0b11;
+  }
+
+  private updateGifts(dt: number): void {
+    const T = this.c.Transform;
+    for (const e of this.gifts) {
+      const i = entityIndex(e);
+      if (this.c.Renderable.flags[i] && T.scale[i]! < 0.8) T.scale[i] = Math.min(0.8, T.scale[i]! + dt * 1.6);
+    }
   }
 }
+
+function smooth(t: number): number {
+  const u = Math.min(1, Math.max(0, t));
+  return u * u * (3 - 2 * u);
+}
+
+function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const l2 = dx * dx + dz * dz || 1;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
+  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+}
+
+export const SANTA_STEP = STEP;

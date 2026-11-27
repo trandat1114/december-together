@@ -214,7 +214,99 @@ function makeTannenbaum(): ScorePiece {
   };
 }
 
-export const PIECES: readonly ScorePiece[] = [makeSilentNight(), makeTannenbaum()];
+// ---------------------------------------------------------------- more carols (owner request: more music + selection)
+const FS4 = 66;
+const GS4 = 68;
+const D7 = [D4, FS4, A4, C5];
+const E7 = [E4, GS4, B4, D5];
+
+const n = (midi: number, dur: number): NoteSpec => ({ midi, dur });
+const up = (bars: Bars, semis: number): Bars => bars.map((bar) => bar.map((note) => ({ midi: note.midi + semis, dur: note.dur })));
+const harmonyOf = (chords: (readonly number[] | [readonly number[], number, readonly number[]])[], roots: (number | [number, number])[]): HarmonyBar[] =>
+  chords.map((c, i) => {
+    const r = roots[i]!;
+    if (Array.isArray(c) && c.length === 3 && Array.isArray(c[0])) {
+      const [first, at, second] = c as [readonly number[], number, readonly number[]];
+      const [r1, r2] = r as [number, number];
+      return { chord: first, root: r1, then: { at, chord: second, root: r2 } };
+    }
+    return { chord: c as readonly number[], root: r as number };
+  });
+
+function arrange(id: string, title: string, credit: string, signature: string, bpm: number, bars: Bars, harmony: readonly HarmonyBar[], barLength: number, voices: [ScoreVoice, number][]): ScorePiece {
+  const verse = bars.length * barLength;
+  const events: ScoreEvent[] = [];
+  voices.forEach(([voice, vel], k) => events.push(...expandMelody(bars, voice, verse * k, vel)));
+  events.push(...expandHarmony(harmony, voices.length, barLength));
+  return { id, title, composerCredit: credit, timeSignature: signature, bpm, bpmUnit: 'quarter', lengthBeats: verse * voices.length, events, melodyVoices: [...new Set(voices.map(([v]) => v))] };
+}
+
+// Jingle Bells (James Lord Pierpont, 1857), chorus in C, 4/4.
+const jingleChorus: Bars = up([
+  [n(E4, 1), n(E4, 1), n(E4, 2)], [n(E4, 1), n(E4, 1), n(E4, 2)], [n(E4, 1), n(G4, 1), n(C4, 1.5), n(D4, 0.5)], [n(E4, 4)],
+  [n(F4, 1), n(F4, 1), n(F4, 1.5), n(F4, 0.5)], [n(F4, 1), n(E4, 1), n(E4, 1), n(E4, 0.5), n(E4, 0.5)], [n(E4, 1), n(D4, 1), n(D4, 1), n(E4, 1)], [n(D4, 2), n(G4, 2)],
+  [n(E4, 1), n(E4, 1), n(E4, 2)], [n(E4, 1), n(E4, 1), n(E4, 2)], [n(E4, 1), n(G4, 1), n(C4, 1.5), n(D4, 0.5)], [n(E4, 4)],
+  [n(F4, 1), n(F4, 1), n(F4, 1.5), n(F4, 0.5)], [n(F4, 1), n(E4, 1), n(E4, 1), n(E4, 0.5), n(E4, 0.5)], [n(G4, 1), n(G4, 1), n(F4, 1), n(D4, 1)], [n(C4, 4)],
+], 12);
+const jingleHarmony = harmonyOf(
+  [CMAJ, CMAJ, CMAJ, CMAJ, FMAJ, CMAJ, D7, G7, CMAJ, CMAJ, CMAJ, CMAJ, FMAJ, CMAJ, G7, CMAJ],
+  [C3, C3, C3, C3, F3, C3, D3, G2, C3, C3, C3, C3, F3, C3, G2, C3],
+);
+
+// Deck the Halls (traditional Welsh melody, 16th century), in C, 4/4.
+const deckLine: Bars = [
+  [n(G4, 1.5), n(F4, 0.5), n(E4, 1), n(D4, 1)], [n(C4, 1), n(D4, 1), n(E4, 1), n(C4, 1)],
+  [n(D4, 0.5), n(E4, 0.5), n(F4, 0.5), n(D4, 0.5), n(E4, 1.5), n(D4, 0.5)], [n(C4, 1), n(B3, 1), n(C4, 2)],
+];
+const deckBars: Bars = up([
+  ...deckLine, ...deckLine,
+  [n(D4, 1.5), n(E4, 0.5), n(F4, 1), n(D4, 1)], [n(E4, 1.5), n(F4, 0.5), n(G4, 1), n(D4, 1)],
+  [n(E4, 0.5), n(FS4, 0.5), n(G4, 1), n(A4, 0.5), n(B4, 0.5), n(C5, 1)], [n(B4, 1), n(A4, 1), n(G4, 2)],
+  ...deckLine,
+], 12);
+const deckLineHarmony = harmonyOf([CMAJ, CMAJ, [G7, 2, CMAJ], [G7, 2, CMAJ]], [C3, C3, [G2, C3], [G2, C3]]);
+const deckHarmony = [
+  ...deckLineHarmony, ...deckLineHarmony,
+  ...harmonyOf([G7, CMAJ, D7, G7], [G2, C3, D3, G2]),
+  ...deckLineHarmony,
+];
+
+// We Wish You a Merry Christmas (traditional English), in C, 3/4; the last bar carries the pickup into the loop.
+const wishBars: Bars = [
+  [n(C5, 1), n(C5, 0.5), n(D5, 0.5), n(C5, 0.5), n(B4, 0.5)], [n(A4, 1), n(A4, 1), n(A4, 1)],
+  [n(D5, 1), n(D5, 0.5), n(E5, 0.5), n(D5, 0.5), n(C5, 0.5)], [n(B4, 1), n(G4, 1), n(G4, 1)],
+  [n(E5, 1), n(E5, 0.5), n(F5, 0.5), n(E5, 0.5), n(D5, 0.5)], [n(C5, 1), n(A4, 1), n(G4, 0.5), n(G4, 0.5)],
+  [n(A4, 1), n(D5, 1), n(B4, 1)], [n(C5, 2), n(G4, 1)],
+];
+const wishHarmony = harmonyOf([CMAJ, FMAJ, D7, G7, E7, FMAJ, G7, CMAJ], [C3, F3, D3, G2, E3, F3, G2, C3]);
+
+// The First Noel (traditional English), in C, 3/4: verse line twice, refrain, closing line.
+const noelLine: Bars = [
+  [n(C4, 1.5), n(D4, 0.5), n(E4, 0.5), n(F4, 0.5)], [n(G4, 2), n(A4, 0.5), n(B4, 0.5)], [n(C5, 1), n(B4, 1), n(A4, 1)],
+  [n(G4, 2), n(A4, 0.5), n(B4, 0.5)], [n(C5, 1), n(B4, 1), n(A4, 1)], [n(G4, 1), n(A4, 1), n(B4, 1)],
+  [n(C5, 1), n(G4, 1), n(F4, 1)], [n(E4, 2), n(E4, 0.5), n(D4, 0.5)],
+];
+const noelBars: Bars = up([
+  ...noelLine, ...noelLine,
+  [n(C4, 1.5), n(D4, 0.5), n(E4, 0.5), n(F4, 0.5)], [n(G4, 2), n(C5, 0.5), n(B4, 0.5)], [n(A4, 2), n(A4, 1)],
+  [n(G4, 2), n(C5, 0.5), n(B4, 0.5)], [n(A4, 1), n(G4, 1), n(F4, 1)], [n(E4, 3)],
+  [n(C5, 1), n(B4, 1), n(A4, 1)], [n(G4, 2), n(A4, 0.5), n(B4, 0.5)], [n(C5, 1), n(G4, 1), n(F4, 1)], [n(E4, 2), n(E4, 0.5), n(D4, 0.5)],
+], 12);
+const noelLineHarmony = harmonyOf([CMAJ, CMAJ, FMAJ, CMAJ, FMAJ, CMAJ, [FMAJ, 2, G7], CMAJ], [C3, E3, F3, C3, F3, E3, [F3, G2], C3]);
+const noelHarmony = [
+  ...noelLineHarmony, ...noelLineHarmony,
+  ...harmonyOf([CMAJ, CMAJ, FMAJ, CMAJ, [DM7, 2, G7], CMAJ], [C3, E3, F3, C3, [D3, G2], C3]),
+  ...harmonyOf([FMAJ, CMAJ, [FMAJ, 2, G7], CMAJ], [F3, C3, [F3, G2], C3]),
+];
+
+const MORE_PIECES: ScorePiece[] = [
+  arrange('jingle-bells', 'Jingle Bells', 'James Lord Pierpont, 1857', '4/4', 112, jingleChorus, jingleHarmony, 4, [['celesta', 0.66], ['softPluck', 0.6]]),
+  arrange('deck-the-halls', 'Deck the Halls', 'Traditional Welsh melody', '4/4', 108, deckBars, deckHarmony, 4, [['softPluck', 0.62], ['celesta', 0.6]]),
+  arrange('we-wish-you', 'We Wish You a Merry Christmas', 'Traditional English carol', '3/4', 132, wishBars, wishHarmony, 3, [['celesta', 0.64], ['softPluck', 0.6], ['celesta', 0.58]]),
+  arrange('first-noel', 'The First Noel', 'Traditional English carol', '3/4', 92, noelBars, noelHarmony, 3, [['softPluck', 0.62]]),
+];
+
+export const PIECES: readonly ScorePiece[] = [makeSilentNight(), makeTannenbaum(), ...MORE_PIECES];
 
 function parseTimeSignature(timeSignature: string): { numerator: number; denominator: number } | null {
   const match = /^(\d+)\/(\d+)$/.exec(timeSignature);

@@ -91,6 +91,8 @@ const MODE_CROUCH = 12u;
 const MODE_FEED = 13u;  // seated, tossing crumbs to pigeons with the right hand (v = weight)
 const MODE_LIE = 14u;   // lying on the back making a snow angel (v = weight, phase = sweep)
 const MODE_PECK = 15u;  // birds: quick pecks at the ground (v = weight)
+const MODE_RIDE = 16u;  // pedalling a bicycle (v = weight, phase = crank angle)
+const MODE_PASSENGER = 17u; // riding side-saddle on a rear rack, one hand on the rider (v = weight)
 
 struct Pose {
   legL: f32, legR: f32, kneeL: f32, kneeR: f32, legLz: f32, legRz: f32,
@@ -255,6 +257,26 @@ fn pose_for(mode: u32, v: f32, ph: f32, t: f32, p2: f32, seed: f32) -> Pose {
     P.head = 0.9 * peck * peck * w;
     P.spine = -0.25 * peck * w;
     P.bob = -0.02 * peck * w;
+    // flight (p2): wings beat on the arm bones, legs tuck back
+    let fly = p2;
+    P.armLz = (0.35 + 1.15 * sin(ph)) * fly; P.armRz = -P.armLz;
+    P.legL = 1.0 * fly; P.legR = 1.0 * fly; P.head -= 0.2 * fly;
+  } else if (mode == MODE_RIDE) {
+    let w = min(v, 1.0);
+    P.legL = (-0.78 - 0.38 * sin(ph)) * w; P.legR = (-0.78 - 0.38 * sin(ph + 3.14159)) * w;
+    P.kneeL = (0.95 + 0.55 * max(0.0, sin(ph))) * w; P.kneeR = (0.95 + 0.55 * max(0.0, sin(ph + 3.14159))) * w;
+    P.armL = -1.15 * w; P.armR = -1.15 * w; P.elbowL = -0.3 * w; P.elbowR = -0.3 * w;
+    P.armLz = -0.12 * w; P.armRz = 0.12 * w;
+    P.spine = -0.28 * w; P.head = 0.24 * w; P.headYaw = glance * 0.4 * w;
+    P.spineRoll = sin(ph) * 0.025 * w; P.hair = 0.25 * w; P.skirt = -0.7 * w;
+  } else if (mode == MODE_PASSENGER) {
+    let w = min(v, 1.0);
+    P.legL = (-1.3 + 0.1 * sin(ph * 0.8)) * w; P.legR = (-1.3 + 0.1 * sin(ph * 0.8 + 1.7)) * w;
+    P.kneeL = 1.2 * w; P.kneeR = 1.25 * w;
+    P.armL = -0.35 * w; P.armLz = 0.75 * w; P.elbowL = -0.55 * w; // left hand on the rider's back
+    P.armR = -0.4 * w; P.elbowR = -1.0 * w;                       // right hand on the lap
+    P.headYaw = (0.55 + glance * 0.4) * w; P.head = 0.04 * w; P.spineRoll = 0.06 * w;
+    P.hair = 0.18 * w; P.skirt = -0.85 * w;
   } else if (mode == MODE_CROUCH) {
     let w = min(v, 1.0);
     P.legL = -1.1 * w; P.legR = -1.0 * w; P.kneeL = 1.9 * w; P.kneeR = 1.8 * w;
@@ -338,10 +360,14 @@ fn instance_world(v: VIn, l: Local) -> vec3f {
   if (amp > 0.0) {
     let t = F.camFwd.w;
     let h = max(v.pos.y, 0.0);
-    let gust = 0.75 + 0.5 * sin(t * 0.21 + v.i0.x * 0.05) * sin(t * 0.13 + v.i0.z * 0.07);
+    // wind.z = storm 0..1 (weather setting): stronger, faster gusts shake the trees
+    let storm = F.wind.z;
+    let gust = (0.75 + 0.5 * sin(t * 0.21 + v.i0.x * 0.05) * sin(t * 0.13 + v.i0.z * 0.07))
+      * (1.0 + 1.8 * storm * (0.55 + 0.45 * sin(t * 1.3 + v.i0.x * 0.11 + v.i0.z * 0.07)));
     let k = amp * h * h * 0.02 * gust;
-    p.x += (sin(t * 0.9 + v.i1.w * 6.28) + F.wind.x * 1.5) * k;
-    p.z += (cos(t * 0.7 + v.i1.w * 4.1) * 0.6 + F.wind.y * 1.5) * k;
+    let shake = 1.0 + 1.4 * storm;
+    p.x += (sin(t * (0.9 + 2.4 * storm) + v.i1.w * 6.28) * shake + F.wind.x * 1.5) * k;
+    p.z += (cos(t * (0.7 + 2.0 * storm) + v.i1.w * 4.1) * 0.6 * shake + F.wind.y * 1.5) * k;
   }
   return p + v.i0.xyz;
 }

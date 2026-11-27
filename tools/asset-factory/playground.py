@@ -87,5 +87,78 @@ def pigeon(col):
     return parts, [], [], {"footprint": [1, 1], "tri_budget": [60, 1200], "ground_radius": 0.4}
 
 
+def _bicycle(paint_hex):
+    """Chibi town bicycle (≈0.95 long at villager scale): saddle 0.53, rear rack with a cushion for a passenger
+    riding side-saddle, front basket, gold bell, lamp. Wheels radius 0.21 centred at y = ±0.34."""
+    def fn(col):
+        m = mats()
+        paint = dt.material(f"metal_bike_paint_{paint_hex[1:]}", paint_hex, rough=0.35, metallic=0.3)
+        chrome = dt.material("metal_chrome", "#C9CFDA", rough=0.25, metallic=0.9)
+        tyre = m["tyre"]
+        leather = dt.material("fabric_saddle", "#5A3A2A", rough=0.6)
+        wicker = dt.material("wood_wicker", "#B8894E", rough=0.9)
+        cushion = dt.material("fabric_cushion_plaid", "#A54B46", rough=0.9)
+        parts = []
+        R = 0.21
+        for wy in (-0.34, 0.34):
+            ring = [Vector((0, wy + math.sin(a) * R, R + math.cos(a) * R)) for a in [k / 16 * math.tau for k in range(17)]]
+            for k in range(16):
+                parts.append(_tapered(f"bk_tyre{wy}_{k}", 0.026, 0.026, ring[k], ring[k + 1], tyre, col, sides=6))
+            rim = [Vector((0, wy + math.sin(a) * (R - 0.03), R + math.cos(a) * (R - 0.03))) for a in [k / 12 * math.tau for k in range(13)]]
+            for k in range(12):
+                parts.append(_tapered(f"bk_rim{wy}_{k}", 0.009, 0.009, rim[k], rim[k + 1], chrome, col, sides=4))
+            for k in range(4):
+                a = k / 4 * math.pi
+                d = Vector((0, math.sin(a) * (R - 0.03), math.cos(a) * (R - 0.03)))
+                c = Vector((0, wy, R))
+                parts.append(_tapered(f"bk_spoke{wy}_{k}", 0.004, 0.004, c - d, c + d, chrome, col, sides=3))
+            parts.append(dt.cylinder(f"bk_hub{wy}", 0.03, 0.06, (0, wy, R), chrome, col, sides=8, rot=(0, 90, 0)))
+        bb = Vector((0, 0.0, 0.26))
+        seat = Vector((0, 0.08, 0.5))
+        head_top = Vector((0, -0.25, 0.55))
+        head_bot = Vector((0, -0.27, 0.45))
+        rear = Vector((0, 0.34, R))
+        front = Vector((0, -0.34, R))
+        for name, a, b, r in (("seat", bb, seat, 0.022), ("top", seat + Vector((0, -0.02, -0.02)), head_top, 0.02), ("down", bb, head_bot, 0.024),
+                              ("chainstay", bb, rear, 0.016), ("seatstay", seat + Vector((0, 0, -0.04)), rear, 0.014),
+                              ("fork", head_bot, front, 0.017), ("head", head_bot, head_top, 0.024)):
+            parts.append(_tapered(f"bk_{name}", r, r, a, b, paint, col, sides=8))
+        # crank and pedals
+        parts.append(dt.cylinder("bk_chainring", 0.06, 0.012, (0.03, 0.0, 0.26), chrome, col, sides=12, rot=(0, 90, 0)))
+        for sx, dz in ((1, 0.07), (-1, -0.07)):
+            parts.append(_tapered(f"bk_crank{sx}", 0.01, 0.01, (sx * 0.05, 0.0, 0.26), (sx * 0.05, 0.0, 0.26 + dz), chrome, col, sides=4))
+            parts.append(dt.box(f"bk_pedal{sx}", (0.07, 0.04, 0.015), (sx * 0.08, 0.0, 0.26 + dz), m["black"], col, bev=0.0))
+        # handlebar, grips, bell, lamp
+        stem_top = Vector((0, -0.25, 0.62))
+        parts.append(_tapered("bk_stem", 0.016, 0.016, head_top, stem_top, chrome, col, sides=6))
+        bar = [Vector((-0.18, -0.21, 0.63)), Vector((-0.08, -0.25, 0.62)), Vector((0.08, -0.25, 0.62)), Vector((0.18, -0.21, 0.63))]
+        for k in range(3):
+            parts.append(_tapered(f"bk_bar{k}", 0.012, 0.012, bar[k], bar[k + 1], chrome, col, sides=6))
+        for sx in (-1, 1):
+            parts.append(dt.cylinder(f"bk_grip{sx}", 0.018, 0.07, (sx * 0.2, -0.205, 0.63), dt.material("fabric_grip", "#3A2C28"), col, sides=6, rot=(0, 90, 0)))
+        parts.append(dt.blob("bk_bell", (0.025, 0.025, 0.018), (0.1, -0.25, 0.645), m["gold"], col, subdiv=2))
+        parts.append(dt.box("bk_lamp", (0.05, 0.04, 0.05), (0, -0.3, 0.52), m["headlight"], col, bev=0.0))
+        # saddle
+        parts.append(dt.blob("bk_saddle", (0.05, 0.1, 0.022), (0, 0.08, 0.52), leather, col, subdiv=2))
+        # rear rack with a cushion (passenger sits side-saddle) and struts to the axle
+        parts.append(dt.box("bk_rack", (0.15, 0.26, 0.015), (0, 0.3, 0.43), chrome, col, bev=0.0))
+        parts.append(dt.box("bk_cushion", (0.16, 0.24, 0.035), (0, 0.3, 0.455), cushion, col, bev=0.012, seg=2, smooth=True))
+        for sx in (-1, 1):
+            parts.append(_tapered(f"bk_rackstrut{sx}", 0.008, 0.008, (sx * 0.06, 0.4, 0.43), (sx * 0.03, 0.34, R), chrome, col, sides=4))
+        # front basket with a little present
+        parts.append(dt.box("bk_basket", (0.2, 0.14, 0.12), (0, -0.39, 0.5), wicker, col, bev=0.015))
+        parts.append(dt.box("bk_gift", (0.09, 0.08, 0.08), (0.03, -0.39, 0.58), m["fabric_red"], col, rot=(0, 0, 15), bev=0.0))
+        parts.append(dt.box("bk_ribbon", (0.1, 0.02, 0.085), (0.03, -0.39, 0.585), m["gold"], col, rot=(0, 0, 15), bev=0.0))
+        # mudguards
+        for wy in (-0.34, 0.34):
+            arc = [Vector((0, wy + math.sin(a) * (R + 0.04), R + math.cos(a) * (R + 0.04))) for a in [math.radians(d) for d in range(-60, 61, 20)]]
+            for k in range(len(arc) - 1):
+                parts.append(_tapered(f"bk_guard{wy}_{k}", 0.02, 0.02, arc[k], arc[k + 1], paint, col, sides=4))
+        return parts, [], [], {"footprint": [1, 1], "tri_budget": [100, 2400], "ground_radius": 0.7}
+
+    return fn
+
+
 FAMILIES = {"swingframe": {"a": ("Swing frame", swingframe)}, "swingseat": {"a": ("Swing seat", swingseat)},
-            "pigeon": {"a": ("Pigeon", pigeon)}}
+            "pigeon": {"a": ("Pigeon", pigeon)},
+            "bicycle": {"a": ("Bicycle (red)", _bicycle("#B8423A")), "b": ("Bicycle (teal)", _bicycle("#3E8A80"))}}

@@ -1,0 +1,49 @@
+{
+  "id": "bicycle_b",
+  "title": "Bicycle (teal)",
+  "family": "bicycle",
+  "triangles": 1952,
+  "bounds_blender_zup": {
+    "min": [
+      -0.235,
+      -0.572,
+      -0.022
+    ],
+    "max": [
+      0.235,
+      0.572,
+      0.663
+    ]
+  },
+  "size": [
+    0.47,
+    1.144,
+    0.685
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_cranberry",
+    "fabric_cushion_plaid",
+    "fabric_grip",
+    "fabric_saddle",
+    "fabric_tyre",
+    "glass_headlight",
+    "metal_bike_paint_3E8A80",
+    "metal_black",
+    "metal_chrome",
+    "metal_gold",
+    "wood_wicker"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    100,
+    2400
+  ],
+  "ground_radius": 0.7,
+  "glb_bytes": 155096,
+  "glb_sha256": "5d6657cfc051290315c639db7b4a2f0a699870389f855073ea3bd1296c8a2b3d"
+}

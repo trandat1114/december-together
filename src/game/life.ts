@@ -2,7 +2,10 @@ import { addComponent, entityIndex, type Entity } from '../engine/ecs';
 import { hexLinear } from '../engine/renderer/frame';
 import { NET, type FirstSnowScene } from './firstSnow';
 import type { NameTag } from './nameTags';
-import { SantaFlight, type Rooftop } from './santa';
+import { Bicycles } from './bicycles';
+import { Pigeons } from './pigeons';
+import { RIG, decodeRig } from './rig';
+import { SantaFlight, buildReinBead, type Rooftop } from './santa';
 import { buildTowns } from './town';
 import { Vehicles, type CarSpec, type Road } from './vehicles';
 import { Villagers, type Person, type VillageCast } from './villagers';
@@ -13,23 +16,26 @@ export interface VillageLife {
   islanders: Villagers[];
   vehicles: Vehicles | null;
   santa: SantaFlight | null;
+  bikes: Bicycles | null;
   tags: NameTag[];
+  /** set by the app: a bicycle bell rang at (x, z) */
+  onBikeBell?: (x: number, z: number) => void;
 }
 
 // Vietnamese names (owner request: Mỹ Ngọc and Thùy Trang must be in the village). Looks f/g are unique to them.
 const MEN = ['Gia Huy', 'Quốc Bảo', 'Đức Minh', 'Tuấn Kiệt', 'Hoàng Nam', 'Đăng Khoa', 'Văn Long', 'Trọng Nhân', 'Hải Đăng', 'Quang Vinh', 'Nhật Minh', 'Việt Hoàng', 'Thành Đạt', 'Minh Khang', 'Bảo Long', 'Anh Tuấn'];
-const WOMEN = ['Minh Anh', 'Bảo Châu', 'Khánh Linh', 'Hà My', 'Ngọc Hân', 'Phương Vy', 'Lan Chi', 'Thu Hà', 'Kim Ngân', 'Mai Anh', 'Diệu Linh', 'Tường Vi', 'Anh Thư', 'Yến Nhi', 'Cẩm Tú', 'Hồng Nhung'];
-const GRANDMAS = ['Bà Tư', 'Bà Sáu', 'Bà Năm', 'Bà Hai', 'Bà Bảy'];
+const WOMEN = ['Minh Anh', 'Bảo Châu', 'Khánh Linh', 'Hà My', 'Ngọc Hân', 'Phương Vy', 'Lan Chi', 'Thu Hà', 'Kim Ngân', 'Mai Anh', 'Diệu Linh', 'Tường Vi', 'Anh Thư', 'Yến Nhi', 'Hồng Nhung'];
+const GRANDMAS = ['Bà Tư', 'Bà Sáu', 'Bà Hai', 'Bà Bảy'];
+// named cyclists (owner request): Thanh Hưng gives cô Năm a ride, Minh Wang gives Cẩm Tú a ride
+const CYCLISTS: { rider: [string, string]; passenger: [string, string]; bike: string; road: string; dir: 1 | -1; startT: number; speed: number }[] = [
+  { rider: ['Thanh Hưng', 'a'], passenger: ['cô Năm', 'd'], bike: 'bicycle_a', road: 'ring', dir: -1, startT: 0.3, speed: 1.35 },
+  { rider: ['Minh Wang', 'e'], passenger: ['Cẩm Tú', 'h'], bike: 'bicycle_b', road: 'R2', dir: 1, startT: 0.02, speed: 1.6 },
+];
 const GRANDPAS = ['Ông Ba', 'Ông Bảy', 'Ông Hai', 'Ông Tám', 'Ông Chín'];
 const BOYS = ['Tí', 'Bin', 'Cốm', 'Bơ', 'Nấm', 'Su', 'Tũn', 'Bi'];
 const GIRLS = ['Bé Na', 'Bông', 'Mít', 'Kem', 'Thỏ', 'Mây', 'Sóc', 'Na Na'];
 const HEAD_TOP = 1.62;
 const LANE = 0.62;
-
-/** Santa's sky loop: low enough to stay in view, a figure of eight that crosses the main village twice. */
-const SANTA_ROUTE: [number, number, number][] = [
-  [6, 7.5, 6], [26, 8.5, 18], [44, 8, 4], [36, 8.5, -26], [14, 7.5, -16], [-6, 7, -6], [-30, 8.5, -16], [-40, 8.5, 14], [-14, 8, 30], [2, 7.5, 18],
-];
 
 export function installLife(scene: FirstSnowScene): VillageLife | null {
   const mesh = (id: string): number | undefined => scene.meshId(id);
@@ -123,13 +129,25 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   const reindeer = mesh('reindeer_a');
   const santaMesh = mesh('santa_a');
   const sparkle = mesh('sparkle_a');
-  if (sleigh !== undefined && reindeer !== undefined && santaMesh !== undefined && sparkle !== undefined && scene.chimneys.length) {
-    const rooftops: Rooftop[] = scene.chimneys.map(([x, y, z]) => ({ x: x + 0.9, z: z + 0.9, roofY: y - 0.7, chimney: [x, y, z] }));
-    santa = new SantaFlight(scene.world, scene.c, { sleigh, reindeer, santa: santaMesh, sparkle, route: SANTA_ROUTE, rooftops, seed: 2512 });
+  if (sleigh !== undefined && reindeer !== undefined && santaMesh !== undefined && sparkle !== undefined && scene.rooftops.length) {
+    const rooftops: Rooftop[] = scene.rooftops.map((r) => ({ ...r }));
+    const gifts = ['gift_a', 'gift_b', 'gift_c'].map(mesh).filter((m): m is number => m !== undefined);
+    const rein = scene.addMesh(buildReinBead(), 'rein-bead');
+    santa = new SantaFlight(scene.world, scene.c, { sleigh, reindeer, santa: santaMesh, sparkle, rein, gifts, rooftops, obstacles: scene.tall, start: [4, 7.5, 18], seed: 2512 });
     const rudolph = mesh('reindeer_b');
     const firstDeer = santa.entities.find((e) => scene.c.Renderable.mesh[entityIndex(e)] === reindeer);
     if (rudolph !== undefined && firstDeer !== undefined) scene.c.Renderable.mesh[entityIndex(firstDeer)] = rudolph;
   }
+  // ---- bicycles near the curb (cars give way to them)
+  const lifeRef: { onBikeBell?: (x: number, z: number) => void } = {};
+  const bikeSpecs = CYCLISTS.flatMap((cy) => {
+    const road = NET.road(cy.road);
+    const bm = mesh(cy.bike);
+    if (!road || bm === undefined) return [];
+    return [{ bike: bm, rider: { mesh: pick(cy.rider[1]), scale: 0.72 }, passenger: { mesh: pick(cy.passenger[1]), scale: 0.7 }, lane: road.lane(0.98, cy.dir), speed: cy.speed, startT: cy.startT }];
+  });
+  const bikes = bikeSpecs.length ? new Bicycles(scene.world, scene.c, ground, bikeSpecs, (x, z) => lifeRef.onBikeBell?.(x, z)) : null;
+
   const santaLights = santa ? [dynamicLight(scene, '#FF5040', 2.6, 2.0), dynamicLight(scene, '#FFC27A', 3.4, 1.8)] : [];
   const lightPos = new Float32Array(6);
 
@@ -167,12 +185,23 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       tags.push({ entity: e, name, height: HEAD_TOP, accent });
     }
   }
+  if (bikes) {
+    bikes.riders.forEach((e, i) => tags.push({ entity: e, name: CYCLISTS[i]!.rider[0], height: HEAD_TOP, accent: true }));
+    bikes.passengers.forEach((e, i) => tags.push({ entity: e, name: CYCLISTS[i]!.passenger[0], height: HEAD_TOP, accent: true }));
+  }
   if (santa && santaMesh !== undefined) {
     const s = santa.entities.find((e) => scene.c.Renderable.mesh[entityIndex(e)] === santaMesh);
     if (s !== undefined) tags.push({ entity: s, name: 'Ông già Noel', height: 1.6, accent: true });
   }
 
   const everyone = [villagers, ...islanders];
+  // ---- pigeons round the town square and the park benches; they come to anyone feeding them
+  const pigeonMesh = mesh('pigeon_a');
+  const homes = [{ x: 2.6, z: 2.6, r: 1.2 }, { x: -2.8, z: 2.2, r: 1.0 }, { x: 2.2, z: -2.9, r: 1.0 }, ...['market', 'hamlet'].map((id) => scene.islandSpots[id]?.hub).filter((h): h is [number, number] => !!h).map(([x, z]) => ({ x: x + 1.5, z: z + 1.5, r: 1.2 }))];
+  const pigeons = pigeonMesh !== undefined ? new Pigeons(scene.world, scene.c, pigeonMesh, homes, 22, ground, 31) : null;
+  const everyoneEntities = everyone.flatMap((v) => [...v.entities]);
+  const feedXZ = new Float32Array(16);
+  const feedRot = new Float32Array(8);
   const positions = new Float32Array(2 * 256);
   const scratch = new Float32Array(2 * 128);
   const carXZ = new Float32Array(2 * 16);
@@ -187,7 +216,28 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       positions.set(scratch.subarray(0, k * 2), n * 2);
       n += k;
     }
+    if (bikes) {
+      bikes.update(dt, carXZ, nc, positions, n, reducedMotion);
+      // cars give way to bicycles like to people on the road
+      const nb = Math.min(bikes.positions(scratch), (positions.length >> 1) - n);
+      positions.set(scratch.subarray(0, nb * 2), n * 2);
+      n += nb;
+    }
     vehicles?.update(dt, time, positions, n);
+    if (pigeons) {
+      let f = 0;
+      for (const e of everyoneEntities) {
+        const i = entityIndex(e);
+        const pose = decodeRig(scene.c.Sway.amplitude[i]!);
+        if (!pose || pose.mode !== RIG.FEED || pose.value < 0.5 || f >= 8) continue;
+        feedXZ[f * 2] = scene.c.Transform.x[i]!;
+        feedXZ[f * 2 + 1] = scene.c.Transform.z[i]!;
+        feedRot[f] = scene.c.Transform.rotY[i]!;
+        f++;
+      }
+      pigeons.setFeeders(feedXZ, feedRot, f);
+      pigeons.update(dt, positions, n, reducedMotion);
+    }
     if (santa) {
       santa.update(dt, time, reducedMotion);
       santa.lights(lightPos);
@@ -199,7 +249,9 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       }
     }
   });
-  return { villagers, islanders, vehicles, santa, tags };
+  const life: VillageLife = { villagers, islanders, vehicles, santa, bikes, tags };
+  lifeRef.onBikeBell = (x, z) => life.onBikeBell?.(x, z);
+  return life;
 }
 
 function dynamicLight(scene: FirstSnowScene, hex: string, radius: number, intensity: number): Entity {
