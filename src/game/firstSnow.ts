@@ -198,6 +198,9 @@ export class FirstSnowScene {
   private readonly keepouts: Keepout[] = [];
   private readonly meshes: Record<string, PackedMesh>;
   private smokeCandidates: [number, number, number, number][] = [];
+  /** Render interpolation (owner: "characters stutter"): transforms before the last fixed step, and scratch. */
+  private prev: Float32Array[] = [];
+  private saved: Float32Array[] = [];
   /** Island being laid out; its plazas (world). */
   private isl: IslandSpec = islandById('main');
   private readonly plazas: { x: number; z: number; half: number }[] = [];
@@ -1002,6 +1005,7 @@ export class FirstSnowScene {
 
   // ------------------------------------------------------------------------------------------ frame
   update(time: number, reducedMotion: boolean): void {
+    this.snapshot();
     for (const t of this.tickers) t(1 / 60, time, reducedMotion);
     const L = this.c.Light;
     for (const f of this.flicker) {
@@ -1012,8 +1016,59 @@ export class FirstSnowScene {
     }
   }
 
+  /** Copy the simulated state before a fixed step so frames between steps can be interpolated. */
+  private snapshot(): void {
+    const T = this.c.Transform;
+    const cur = [T.x, T.y, T.z, T.rotY, this.c.Sway.phase];
+    if (!this.prev.length) {
+      this.prev = cur.map((a) => new Float32Array(a.length));
+      this.saved = cur.map((a) => new Float32Array(a.length));
+    }
+    for (let k = 0; k < cur.length; k++) this.prev[k]!.set(cur[k]!);
+  }
+
+  /**
+   * The simulation runs at a fixed 60 Hz while the display may run at 120–144 Hz: draw every moving entity at
+   * prev + (current − prev)·alpha (shortest arc for heading, snap on teleports), then restore the state.
+   */
+  private interpolate(alpha: number): boolean {
+    if (!this.prev.length || alpha >= 0.999) return false;
+    const T = this.c.Transform;
+    const cur = [T.x, T.y, T.z, T.rotY, this.c.Sway.phase];
+    for (let k = 0; k < cur.length; k++) this.saved[k]!.set(cur[k]!);
+    const [px, py, pz, pr, pp] = this.prev as [Float32Array, Float32Array, Float32Array, Float32Array, Float32Array];
+    const n = Math.min(T.x.length, px.length);
+    for (let i = 0; i < n; i++) {
+      const dx = T.x[i]! - px[i]!;
+      const dy = T.y[i]! - py[i]!;
+      const dz = T.z[i]! - pz[i]!;
+      if (dx !== 0 || dy !== 0 || dz !== 0) {
+        if (dx * dx + dy * dy + dz * dz < 4) {
+          T.x[i] = px[i]! + dx * alpha;
+          T.y[i] = py[i]! + dy * alpha;
+          T.z[i] = pz[i]! + dz * alpha;
+        }
+      }
+      let dr = T.rotY[i]! - pr[i]!;
+      if (dr !== 0) {
+        dr -= Math.round(dr / (Math.PI * 2)) * Math.PI * 2;
+        T.rotY[i] = pr[i]! + dr * alpha;
+      }
+      const dp = this.c.Sway.phase[i]! - pp[i]!;
+      if (dp !== 0 && Math.abs(dp) < 1.5) this.c.Sway.phase[i] = pp[i]! + dp * alpha;
+    }
+    return true;
+  }
+
+  private restore(): void {
+    const T = this.c.Transform;
+    const cur = [T.x, T.y, T.z, T.rotY, this.c.Sway.phase];
+    for (let k = 0; k < cur.length; k++) cur[k]!.set(this.saved[k]!);
+  }
+
   /** ECS render extraction -> instances; warm lights pooled to the MAX_LIGHTS closest to the camera focus. */
-  extract(focusX = 0, focusZ = 0): void {
+  extract(focusX = 0, focusZ = 0, alpha = 1): void {
+    const lerped = this.interpolate(alpha);
     const total = extractRenderables(this.world, this.c, this.renderQuery, this.batches);
     this.draws.length = 0;
     const b = this.batches;
@@ -1033,6 +1088,7 @@ export class FirstSnowScene {
     const keep = Math.min(n, MAX_LIGHTS);
     for (let k = 0; k < keep; k++) this.lightOut.set(this.allLights.subarray(idx[k]! * 8, idx[k]! * 8 + 8), k * 8);
     this.renderer.frame.setLightData(this.lightOut, keep);
+    if (lerped) this.restore();
   }
 }
 

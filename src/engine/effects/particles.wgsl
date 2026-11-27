@@ -7,7 +7,7 @@ struct Particle { pos: vec4f, vel: vec4f };  // snow: pos.w = size, vel.w = seed
 struct SimParams {
   center: vec4f,    // volume centre (follows camera focus), w = dt
   extent: vec4f,    // half extents, w = time
-  wind: vec4f,      // x, z drift (units/s), z gust, w fall speed scale
+  wind: vec4f,      // x, z drift (units/s), z = horizontal rescale this frame (zoom), w fall speed scale
   fgCenter: vec4f,  // foreground volume centre, w = foreground start index
   counts: vec4f,    // x total snow, y smoke per emitter, z emitter count, w reduced motion (0/1)
   emitters: array<vec4f, 8>,
@@ -41,6 +41,11 @@ fn wrap_rel(p: vec3f, c: vec3f, e: vec3f) -> vec3f {
   if (fg) { v *= 1.35; }
   p.pos = vec4f(p.pos.xyz + v * dt, p.pos.w);
   let c = select(S.center.xyz, S.fgCenter.xyz, fg);
+  // zoom changed the volume: scale the horizontal offset so flakes stay evenly spread (and keep their screen spot)
+  let k = S.wind.z;
+  if (k > 0.0 && abs(k - 1.0) > 1e-5) {
+    p.pos = vec4f(c.x + (p.pos.x - c.x) * k, p.pos.y, c.z + (p.pos.z - c.z) * k, p.pos.w);
+  }
   let e = select(S.extent.xyz, S.extent.xyz * vec3f(0.9, 1.0, 0.9), fg);
   p.pos = vec4f(wrap_rel(p.pos.xyz, c, e), p.pos.w);
   snow[i] = p;
@@ -105,7 +110,7 @@ fn warm_at(w: vec3f) -> vec3f {
   let p = snowR[ii];
   let fg = f32(ii) >= S.fgCenter.w;
   let corner = quad_corner(vi);
-  var size = p.pos.w;
+  var size = p.pos.w * sqrt(max(1.0, S.extent.x / 15.0));
   if (fg) { size *= 2.6; }
   let w = p.pos.xyz + (F.camRight.xyz * corner.x + F.camUp.xyz * corner.y) * size;
   o.clip = F.viewProj * vec4f(w, 1.0);
@@ -114,7 +119,6 @@ fn warm_at(w: vec3f) -> vec3f {
   let c = select(S.center.xyz, S.fgCenter.xyz, fg);
   let rel = abs(p.pos.xyz - c) / S.extent.xyz;
   var a = (1.0 - smoothstep(0.8, 1.0, max(rel.x, rel.z))) * (1.0 - smoothstep(0.85, 1.0, rel.y));
-  a *= smoothstep(-0.05, 0.25, p.pos.y);
   let seed = p.vel.w;
   a *= 0.55 + 0.45 * seed;
   if (fg) { a *= 0.45; }

@@ -1,0 +1,41 @@
+{
+  "id": "swingseat_a",
+  "title": "Swing seat",
+  "family": "swingseat",
+  "triangles": 56,
+  "bounds_blender_zup": {
+    "min": [
+      -0.25,
+      -0.11,
+      0.427
+    ],
+    "max": [
+      0.25,
+      0.11,
+      2.0
+    ]
+  },
+  "size": [
+    0.5,
+    0.22,
+    1.573
+  ],
+  "sockets": [],
+  "materials": [
+    "rig_pelvis_rope",
+    "rig_pelvis_seat",
+    "rig_pelvis_snow"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    20,
+    300
+  ],
+  "ground_radius": 0.4,
+  "glb_bytes": 5996,
+  "glb_sha256": "a1642a5e0617b302d69f46385df72f2b06ca268ba1eecb853ff6e6ec69cfcd79"
+}

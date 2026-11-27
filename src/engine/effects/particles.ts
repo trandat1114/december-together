@@ -4,11 +4,13 @@ import commonWgsl from '../renderer/shaders/common.wgsl?raw';
 import particlesWgsl from './particles.wgsl?raw';
 
 /** Snow density presets (world-space flakes, ART_BIBLE §7). Final counts are decided by profiling. */
-export const SNOW_PRESETS = { off: 0, low: 900, cozy: 3600, high: 10000 } as const;
+export const SNOW_PRESETS = { off: 0, low: 1400, cozy: 5200, high: 12000 } as const;
 export type SnowPreset = keyof typeof SNOW_PRESETS;
 
 const DEFAULT_CAPACITY = 12000;
 const FOREGROUND_FRACTION = 0.04;
+/** Vertical centre of the snow volume: from 12 above the islands to 12 below their tops. */
+const SNOW_CENTER_Y = 2;
 const SMOKE_PER_EMITTER = 56;
 const MAX_EMITTERS = 8;
 const PARTICLE_BYTES = 32;
@@ -26,8 +28,15 @@ function mulberry32(seed: number): () => number {
 }
 
 export class WeatherEffects implements PassContributor {
-  /** Half extents of the camera-relative snow volume (world units). */
-  extent: [number, number, number] = [15, 7, 15];
+  /**
+   * Half extents of the camera-relative snow volume (world units). The volume reaches below the island tops so
+   * snow keeps falling past the rims of the floating islands. Horizontal extent may follow the zoom: the compute
+   * pass rescales flake offsets by the change so the distribution stays uniform (no empty ring when zooming out).
+   */
+  extent: [number, number, number] = [15, 12, 15];
+  /** Base horizontal extent at default zoom (flake size grows with extent / base). */
+  readonly baseExtent = 15;
+  private lastExtent = 15;
   wind: [number, number] = [0.22, 0.12];
   fallScale = 1;
   reducedMotion = false;
@@ -68,7 +77,7 @@ export class WeatherEffects implements PassContributor {
     for (let i = 0; i < MAX_SNOW; i++) {
       const o = i * 8;
       init[o] = (rnd() * 2 - 1) * this.extent[0];
-      init[o + 1] = rnd() * this.extent[1] * 2;
+      init[o + 1] = (rnd() * 2 - 1) * this.extent[1] + SNOW_CENTER_Y;
       init[o + 2] = (rnd() * 2 - 1) * this.extent[2];
       init[o + 3] = 0.022 + rnd() * rnd() * 0.04; // size
       init[o + 4] = 0;
@@ -180,9 +189,9 @@ export class WeatherEffects implements PassContributor {
   update(dt: number, time: number, camera: IsoCamera): void {
     this.dt = Math.min(dt, 0.1);
     this.time = time;
-    this.center = [camera.current.x, this.extent[1], camera.current.z];
+    this.center = [camera.current.x, SNOW_CENTER_Y, camera.current.z];
     const f = camera.forward;
-    this.fgCenter = [camera.current.x - f[0] * 20, this.extent[1] - f[1] * 20, camera.current.z - f[2] * 20];
+    this.fgCenter = [camera.current.x - f[0] * 20, SNOW_CENTER_Y + 4 - f[1] * 20, camera.current.z - f[2] * 20];
   }
 
   compute(enc: GPUCommandEncoder): void {
@@ -191,7 +200,10 @@ export class WeatherEffects implements PassContributor {
     const windScale = this.reducedMotion ? 0.3 : 1;
     s.set([this.center[0], this.center[1], this.center[2], this.dt], 0);
     s.set([this.extent[0], this.extent[1], this.extent[2], this.time], 4);
-    s.set([this.wind[0] * windScale, this.wind[1] * windScale, 0, fall], 8);
+    // wind.z carries the horizontal rescale factor for this frame (extent change)
+    const rescale = this.lastExtent > 0 ? this.extent[0] / this.lastExtent : 1;
+    this.lastExtent = this.extent[0];
+    s.set([this.wind[0] * windScale, this.wind[1] * windScale, rescale, fall], 8);
     const fgStart = Math.floor(this.snowCount * (1 - FOREGROUND_FRACTION));
     s.set([this.fgCenter[0], this.fgCenter[1], this.fgCenter[2], fgStart], 12);
     s.set([this.snowCount, SMOKE_PER_EMITTER, this.emitters.length, this.reducedMotion ? 1 : 0], 16);

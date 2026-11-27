@@ -28,6 +28,9 @@ export const RIG = {
   SKATE: 10, // value = glide stride 0..0.75; phase: one push per π (legs alternate)
   CHEER: 11, // value = weight: arms up, little hops with the phase
   CROUCH: 12, // value = weight: crouch and scoop snow (reload in a snowball fight)
+  FEED: 13, // value = weight: seated on a bench, tossing crumbs to pigeons (one toss per 2π)
+  LIE: 14, // value = weight: lying on the back in the snow making a snow angel (arms/legs sweep with the phase)
+  PECK: 15, // value = weight: pigeons pecking at crumbs
 } as const;
 export type RigMode = (typeof RIG)[keyof typeof RIG];
 

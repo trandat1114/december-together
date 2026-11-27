@@ -39,27 +39,230 @@ fn rot_z(v: vec3f, a: f32) -> vec3f {
   return vec3f(c * v.x - s * v.y, s * v.x + c * v.y, v.z);
 }
 
-// Villager rig (material classes 16..21). Joint positions of the shared character proportions, model space.
+fn rot_y(v: vec3f, a: f32) -> vec3f {
+  let c = cos(a);
+  let s = sin(a);
+  return vec3f(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+}
+
+// Character skeleton v2 (material classes 16..28; src/game/rig.ts mirrors the contract).
+//   pelvis (hip) → thighs → shins (knee);  pelvis → spine (waist) → chest → neck → head → hair (secondary)
+//   chest → shoulders → upper arms → forearms (elbow);  pelvis → skirt / coat tail (secondary)
 const HIP_Y = 0.42;
 const KNEE_Y = 0.22;
+const WAIST_Y = 0.5;
 const SHOULDER_Y = 0.76;
 const SHOULDER_X = 0.205;
+const ELBOW_Y = 0.59;
+const ELBOW_X = 0.235;
 const NECK_Y = 0.86;
+const CROWN_Y = 1.11;
 
-// Pose modes (src/game/rig.ts mirrors these). Instance i1.z < 0 selects the rig:
-//   a = -i1.z, mode = floor(a / 4), v = a - 4 * mode (mode parameter), i1.w = phase.
-const MODE_WALK = 0u;  // v = stride swing (rad)
-const MODE_SIT = 1u;   // v = drink amount (0..1): sips from a cup
-const MODE_TALK = 2u;  // v = gesture intensity
-const MODE_THROW = 3u; // v = intensity, phase drives wind-up -> throw (one cycle per 2π)
-const MODE_HOLD = 4u;  // v = stride swing while carrying something in both hands
-const MODE_SING = 5u;  // v = intensity: carolling sway with a songbook
-const MODE_WAVE = 6u;  // v = intensity: waves with the right arm
+// classes
+const C_BODY = 16u;   // chest / upper coat (spine)
+const C_HEAD = 17u;
+const C_THIGH_L = 18u;
+const C_THIGH_R = 19u;
+const C_ARM_L = 20u;
+const C_ARM_R = 21u;
+const C_SHIN_L = 22u;
+const C_SHIN_R = 23u;
+const C_PELVIS = 24u; // hips / lower coat; also swing seats (whole-body swing only)
+const C_FORE_L = 25u;
+const C_FORE_R = 26u;
+const C_HAIR = 27u;
+const C_SKIRT = 28u;
 
-fn rot_part(o: ptr<function, Local>, ax: f32, pivot: vec3f) {
-  if (ax == 0.0) { return; }
-  (*o).p = rot_x((*o).p - pivot, ax) + pivot;
-  (*o).n = rot_x((*o).n, ax);
+// Pose modes. Instance i1.z < 0 selects the rig: a = -i1.z, mode = floor(a / 4), v = a - 4 * mode,
+// i1.w = phase, tint alpha = second parameter (p2).
+const MODE_WALK = 0u;   // v = stride
+const MODE_SIT = 1u;    // v = weight 0..1, or 2 + sip
+const MODE_TALK = 2u;
+const MODE_THROW = 3u;
+const MODE_HOLD = 4u;   // v = stride, carrying with both hands
+const MODE_SING = 5u;
+const MODE_WAVE = 6u;
+const MODE_SWING = 7u;  // v = pivot height (model units), p2 = amplitude
+const MODE_SHOVEL = 8u;
+const MODE_WARM = 9u;
+const MODE_SKATE = 10u; // v = glide stride
+const MODE_CHEER = 11u;
+const MODE_CROUCH = 12u;
+const MODE_FEED = 13u;  // seated, tossing crumbs to pigeons with the right hand (v = weight)
+const MODE_LIE = 14u;   // lying on the back making a snow angel (v = weight, phase = sweep)
+const MODE_PECK = 15u;  // birds: quick pecks at the ground (v = weight)
+
+struct Pose {
+  legL: f32, legR: f32, kneeL: f32, kneeR: f32, legLz: f32, legRz: f32,
+  armL: f32, armR: f32, armLz: f32, armRz: f32, elbowL: f32, elbowR: f32,
+  head: f32, headYaw: f32, spine: f32, spineRoll: f32, twist: f32,
+  bob: f32, legBob: f32, hair: f32, skirt: f32, swing: f32, pivot: f32, lie: f32,
+};
+
+fn rot_x_about(o: ptr<function, Local>, a: f32, pivot: vec3f) {
+  if (a == 0.0) { return; }
+  (*o).p = rot_x((*o).p - pivot, a) + pivot;
+  (*o).n = rot_x((*o).n, a);
+}
+fn rot_z_about(o: ptr<function, Local>, a: f32, pivot: vec3f) {
+  if (a == 0.0) { return; }
+  (*o).p = rot_z((*o).p - pivot, a) + pivot;
+  (*o).n = rot_z((*o).n, a);
+}
+fn rot_y_about(o: ptr<function, Local>, a: f32, pivot: vec3f) {
+  if (a == 0.0) { return; }
+  (*o).p = rot_y((*o).p - pivot, a) + pivot;
+  (*o).n = rot_y((*o).n, a);
+}
+
+fn pose_for(mode: u32, v: f32, ph: f32, t: f32, p2: f32, seed: f32) -> Pose {
+  var P: Pose;
+  // idle life shared by every pose: an occasional glance around, softened while moving
+  let glance = sin(t * 0.31 + seed * 9.0) * 0.4 * smoothstep(0.55, 1.0, sin(t * 0.13 + seed * 5.0));
+  let s = sin(ph);
+  if (mode == MODE_WALK || mode == MODE_HOLD) {
+    let walk = min(v / 0.45, 1.0);
+    P.legL = s * v; P.legR = -s * v;
+    P.kneeL = max(0.0, sin(ph + 1.3)) * 1.15 * v + 0.05 * walk;
+    P.kneeR = max(0.0, sin(ph + 1.3 + 3.14159)) * 1.15 * v + 0.05 * walk;
+    P.armL = -s * v * 0.8; P.armR = s * v * 0.8;
+    P.elbowL = -0.18 - 0.45 * max(0.0, s) * walk;
+    P.elbowR = -0.18 - 0.45 * max(0.0, -s) * walk;
+    P.spine = -0.05 * walk;
+    P.twist = s * 0.08 * walk;
+    P.headYaw = -P.twist * 0.8 + glance * (1.0 - walk);
+    P.head = sin(t * 0.6 + seed * 3.0) * 0.04 * (1.0 - walk) + cos(ph * 2.0) * 0.025 * walk;
+    P.bob = (1.0 - abs(s)) * 0.03 * walk;
+    P.hair = 0.12 * walk + sin(ph * 2.0 + 0.6) * 0.05 * walk;
+    P.skirt = (abs(s) * 0.18) * walk;
+    if (mode == MODE_HOLD) {
+      P.armL = -0.55; P.armR = -0.55; P.elbowL = -1.25 + s * 0.04; P.elbowR = -1.25 - s * 0.04;
+      P.twist *= 0.4;
+    }
+  } else if (mode == MODE_SIT) {
+    let w = min(v, 1.0);
+    let sip = clamp(v - 2.0, 0.0, 1.0);
+    let cup = smoothstep(0.55, 0.9, sin(ph * 0.5)) * sip;
+    P.legL = -1.45 * w; P.legR = -1.45 * w; P.kneeL = 1.45 * w; P.kneeR = 1.45 * w;
+    P.spine = 0.05 * w;
+    P.armL = -0.35 * w; P.armR = -0.35 * w - 0.35 * cup;
+    P.elbowL = -0.95 * w; P.elbowR = -0.95 * w - 1.05 * cup;
+    P.head = -0.06 * w + sin(t * 0.5 + seed * 4.0) * 0.04 - 0.12 * cup;
+    P.headYaw = glance * 0.7;
+    P.skirt = -0.85 * w;
+    P.hair = 0.02;
+  } else if (mode == MODE_TALK) {
+    let w = min(v, 1.0);
+    let g = max(0.0, sin(ph * 1.3));
+    let g2 = max(0.0, sin(ph * 0.9 + 2.0));
+    P.armR = (-0.35 - 0.35 * g) * w; P.elbowR = (-1.1 - 0.55 * g) * w;
+    P.armL = (-0.15 - 0.2 * g2) * w; P.elbowL = (-0.6 - 0.6 * g2) * w;
+    P.head = sin(ph * 2.1) * 0.06 * w; P.headYaw = sin(ph * 0.45) * 0.22 * w;
+    P.twist = sin(ph * 0.5) * 0.08 * w; P.spineRoll = sin(ph * 0.7) * 0.025 * w;
+  } else if (mode == MODE_THROW) {
+    let w = min(v, 1.0);
+    let k = fract(ph / 6.2831853);
+    let wind = smoothstep(0.0, 0.6, k);
+    let thr = smoothstep(0.6, 0.75, k);
+    let rec = 1.0 - smoothstep(0.82, 1.0, k);
+    P.armR = (2.1 * wind * (1.0 - thr) - 1.25 * thr) * rec * w;
+    P.elbowR = (-1.7 * wind * (1.0 - thr) - 0.15 * thr) * rec * w;
+    P.armL = (-1.25 * wind * (1.0 - thr) - 0.5 * thr) * rec * w;
+    P.elbowL = -0.3 * w;
+    P.twist = (0.45 * wind * (1.0 - thr) - 0.35 * thr) * rec * w;
+    P.spine = (0.06 * wind - 0.22 * thr) * rec * w;
+    P.legL = -0.3 * w; P.legR = 0.25 * w; P.kneeL = 0.3 * w; P.kneeR = 0.18 * w;
+    P.bob = -0.02 * wind * w;
+    P.hair = (0.1 * thr - 0.05 * wind) * w;
+  } else if (mode == MODE_SING) {
+    let w = min(v, 1.0);
+    P.armL = -0.5 * w; P.armR = -0.5 * w; P.elbowL = -1.35 * w; P.elbowR = -1.35 * w;
+    P.spineRoll = s * 0.05 * w; P.head = (sin(ph * 2.0) * 0.05 - 0.06) * w; P.headYaw = sin(ph * 0.5) * 0.1 * w;
+    P.bob = abs(s) * 0.01 * w; P.hair = s * 0.04 * w;
+  } else if (mode == MODE_WAVE) {
+    let w = min(v, 1.0);
+    P.armRz = -2.35 * w; P.elbowR = (-0.55 + sin(ph * 6.0) * 0.5) * w;
+    P.armL = -0.1 * w; P.head = 0.05 * w; P.headYaw = glance * 0.5;
+  } else if (mode == MODE_SWING) {
+    let amp = p2;
+    let th = 0.7 * amp * s;
+    P.swing = th; P.pivot = v;
+    P.legL = -1.45 - 0.45 * s * amp; P.legR = P.legL;
+    P.kneeL = 1.45 - 0.9 * max(0.0, s) * amp; P.kneeR = P.kneeL;
+    P.armL = -2.35; P.armR = -2.35; P.elbowL = -0.3; P.elbowR = -0.3;
+    P.armLz = 0.08; P.armRz = -0.08;
+    P.spine = 0.16 * s * amp + 0.05;
+    P.head = -0.06 * s * amp;
+    P.hair = -0.35 * cos(ph) * amp;
+    P.skirt = -0.85 + 0.25 * cos(ph) * amp;
+  } else if (mode == MODE_SHOVEL) {
+    let w = min(v, 1.0);
+    let k = fract(ph / 6.2831853);
+    let scoop = 1.0 - smoothstep(0.3, 0.5, k) + smoothstep(0.92, 1.0, k);
+    let lift = smoothstep(0.35, 0.6, k) * (1.0 - smoothstep(0.85, 0.98, k));
+    let toss = smoothstep(0.6, 0.75, k) * (1.0 - smoothstep(0.8, 0.95, k));
+    P.spine = (-0.5 * scoop - 0.12 * lift) * w;
+    P.armL = (-0.55 * scoop - 1.0 * lift) * w; P.armR = (-0.7 * scoop - 1.1 * lift) * w;
+    P.elbowL = (-0.35 - 0.6 * lift) * w; P.elbowR = (-0.25 - 0.5 * lift) * w;
+    P.twist = 0.5 * toss * w;
+    P.legL = -0.25 * w; P.legR = 0.2 * w; P.kneeL = (0.25 + 0.3 * scoop) * w; P.kneeR = (0.2 + 0.3 * scoop) * w;
+    P.bob = -0.04 * scoop * w;
+  } else if (mode == MODE_WARM) {
+    let w = min(v, 1.0);
+    let rub = sin(ph * 4.0) * 0.12;
+    P.armL = -1.1 * w; P.armR = -1.1 * w; P.elbowL = (-0.4 + rub) * w; P.elbowR = (-0.4 - rub) * w;
+    P.armLz = -0.15 * w; P.armRz = 0.15 * w;
+    P.spine = -0.12 * w; P.head = -0.06 * w; P.headYaw = glance * 0.4;
+  } else if (mode == MODE_SKATE) {
+    let g = min(v / 0.45, 1.0);
+    P.legLz = 0.32 * max(0.0, s) * v; P.legRz = -0.32 * max(0.0, -s) * v;
+    P.legL = -0.15 * g; P.legR = -0.15 * g; P.kneeL = 0.35 * g; P.kneeR = 0.35 * g;
+    P.spine = -0.28 * g;
+    P.armLz = 0.55 * g; P.armRz = -0.55 * g; P.armL = s * 0.3 * v; P.armR = -s * 0.3 * v;
+    P.elbowL = -0.2 * g; P.elbowR = -0.2 * g;
+    P.spineRoll = s * 0.07 * g; P.bob = -0.03 * g;
+    P.hair = 0.18 * g; P.skirt = 0.12 * g;
+  } else if (mode == MODE_CHEER) {
+    let w = min(v, 1.0);
+    let hop = abs(sin(ph * 2.0));
+    P.armLz = 2.55 * w; P.armRz = -2.55 * w; P.elbowL = -0.35 * w; P.elbowR = -0.35 * w;
+    P.bob = hop * 0.07 * w; P.legBob = P.bob;
+    P.kneeL = (1.0 - hop) * 0.3 * w; P.kneeR = P.kneeL; P.legL = -P.kneeL * 0.5; P.legR = P.legL;
+    P.head = 0.1 * w; P.hair = -0.1 * hop * w;
+  } else if (mode == MODE_FEED) {
+    let w = min(v, 1.0);
+    let k = fract(ph / 6.2831853);
+    let reach = smoothstep(0.0, 0.25, k) * (1.0 - smoothstep(0.35, 0.55, k));
+    let toss = smoothstep(0.35, 0.5, k) * (1.0 - smoothstep(0.6, 0.85, k));
+    P.legL = -1.45 * w; P.legR = -1.45 * w; P.kneeL = 1.45 * w; P.kneeR = 1.45 * w;
+    P.armL = -0.45 * w; P.elbowL = -1.25 * w; // the left hand holds the bag of crumbs
+    P.armR = (-0.45 - 0.35 * reach - 0.75 * toss) * w; P.elbowR = (-1.2 + 0.25 * reach + 0.95 * toss) * w;
+    P.armRz = -0.25 * toss * w;
+    P.spine = (-0.12 - 0.08 * toss) * w; P.head = (0.28 + 0.06 * toss) * w; P.headYaw = sin(ph * 0.3) * 0.25 * w;
+    P.skirt = -0.85 * w;
+  } else if (mode == MODE_LIE) {
+    let w = min(v, 1.0);
+    let sweep = 0.5 + 0.5 * sin(ph);
+    P.lie = w;
+    P.armLz = (0.35 + 2.2 * sweep) * w; P.armRz = -(0.35 + 2.2 * sweep) * w;
+    P.elbowL = -0.15 * w; P.elbowR = -0.15 * w;
+    P.legLz = 0.42 * sweep * w; P.legRz = -0.42 * sweep * w;
+    P.head = 0.2 * w; P.headYaw = sin(ph * 0.5) * 0.25 * w;
+    P.hair = -0.6 * w;
+  } else if (mode == MODE_PECK) {
+    let w = min(v, 1.0);
+    let peck = max(0.0, sin(ph * 3.0));
+    P.head = 0.9 * peck * peck * w;
+    P.spine = -0.25 * peck * w;
+    P.bob = -0.02 * peck * w;
+  } else if (mode == MODE_CROUCH) {
+    let w = min(v, 1.0);
+    P.legL = -1.1 * w; P.legR = -1.0 * w; P.kneeL = 1.9 * w; P.kneeR = 1.8 * w;
+    P.bob = -0.17 * w; P.legBob = P.bob;
+    P.spine = -0.55 * w; P.armR = -0.95 * w; P.elbowR = -0.3 * w; P.armL = -0.45 * w; P.elbowL = -0.5 * w;
+    P.head = 0.22 * w; P.skirt = -0.6 * w;
+  }
+  return P;
 }
 
 fn rig(v: VIn) -> Local {
@@ -67,87 +270,60 @@ fn rig(v: VIn) -> Local {
   o.p = v.pos;
   o.n = v.nrm;
   let cls = u32(round(v.col.a * 255.0));
-  if (v.i1.z >= 0.0 || cls < 16u || cls > 23u) { return o; }
+  if (v.i1.z >= 0.0 || cls < 16u || cls > 28u) { return o; }
   let a = -v.i1.z;
   let mode = u32(floor(a / 4.0));
   let val = a - 4.0 * f32(mode);
   let ph = v.i1.w;
   let t = F.camFwd.w;
-  let s = sin(ph);
+  let p2 = unpack4x8unorm(bitcast<u32>(v.i1.y)).a;
+  let seed = fract(sin(v.i0.x * 12.9898 + v.i0.z * 78.233) * 43758.547);
+  let P = pose_for(mode, val, ph, t, p2, seed);
+  let side = select(-1.0, 1.0, cls == C_THIGH_L || cls == C_SHIN_L || cls == C_ARM_L || cls == C_FORE_L);
   let hip = vec3f(0.0, HIP_Y, 0.0);
-  let neck = vec3f(0.0, NECK_Y, 0.0);
-  let shL = vec3f(SHOULDER_X, SHOULDER_Y, 0.0);
-  let shR = vec3f(-SHOULDER_X, SHOULDER_Y, 0.0);
-  // negative X-rotation swings a limb forward (+Z)
-  var legL = 0.0; var legR = 0.0; var armL = 0.0; var armR = 0.0; var head = 0.0;
-  var kneeL = 0.0; var kneeR = 0.0; // positive = shin folds back (flexion)
-  var bob = 0.0; var sway = 0.0; var waveZ = 0.0;
-  let breath = sin(t * 1.6 + ph * 0.37) * 0.005;
-  if (mode == MODE_WALK || mode == MODE_HOLD) {
-    let walk = min(val / 0.45, 1.0);
-    legL = s * val; legR = -s * val;
-    // knees flex while each leg swings through (lifts the foot instead of skating)
-    kneeL = max(0.0, sin(ph + 1.3)) * 1.1 * val + 0.04 * walk;
-    kneeR = max(0.0, sin(ph + 1.3 + 3.14159)) * 1.1 * val + 0.04 * walk;
-    armL = -s * val * 0.85; armR = s * val * 0.85;
-    if (mode == MODE_HOLD) { armL = -1.05 + s * 0.05; armR = -1.05 - s * 0.05; }
-    head = sin(t * 0.6 + ph * 0.13) * 0.06 * (1.0 - walk) + cos(ph * 2.0) * 0.03 * walk;
-    bob = (1.0 - abs(s)) * 0.035 * walk;
-  } else if (mode == MODE_SIT) {
-    legL = -1.45; legR = -1.45;
-    kneeL = 1.45; kneeR = 1.45;
-    armL = -0.55;
-    let sip = smoothstep(0.55, 0.9, sin(ph * 0.5)) * val;
-    armR = -0.55 - 1.45 * sip;
-    head = -0.08 + sin(t * 0.5 + ph) * 0.05 - 0.12 * sip;
-  } else if (mode == MODE_TALK) {
-    let g = max(0.0, sin(ph * 1.3)) * val;
-    armR = -0.25 - 0.55 * g;
-    armL = -0.1 - 0.2 * max(0.0, sin(ph * 0.9 + 2.0)) * val;
-    head = sin(ph * 2.1) * 0.07 * val;
-    sway = sin(ph * 0.7) * 0.03 * val;
-  } else if (mode == MODE_THROW) {
-    // cycle: 0..0.6 wind up behind, 0.6..0.75 fast throw over the shoulder, then follow through
-    let k = fract(ph / 6.2831853);
-    let wind = smoothstep(0.0, 0.6, k);
-    let thr = smoothstep(0.6, 0.75, k);
-    armR = mix(mix(0.0, 1.1, wind), -2.3, thr) * (1.0 - smoothstep(0.85, 1.0, k)) * val;
-    armL = (-0.6 - 0.3 * thr) * val;
-    legL = -0.25 * val; legR = 0.2 * val;
-    kneeL = 0.3 * val; kneeR = 0.15 * val;
-    sway = (thr - wind) * 0.08 * val;
-    bob = -0.03 * wind * val;
-  } else if (mode == MODE_SING) {
-    armL = -0.95; armR = -0.95;
-    sway = sin(ph) * 0.07 * val;
-    head = sin(ph * 2.0) * 0.06 * val - 0.05;
-    bob = abs(sin(ph)) * 0.01 * val;
-  } else if (mode == MODE_WAVE) {
-    waveZ = (-2.5 + sin(ph * 6.0) * 0.35) * val;
-    armL = -0.15;
-    head = 0.05;
-  }
   let knee = vec3f(0.0, KNEE_Y, 0.0);
-  if (cls == 18u) { rot_part(&o, legL, hip); }
-  else if (cls == 19u) { rot_part(&o, legR, hip); }
-  else if (cls == 22u) { rot_part(&o, kneeL, knee); rot_part(&o, legL, hip); }
-  else if (cls == 23u) { rot_part(&o, kneeR, knee); rot_part(&o, legR, hip); }
-  else if (cls == 20u) { rot_part(&o, armL, shL); }
-  else if (cls == 21u) {
-    if (waveZ != 0.0) {
-      o.p = rot_z(o.p - shR, waveZ) + shR;
-      o.n = rot_z(o.n, waveZ);
-    } else {
-      rot_part(&o, armR, shR);
-    }
-  } else if (cls == 17u) { rot_part(&o, head, neck); }
-  // upper body: side sway about the hips, step bob and breathing; legs stay planted
-  if (cls != 18u && cls != 19u && cls != 22u && cls != 23u) {
-    if (sway != 0.0) {
-      o.p = rot_z(o.p - hip, sway) + hip;
-      o.n = rot_z(o.n, sway);
-    }
-    o.p.y += bob + breath * (o.p.y - HIP_Y + 0.4);
+  let waist = vec3f(0.0, WAIST_Y, 0.0);
+  let neck = vec3f(0.0, NECK_Y, 0.0);
+  let crown = vec3f(0.0, CROWN_Y, 0.0);
+  let shoulder = vec3f(side * SHOULDER_X, SHOULDER_Y, 0.0);
+  let elbow = vec3f(side * ELBOW_X, ELBOW_Y, 0.0);
+  let left = side > 0.0;
+  // ---- local bones (child first, then parents)
+  if (cls == C_THIGH_L || cls == C_THIGH_R || cls == C_SHIN_L || cls == C_SHIN_R) {
+    if (cls == C_SHIN_L || cls == C_SHIN_R) { rot_x_about(&o, select(P.kneeR, P.kneeL, left), knee); }
+    rot_x_about(&o, select(P.legR, P.legL, left), hip);
+    rot_z_about(&o, select(P.legRz, P.legLz, left), hip);
+  } else if (cls == C_ARM_L || cls == C_ARM_R || cls == C_FORE_L || cls == C_FORE_R) {
+    if (cls == C_FORE_L || cls == C_FORE_R) { rot_x_about(&o, select(P.elbowR, P.elbowL, left), elbow); }
+    rot_x_about(&o, select(P.armR, P.armL, left), shoulder);
+    rot_z_about(&o, select(P.armRz, P.armLz, left), shoulder);
+  } else if (cls == C_HAIR) {
+    rot_x_about(&o, P.hair, crown);
+    rot_x_about(&o, P.head, neck);
+    rot_y_about(&o, P.headYaw, neck);
+  } else if (cls == C_HEAD) {
+    rot_x_about(&o, P.head, neck);
+    rot_y_about(&o, P.headYaw, neck);
+  } else if (cls == C_SKIRT) {
+    rot_x_about(&o, P.skirt, hip + vec3f(0.0, 0.06, 0.0));
+  }
+  // ---- spine: the upper body bends, twists and leans at the waist
+  let upper = cls == C_BODY || cls == C_HEAD || cls == C_HAIR || cls == C_ARM_L || cls == C_ARM_R || cls == C_FORE_L || cls == C_FORE_R;
+  if (upper) {
+    rot_y_about(&o, P.twist, waist);
+    rot_x_about(&o, P.spine, waist);
+    rot_z_about(&o, P.spineRoll, waist);
+    // breathing lifts the chest a touch (never on a swing)
+    if (mode != MODE_SWING) { o.p.y += sin(t * 1.6 + seed * 6.28) * 0.005 * (o.p.y - WAIST_Y + 0.3); }
+  }
+  // ---- whole body: step bob (legs stay planted unless the pose lowers them too), then the swing arc
+  let legs = cls == C_THIGH_L || cls == C_THIGH_R || cls == C_SHIN_L || cls == C_SHIN_R;
+  o.p.y += select(P.bob, P.legBob, legs);
+  if (P.swing != 0.0) { rot_x_about(&o, -P.swing, vec3f(0.0, P.pivot, 0.0)); }
+  // lying on the back (snow angel): tip the whole body over, head away from the feet, back on the snow
+  if (P.lie > 0.0) {
+    rot_x_about(&o, -1.5708 * P.lie, vec3f(0.0, 0.0, 0.0));
+    o.p.y += 0.13 * P.lie;
   }
   return o;
 }

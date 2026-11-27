@@ -2,37 +2,39 @@
   "id": "villager_c",
   "title": "Villager C",
   "family": "villager",
-  "triangles": 1576,
+  "triangles": 2192,
   "bounds_blender_zup": {
     "min": [
-      -0.339,
+      -0.313,
       -0.268,
       0.0
     ],
     "max": [
-      0.339,
+      0.313,
       0.268,
       1.335
     ]
   },
   "size": [
-    0.678,
+    0.626,
     0.536,
     1.335
   ],
   "sockets": [],
   "materials": [
-    "rig_arml_cuff_c",
-    "rig_arml_mitten_c",
     "rig_arml_sleeve_c",
-    "rig_armr_cuff_c",
-    "rig_armr_mitten_c",
     "rig_armr_sleeve_c",
     "rig_body_button_c",
     "rig_body_coat_c",
     "rig_body_collar_c",
     "rig_body_scarf_c",
     "rig_body_trim_c",
+    "rig_forearml_cuff_c",
+    "rig_forearml_mitten_c",
+    "rig_forearml_sleeve_c",
+    "rig_forearmr_cuff_c",
+    "rig_forearmr_mitten_c",
+    "rig_forearmr_sleeve_c",
     "rig_head_cheek_c",
     "rig_head_eyes_c",
     "rig_head_hair_c",
@@ -44,6 +46,9 @@
     "rig_head_skin_c",
     "rig_legl_trousers_c",
     "rig_legr_trousers_c",
+    "rig_pelvis_button_c",
+    "rig_pelvis_coat_c",
+    "rig_pelvis_trim_c",
     "rig_shinl_boot_c",
     "rig_shinl_cuff_c",
     "rig_shinl_sole_c",
@@ -60,10 +65,10 @@
   ],
   "tri_budget": [
     150,
-    2000
+    3800
   ],
   "ground_radius": 0.8,
   "height": 1.33,
-  "glb_bytes": 72896,
-  "glb_sha256": "ae097599a5a72b759fea6c86bbd22e4473e738a0b92e34cbecc2d1aa57f27a96"
+  "glb_bytes": 83612,
+  "glb_sha256": "c4808357ac3b28a1242b4afb8bd8984a964a0516ca1440b4cfb2df87b3673951"
 }

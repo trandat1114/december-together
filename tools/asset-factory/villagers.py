@@ -1,8 +1,11 @@
-"""DT-14/16 — villagers: original chunky winter townsfolk (~1.15 units), rigged by material name for the shader.
+"""DT-14/17 — villagers: original chunky winter townsfolk (~1.15 units), skeleton v2 by material name for the shader.
 
-Rig convention (engine model space, Y up == Blender Z): hip 0.42, knee 0.22, shoulder 0.76, neck 0.86.
-Material prefixes: rig_body_*, rig_head_*, rig_legl_* / rig_legr_* (thighs), rig_shinl_* / rig_shinr_* (shins, boots),
-rig_arml_*, rig_armr_*. Front faces Blender -Y (engine +Z). Blender +X is the villager's left side.
+Skeleton (engine model space, Y up == Blender Z): hip 0.42, knee 0.22, waist 0.5, shoulder 0.76 (x ±0.205),
+elbow 0.59, neck 0.86. Material prefixes pick the bone:
+  rig_pelvis_* (hips, lower coat)  rig_body_* (chest, upper coat)  rig_head_*  rig_hair_* (long hair, secondary)
+  rig_skirt_* (skirt / coat tail, secondary)  rig_legl_* / rig_legr_* (thighs)  rig_shinl_* / rig_shinr_* (shins, boots)
+  rig_arml_* / rig_armr_* (upper arms)  rig_forearml_* / rig_forearmr_* (forearms, mittens, held tools)
+Front faces Blender -Y (engine +Z). Blender +X is the villager's left side.
 """
 from __future__ import annotations
 
@@ -10,9 +13,9 @@ import math
 
 import dt_common as dt
 
-HIP, KNEE, SHOULDER, NECK = 0.42, 0.22, 0.76, 0.86
+HIP, KNEE, WAIST, SHOULDER, ELBOW, NECK = 0.42, 0.22, 0.5, 0.76, 0.59, 0.86
 
-SKIN = {"light": "#F0C9A8", "tan": "#D9A27A", "brown": "#9C6644", "deep": "#6E4630"}
+SKIN = {"fair": "#F8DFCF", "light": "#F0C9A8", "tan": "#D9A27A", "brown": "#9C6644", "deep": "#6E4630"}
 HAIR = {"dark": "#2A1D1A", "brown": "#5A3A2A", "auburn": "#8A4A2E", "black": "#1E1618", "white": "#E8E4DC", "blond": "#C9A46A"}
 
 # coat, scarf, hat (kind, colour), hair (style, colour), trousers, skin, extras
@@ -22,77 +25,136 @@ VARIANTS = {
     "c": dict(coat="#D9A04E", scarf="#304560", hat=("beanie", "#A54B46"), hair=("short", "dark"), trousers="#3A3340", skin="tan"),
     "d": dict(coat="#3F5A7E", scarf="#E2A447", hat=("earmuffs", "#A54B46"), hair=("bun", "black"), trousers="#4A3B36", skin="deep"),
     "e": dict(coat="#D6BF9C", scarf="#A54B46", hat=("bowler", "#604439"), hair=("short", "brown"), trousers="#3A3340", skin="light"),
-    # long-haired characters (owner request): Mỹ Ngọc (f) and Thùy Trang (g) among them
-    "f": dict(coat="#C9707F", scarf="#F5F3E8", hat=("beret", "#A54B46"), hair=("long", "dark"), trousers="#3A3340", skin="light", long_coat=True),
-    "g": dict(coat="#5E9C8A", scarf="#A54B46", hat=("beanie", "#F1E6CF"), hair=("braids", "brown"), trousers="#3A3340", skin="tan", long_coat=True),
+    # Mỹ Ngọc (f): fair-skinned girl, rose coat, long dark hair, cranberry beret
+    "f": dict(coat="#C9707F", scarf="#F5F3E8", hat=("beret", "#A54B46"), hair=("long", "dark"), trousers="#3A3340", skin="fair", long_coat=True),
+    # Thùy Trang (g), owner brief: pink fur coat, red skirt, white boots, white wool earmuffs, long straight hair, fair skin
+    "g": dict(coat="#F2A2BE", scarf="#F7F4EE", hat=("earmuffs", "#F7F4EE"), hair=("straight", "dark"), trousers="#F3E7E2", skin="fair",
+              fur_coat=True, skirt="#C8323C", boots="#F7F4EE"),
     "h": dict(coat="#8E7CB8", scarf="#E2A447", hat=("earmuffs", "#E8A0B0"), hair=("ponytail", "auburn"), trousers="#4A3B36", skin="light", long_coat=True),
     "i": dict(coat="#7A3B46", scarf="#9FB0C8", hat=("none", None), hair=("bun", "white"), trousers="#4A3B36", skin="light", glasses=True, shawl=True, long_coat=True),
     "j": dict(coat="#6A4A3A", scarf="#A54B46", hat=("flatcap", "#4A5468"), hair=("short", "white"), trousers="#3A3340", skin="tan", glasses=True, beard=True),
+    # snow shoveller: work jacket, beanie, a shovel held in the right hand (moves with the forearm)
+    "k": dict(coat="#C0703A", scarf="#426A54", hat=("beanie", "#304560"), hair=("short", "brown"), trousers="#3A3340", skin="light", shovel=True),
 }
 
 
 def build_person(col, v, key, santa=False):
-    """Shared body builder for villagers and Santa."""
+    """Shared body builder for villagers and Santa (skeleton v2)."""
     def m(name, hexc, **kw):
         return dt.material(f"{name}_{key}", hexc, **kw)
 
     coat = v["coat"]
     dark = dt.mix_hex(coat, "#182336", 0.4)
-    body = m("rig_body_coat", coat, rough=0.9)
-    trim = m("rig_body_trim", dark if not santa else "#F5F3E8", rough=0.9)
+    fur_coat = v.get("fur_coat", False)
+    up = m("rig_body_coat", coat, rough=0.95 if fur_coat else 0.9)
+    low = m("rig_pelvis_coat", coat, rough=0.95 if fur_coat else 0.9)
+    trim_up = m("rig_body_trim", dark if not santa else "#F5F3E8", rough=0.9)
+    trim_low = m("rig_pelvis_trim", dark if not santa else "#F5F3E8", rough=0.9)
     fur = m("rig_body_collar", "#F5F3E8", rough=1.0)
+    fur_low = m("rig_pelvis_fur", "#F5F3E8", rough=1.0)
     scarf_m = m("rig_body_scarf", v["scarf"], rough=0.95)
     parts = []
     girth = 1.18 if santa else 1.0
     # ---- legs: thighs (pivot hip) and shins with boots (pivot knee)
+    boot_hex = v.get("boots") or ("#2A2226" if santa else "#3A2C28")
+    tall_boots = bool(v.get("boots"))
     for side, sx in (("l", 1), ("r", -1)):
         thigh = m(f"rig_leg{side}_trousers", v["trousers"])
         shin = m(f"rig_shin{side}_trousers", v["trousers"])
-        boot = m(f"rig_shin{side}_boot", "#2A2226" if santa else "#3A2C28")
-        sole = m(f"rig_shin{side}_sole", "#1E1A1C")
+        boot = m(f"rig_shin{side}_boot", boot_hex, rough=0.7)
+        sole = m(f"rig_shin{side}_sole", "#1E1A1C" if not tall_boots else "#C9C2BC")
         cuff = m(f"rig_shin{side}_cuff", "#F5F3E8", rough=1.0)
-        parts.append(dt.cylinder(f"v_thigh{side}", 0.072, HIP - KNEE + 0.02, (sx * 0.09, 0, KNEE + (HIP - KNEE) / 2), thigh, col, sides=8))
-        parts.append(dt.cylinder(f"v_shin{side}", 0.066, KNEE - 0.1, (sx * 0.09, 0, 0.1 + (KNEE - 0.1) / 2), shin, col, sides=8))
-        parts.append(dt.box(f"v_boot{side}", (0.14, 0.21, 0.12), (sx * 0.09, -0.03, 0.075), boot, col, bev=0.03, seg=2))
+        parts.append(dt.cylinder(f"v_thigh{side}", 0.07, HIP - KNEE + 0.04, (sx * 0.09, 0, KNEE + (HIP - KNEE) / 2 + 0.01), thigh, col, sides=10, smooth=True))
+        parts.append(dt.cylinder(f"v_shin{side}", 0.064, KNEE - 0.06, (sx * 0.09, 0, 0.1 + (KNEE - 0.1) / 2), shin, col, sides=10, smooth=True))
+        if tall_boots:
+            parts.append(dt.cylinder(f"v_bootleg{side}", 0.072, 0.17, (sx * 0.09, 0, 0.13), boot, col, sides=10, smooth=True))
+            parts.append(dt.box(f"v_boot{side}", (0.14, 0.21, 0.1), (sx * 0.09, -0.03, 0.06), boot, col, bev=0.035, seg=2))
+            parts.append(dt.blob(f"v_bootfur{side}", (0.085, 0.085, 0.035), (sx * 0.09, 0, 0.215), m(f"rig_shin{side}_bootfur", "#FFFFFF", rough=1.0), col, subdiv=2, seed=2, jitter=0.15))
+        else:
+            parts.append(dt.box(f"v_boot{side}", (0.14, 0.21, 0.12), (sx * 0.09, -0.03, 0.075), boot, col, bev=0.03, seg=2))
+            parts.append(dt.cylinder(f"v_cuff{side}", 0.084, 0.045, (sx * 0.09, 0, 0.145), cuff, col, sides=8, smooth=True))
         parts.append(dt.box(f"v_sole{side}", (0.15, 0.22, 0.03), (sx * 0.09, -0.03, 0.015), sole, col, bev=0.0))
-        parts.append(dt.cylinder(f"v_cuff{side}", 0.084, 0.045, (sx * 0.09, 0, 0.145), cuff, col, sides=8, smooth=True))
-    # ---- coat (bell), hem, placket, buttons, pockets, collar
-    hem_z = 0.26 if v.get("long_coat") else 0.32
-    height = 0.82 - hem_z
-    parts.append(dt.cylinder("v_coat", 0.26 * girth, height, (0, 0, hem_z + height / 2), body, col, sides=12, radius_top=0.17 * (1.05 if santa else 1), smooth=True))
-    parts.append(dt.cylinder("v_hem", 0.268 * girth, 0.06, (0, 0, hem_z + 0.025), trim if not santa else fur, col, sides=12, smooth=True))
-    if santa:
-        parts.append(dt.cylinder("v_belt", 0.245 * girth, 0.07, (0, 0, 0.5), m("rig_body_belt", "#1E1A1C"), col, sides=12, smooth=True))
-        parts.append(dt.box("v_buckle", (0.12, 0.03, 0.08), (0, -0.29, 0.5), m("rig_body_buckle", "#E2B45A", rough=0.3, metallic=0.7), col, bev=0.0))
-        parts.append(dt.box("v_furline", (0.06, 0.03, 0.42), (0, -0.27, 0.5), fur, col, rot=(-12, 0, 0), bev=0.0))
+    # ---- torso: lower coat on the pelvis bone, upper coat on the chest (bends at the waist)
+    top_r = 0.17 * (1.05 if santa else 1)
+    if v.get("skirt"):
+        # waist-length fluffy jacket over a flared skirt
+        hem_z = 0.47
+        sk = m("rig_skirt_skirt", v["skirt"], rough=0.85)
+        parts.append(dt.cylinder("v_skirt", 0.27, 0.22, (0, 0, 0.36), sk, col, sides=14, radius_top=0.19, smooth=True))
+        parts.append(dt.cylinder("v_skirthem", 0.275, 0.025, (0, 0, 0.26), m("rig_skirt_hem", dt.mix_hex(v["skirt"], "#182336", 0.35)), col, sides=14, smooth=True))
+        parts.append(dt.cylinder("v_hips", 0.2, 0.1, (0, 0, 0.46), low, col, sides=12, smooth=True))
     else:
-        parts.append(dt.box("v_placket", (0.035, 0.02, 0.42), (0, -0.215, 0.56), trim, col, rot=(-10, 0, 0), bev=0.0))
+        hem_z = 0.26 if v.get("long_coat") else 0.32
+        r_at = lambda z: 0.26 * girth + (top_r - 0.26 * girth) * (z - hem_z) / (0.82 - hem_z)
+        parts.append(dt.cylinder("v_coatlow", 0.26 * girth, WAIST - hem_z + 0.02, (0, 0, hem_z + (WAIST - hem_z + 0.02) / 2), low, col, sides=12, radius_top=r_at(WAIST + 0.02), smooth=True))
+        parts.append(dt.cylinder("v_hem", 0.268 * girth, 0.06, (0, 0, hem_z + 0.025), trim_low if not santa else fur_low, col, sides=12, smooth=True))
+    if fur_coat:
+        # pink fur jacket: soft bumpy body, big fluffy collar, cuffs and hem
+        body = dt.blob("v_coatup", (0.215, 0.2, 0.2), (0, 0, 0.64), up, col, subdiv=3, seed=7, jitter=0.03)
+        parts.append(body)
+        for i in range(10):
+            a = i / 10 * math.tau
+            parts.append(dt.blob(f"v_fluffhem{i}", (0.065, 0.065, 0.05), (math.cos(a) * 0.2, math.sin(a) * 0.19, hem_z + 0.02), m("rig_pelvis_coatfur", dt.mix_hex(coat, "#FFFFFF", 0.35), rough=1.0), col, subdiv=1, seed=i, jitter=0.2))
+        parts.append(dt.blob("v_furcollar", (0.2, 0.19, 0.07), (0, 0, 0.8), m("rig_body_coatfur", dt.mix_hex(coat, "#FFFFFF", 0.35), rough=1.0), col, subdiv=2, seed=3, jitter=0.12))
+        for i, (sx, z) in enumerate(((0.0, 0.56), (0.0, 0.67))):
+            parts.append(dt.blob(f"v_button{i}", (0.022, 0.012, 0.022), (sx, -0.205, z), m("rig_body_button", "#FFFFFF", rough=0.3), col, subdiv=1))
+    else:
+        r_at = lambda z: 0.26 * girth + (top_r - 0.26 * girth) * (z - (0.26 if v.get("long_coat") else 0.32)) / (0.82 - (0.26 if v.get("long_coat") else 0.32))
+        parts.append(dt.cylinder("v_coatup", r_at(WAIST), 0.82 - WAIST, (0, 0, WAIST + (0.82 - WAIST) / 2), up, col, sides=12, radius_top=top_r, smooth=True))
+    if santa:
+        parts.append(dt.cylinder("v_belt", 0.245 * girth, 0.07, (0, 0, 0.5), m("rig_pelvis_belt", "#1E1A1C"), col, sides=12, smooth=True))
+        parts.append(dt.box("v_buckle", (0.12, 0.03, 0.08), (0, -0.29, 0.5), m("rig_pelvis_buckle", "#E2B45A", rough=0.3, metallic=0.7), col, bev=0.0))
+        parts.append(dt.box("v_furline", (0.06, 0.03, 0.26), (0, -0.25, 0.64), fur, col, rot=(-12, 0, 0), bev=0.0))
+        parts.append(dt.box("v_furline_low", (0.06, 0.03, 0.2), (0, -0.29, 0.38), fur_low, col, rot=(-12, 0, 0), bev=0.0))
+    elif not fur_coat:
+        parts.append(dt.box("v_placket", (0.035, 0.02, 0.27), (0, -0.2, 0.64), trim_up, col, rot=(-10, 0, 0), bev=0.0))
+        parts.append(dt.box("v_placket_low", (0.035, 0.02, 0.16), (0, -0.235, 0.42), trim_low, col, rot=(-10, 0, 0), bev=0.0))
         for i, z in enumerate((0.47, 0.58, 0.69)):
             parts.append(dt.blob(f"v_button{i}", (0.02, 0.012, 0.02), (0.035, -0.236 + (z - 0.47) * 0.17, z),
-                                 m("rig_body_button", "#BA9459", rough=0.5, metallic=0.4), col, subdiv=1))
+                                 m("rig_pelvis_button" if z < WAIST else "rig_body_button", "#BA9459", rough=0.5, metallic=0.4), col, subdiv=1))
         for i, sx in enumerate((-0.13, 0.13)):
-            parts.append(dt.box(f"v_pocket{i}", (0.09, 0.02, 0.07), (sx, -0.235, 0.43), trim, col, rot=(-12, 0, sx * -60), bev=0.0))
-    parts.append(dt.cylinder("v_collar", 0.19, 0.06, (0, 0, 0.79), fur, col, sides=12, smooth=True))
+            parts.append(dt.box(f"v_pocket{i}", (0.09, 0.02, 0.07), (sx, -0.235, 0.43), trim_low, col, rot=(-12, 0, sx * -60), bev=0.0))
+    if not fur_coat:
+        parts.append(dt.cylinder("v_collar", 0.19, 0.06, (0, 0, 0.79), fur, col, sides=12, smooth=True))
     if v.get("shawl"):
         parts.append(dt.cylinder("v_shawl", 0.24, 0.16, (0, 0, 0.74), scarf_m, col, sides=12, radius_top=0.16, smooth=True))
-    elif not santa:
+    elif not santa and not fur_coat:
         parts.append(dt.cylinder("v_scarf", 0.175, 0.075, (0, 0, 0.835), scarf_m, col, sides=12, smooth=True))
         parts.append(dt.box("v_scarf_t1", (0.075, 0.035, 0.24), (0.075, -0.18, 0.68), scarf_m, col, rot=(10, 0, -8), bev=0.012, seg=1))
         parts.append(dt.box("v_scarf_t2", (0.07, 0.035, 0.18), (0.125, -0.165, 0.71), scarf_m, col, rot=(14, 0, 12), bev=0.012, seg=1))
-    # ---- arms (pivot shoulder): sleeve, cuff, mitten + thumb
+    # ---- arms: upper arm (pivot shoulder) and forearm with cuff + mitten (pivot elbow)
     for side, sx in (("l", 1), ("r", -1)):
-        sleeve = m(f"rig_arm{side}_sleeve", coat, rough=0.9)
-        mit = m(f"rig_arm{side}_mitten", "#F5F3E8" if santa else v["scarf"])
-        parts.append(dt.cylinder(f"v_arm{side}", 0.055, 0.34, (sx * 0.235 * (1.06 if santa else 1), 0, SHOULDER - 0.165), sleeve, col, sides=8,
-                                 rot=(0, sx * -12, 0), radius_top=0.062, smooth=True))
-        parts.append(dt.cylinder(f"v_armcuff{side}", 0.066, 0.045, (sx * 0.27, 0, SHOULDER - 0.32), m(f"rig_arm{side}_cuff", "#F5F3E8"), col,
-                                 sides=8, rot=(0, sx * -12, 0), smooth=True))
-        parts.append(dt.blob(f"v_mitten{side}", (0.06, 0.055, 0.07), (sx * 0.28, 0, SHOULDER - 0.38), mit, col, subdiv=1))
-        parts.append(dt.blob(f"v_thumb{side}", (0.022, 0.022, 0.03), (sx * 0.26, -0.045, SHOULDER - 0.36), mit, col, subdiv=1))
+        ax = sx * 0.235 * (1.06 if santa else 1)
+        sleeve_u = m(f"rig_arm{side}_sleeve", coat, rough=0.9)
+        sleeve_f = m(f"rig_forearm{side}_sleeve", coat, rough=0.9)
+        mit = m(f"rig_forearm{side}_mitten", "#F5F3E8" if santa else v["scarf"])
+        parts.append(dt.blob(f"v_shoulder{side}", (0.07, 0.07, 0.07), (ax - sx * 0.01, 0, SHOULDER - 0.01), sleeve_u, col, subdiv=2))
+        parts.append(dt.cylinder(f"v_arm{side}", 0.058, SHOULDER - ELBOW + 0.03, (ax, 0, (SHOULDER + ELBOW) / 2), sleeve_u, col, sides=10, radius_top=0.064, smooth=True))
+        parts.append(dt.blob(f"v_elbow{side}", (0.058, 0.058, 0.05), (ax, 0, ELBOW), sleeve_f, col, subdiv=2))
+        parts.append(dt.cylinder(f"v_fore{side}", 0.054, ELBOW - 0.43, (ax + sx * 0.01, 0, (ELBOW + 0.43) / 2), sleeve_f, col, sides=10, radius_top=0.057, smooth=True))
+        cuff_m = m(f"rig_forearm{side}_cuff", dt.mix_hex(coat, "#FFFFFF", 0.35) if fur_coat else "#F5F3E8", rough=1.0)
+        if fur_coat:
+            parts.append(dt.blob(f"v_armcuff{side}", (0.075, 0.075, 0.04), (ax + sx * 0.012, 0, 0.44), cuff_m, col, subdiv=2, seed=5, jitter=0.15))
+        else:
+            parts.append(dt.cylinder(f"v_armcuff{side}", 0.066, 0.045, (ax + sx * 0.012, 0, 0.44), cuff_m, col, sides=8, smooth=True))
+        parts.append(dt.blob(f"v_mitten{side}", (0.058, 0.052, 0.068), (ax + sx * 0.015, 0, 0.38), mit, col, subdiv=2))
+        parts.append(dt.blob(f"v_thumb{side}", (0.021, 0.021, 0.03), (ax - sx * 0.005, -0.045, 0.4), mit, col, subdiv=1))
+    if v.get("shovel"):
+        wood = m("rig_forearmr_handle", "#8A6A50", rough=0.8)
+        blade = m("rig_forearmr_blade", "#4F6E8E", rough=0.5, metallic=0.3)
+        hx = -0.25
+        a = (hx, -0.02, 0.39)
+        b = (hx + 0.06, -0.42, 0.06)
+        from village import _tapered
+        parts.append(_tapered("v_shovel_handle", 0.016, 0.016, a, b, wood, col, sides=6))
+        parts.append(dt.box("v_shovel_grip", (0.09, 0.025, 0.025), (hx, -0.01, 0.43), wood, col, bev=0.0))
+        parts.append(dt.box("v_shovel_blade", (0.2, 0.17, 0.025), (hx + 0.06, -0.5, 0.04), blade, col, rot=(-15, 0, 0), bev=0.0))
+        parts.append(dt.box("v_shovel_snow", (0.16, 0.12, 0.03), (hx + 0.06, -0.5, 0.065), m("rig_forearmr_snow", "#DCE7F1", rough=1.0), col, rot=(-15, 0, 0), bev=0.0, smooth=True))
     # ---- head (pivot neck): chibi-sized
     skin_m = m("rig_head_skin", SKIN[v["skin"]], rough=0.8)
     hstyle, hcol = v["hair"]
     hair_m = m("rig_head_hair", HAIR[hcol], rough=0.85)
+    long_m = m("rig_hair_hair", HAIR[hcol], rough=0.85)  # secondary bone: swings and trails
     hc = NECK + 0.17
     parts.append(dt.blob("v_head", (0.19, 0.18, 0.18), (0, 0, hc), skin_m, col, subdiv=3))
     for i, sx in enumerate((-0.065, 0.065)):
@@ -113,24 +175,33 @@ def build_person(col, v, key, santa=False):
         beard = m("rig_head_beard", "#F2EEE6", rough=1.0)
         parts.append(dt.blob("v_beard", (0.17 if santa else 0.13, 0.1, 0.17 if santa else 0.1), (0, -0.12, hc - (0.14 if santa else 0.09)), beard, col, subdiv=2, seed=3, jitter=0.06))
         parts.append(dt.blob("v_moustache", (0.09, 0.04, 0.03), (0, -0.175, hc - 0.04), beard, col, subdiv=1))
-    # ---- hair styles (owner request: long hair characters)
-    if hstyle in ("long", "braids", "ponytail", "bun", "short"):
+    # ---- hair styles: cap and fringe ride the head; long parts hang from the crown on the hair bone
+    if hstyle in ("long", "straight", "braids", "ponytail", "bun", "short"):
         parts.append(dt.blob("v_haircap", (0.2, 0.195, 0.14), (0, 0.02, hc + 0.07), hair_m, col, subdiv=2))
-        parts.append(dt.blob("v_fringe", (0.16, 0.06, 0.05), (0, -0.13, hc + 0.1), hair_m, col, subdiv=1))
+        if hstyle == "straight":
+            parts.append(dt.box("v_bangs", (0.3, 0.07, 0.07), (0, -0.14, hc + 0.1), hair_m, col, bev=0.03, seg=2, smooth=True))
+        else:
+            parts.append(dt.blob("v_fringe", (0.16, 0.06, 0.05), (0, -0.13, hc + 0.1), hair_m, col, subdiv=1))
     if hstyle == "long":
-        parts.append(dt.blob("v_hairback", (0.19, 0.1, 0.33), (0, 0.11, hc - 0.16), hair_m, col, subdiv=2, seed=11, jitter=0.04))
+        parts.append(dt.blob("v_hairback", (0.19, 0.1, 0.33), (0, 0.11, hc - 0.16), long_m, col, subdiv=2, seed=11, jitter=0.04))
         for i, sx in enumerate((-0.165, 0.165)):
-            parts.append(dt.blob(f"v_lock{i}", (0.06, 0.07, 0.24), (sx, 0.0, hc - 0.12), hair_m, col, subdiv=2))
+            parts.append(dt.blob(f"v_lock{i}", (0.06, 0.07, 0.24), (sx, 0.0, hc - 0.12), long_m, col, subdiv=2))
+    elif hstyle == "straight":
+        # long straight hair to the waist, side curtains framing the face
+        parts.append(dt.blob("v_hairback", (0.2, 0.085, 0.44), (0, 0.1, hc - 0.25), long_m, col, subdiv=3, seed=12, jitter=0.01))
+        parts.append(dt.box("v_hairends", (0.3, 0.06, 0.05), (0, 0.11, hc - 0.66), long_m, col, bev=0.02, seg=2, smooth=True))
+        for i, sx in enumerate((-0.168, 0.168)):
+            parts.append(dt.blob(f"v_curtain{i}", (0.05, 0.06, 0.34), (sx, -0.035, hc - 0.2), long_m, col, subdiv=2))
     elif hstyle == "braids":
-        ribbon = m("rig_head_ribbon", "#A54B46")
+        ribbon = m("rig_hair_ribbon", "#A54B46")
         for i, sx in enumerate((-0.16, 0.16)):
             for k in range(5):
-                parts.append(dt.blob(f"v_braid{i}_{k}", (0.05, 0.05, 0.055), (sx * (1.12 - k * 0.04), 0.06 - k * 0.035, hc - 0.08 - k * 0.085), hair_m, col, subdiv=1))
+                parts.append(dt.blob(f"v_braid{i}_{k}", (0.05, 0.05, 0.055), (sx * (1.12 - k * 0.04), 0.06 - k * 0.035, hc - 0.08 - k * 0.085), long_m, col, subdiv=1))
             parts.append(dt.blob(f"v_ribbon{i}", (0.045, 0.02, 0.03), (sx * 0.95, -0.1, hc - 0.48), ribbon, col, subdiv=1))
-            parts.append(dt.blob(f"v_tip{i}", (0.035, 0.035, 0.05), (sx * 0.93, -0.1, hc - 0.53), hair_m, col, subdiv=1))
+            parts.append(dt.blob(f"v_tip{i}", (0.035, 0.035, 0.05), (sx * 0.93, -0.1, hc - 0.53), long_m, col, subdiv=1))
     elif hstyle == "ponytail":
         parts.append(dt.blob("v_tie", (0.04, 0.04, 0.04), (0, 0.18, hc + 0.06), m("rig_head_ribbon", "#E2A447"), col, subdiv=1))
-        parts.append(dt.blob("v_tail", (0.07, 0.08, 0.22), (0, 0.24, hc - 0.1), hair_m, col, subdiv=2, seed=5, jitter=0.05))
+        parts.append(dt.blob("v_tail", (0.07, 0.08, 0.22), (0, 0.24, hc - 0.1), long_m, col, subdiv=2, seed=5, jitter=0.05))
     elif hstyle == "bun":
         parts.append(dt.blob("v_bun", (0.08, 0.08, 0.08), (0, 0.1, hc + 0.18), hair_m, col, subdiv=1))
     # ---- hats
@@ -139,8 +210,8 @@ def build_person(col, v, key, santa=False):
     if santa:
         red = m("rig_head_santahat", "#B8423A")
         parts.append(dt.cylinder("v_hat", 0.2, 0.34, (0, 0.04, hc + 0.27), red, col, sides=10, radius_top=0.03, rot=(14, 0, 0)))
-        parts.append(dt.cylinder("v_hatfur", 0.21, 0.07, (0, 0, hc + 0.12), fur, col, sides=12, smooth=True))
-        parts.append(dt.blob("v_pom", (0.06, 0.06, 0.06), (0, 0.0, hc + 0.45), fur, col, subdiv=1))
+        parts.append(dt.cylinder("v_hatfur", 0.21, 0.07, (0, 0, hc + 0.12), m("rig_head_fur", "#F5F3E8", rough=1.0), col, sides=12, smooth=True))
+        parts.append(dt.blob("v_pom", (0.06, 0.06, 0.06), (0, 0.0, hc + 0.45), m("rig_head_fur", "#F5F3E8", rough=1.0), col, subdiv=1))
         top = hc + 0.45
     elif kind == "beanie":
         hm = m("rig_head_hat", hatc, rough=0.95)
@@ -154,10 +225,20 @@ def build_person(col, v, key, santa=False):
         parts.append(dt.octa("v_beret_tip", 0.025, (0.03, 0.02, hc + 0.22), hm, col))
         top = hc + 0.24
     elif kind == "earmuffs":
-        hm = m("rig_head_hat", hatc, rough=0.95)
+        hm = m("rig_head_hat", hatc, rough=1.0)
+        wool = v.get("fur_coat", False)
         for i, sx in enumerate((-0.19, 0.19)):
-            parts.append(dt.blob(f"v_muff{i}", (0.04, 0.065, 0.065), (sx, 0.01, hc), hm, col, subdiv=1))
-        parts.append(dt.cylinder("v_muffband", 0.19, 0.025, (0, 0.01, hc + 0.02), hm, col, sides=12, rot=(90, 0, 90)))
+            if wool:
+                parts.append(dt.blob(f"v_muff{i}", (0.055, 0.08, 0.08), (sx * 1.02, 0.01, hc), hm, col, subdiv=2, seed=i + 4, jitter=0.12))
+            else:
+                parts.append(dt.blob(f"v_muff{i}", (0.04, 0.065, 0.065), (sx, 0.01, hc), hm, col, subdiv=1))
+        # headband: an arc over the hair (a flat disc used to cut through the hair cap)
+        from mathutils import Vector
+        from village import _tapered
+        r_band = 0.232
+        arc = [Vector((math.cos(math.radians(d)) * r_band * 0.86, 0.015, hc + 0.02 + math.sin(math.radians(d)) * r_band)) for d in range(0, 181, 20)]
+        for k in range(len(arc) - 1):
+            parts.append(_tapered(f"v_muffband{k}", 0.022 if wool else 0.017, 0.022 if wool else 0.017, arc[k], arc[k + 1], hm, col, sides=6))
         top = hc + 0.26
     elif kind == "bowler":
         hm = m("rig_head_hat", hatc, rough=0.95)
@@ -178,7 +259,7 @@ def villager(variant):
 
     def fn(col):
         parts, top = build_person(col, v, variant)
-        return parts, [], [((0.6, -0.9, 1.0), 6, 0.2)], {"footprint": [1, 1], "tri_budget": [150, 2000], "ground_radius": 0.8, "height": round(top, 3)}
+        return parts, [], [((0.6, -0.9, 1.0), 6, 0.2)], {"footprint": [1, 1], "tri_budget": [150, 3800], "ground_radius": 0.8, "height": round(top, 3)}
 
     return fn
 
@@ -186,7 +267,7 @@ def villager(variant):
 def santa(col):
     v = dict(coat="#B8423A", scarf="#F5F3E8", hat=("santa", None), hair=("none", "white"), trousers="#B8423A", skin="light")
     parts, top = build_person(col, v, "santa", santa=True)
-    return parts, [], [((0.6, -0.9, 1.0), 6, 0.2)], {"footprint": [1, 1], "tri_budget": [150, 1800], "ground_radius": 0.8, "height": round(top, 3)}
+    return parts, [], [((0.6, -0.9, 1.0), 6, 0.2)], {"footprint": [1, 1], "tri_budget": [150, 2400], "ground_radius": 0.8, "height": round(top, 3)}
 
 
 FAMILIES = {"villager": {k: (f"Villager {k.upper()}", villager(k)) for k in VARIANTS}, "santa": {"a": ("Santa", santa)}}

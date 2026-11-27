@@ -108,7 +108,7 @@ async function boot(onLost: LostHandler): Promise<void> {
       time = timeBase + simTime;
       scene.update(time, hud.reducedMotion);
     },
-    render(_alpha, frameDt) {
+    render(alpha, frameDt) {
       controls.update(frameDt);
       weather.reducedMotion = hud.reducedMotion;
       drift.update(frameDt, hud.ambient, hud.reducedMotion);
@@ -118,7 +118,7 @@ async function boot(onLost: LostHandler): Promise<void> {
       const wide = 0.95 / Math.min(0.95, camera.current.zoom);
       renderer.frame.setVec('fogParams', 14 * wide, 23 * wide, 1 / 2048, 0);
       weather.extent[0] = weather.extent[2] = 15 * wide;
-      scene.extract(camera.current.x, camera.current.z);
+      scene.extract(camera.current.x, camera.current.z, alpha);
       // name tags above every villager and Santa, projected after the camera moved this frame
       if (life) updateNameTags(life.tags, scene.c, camera, canvas.clientWidth, canvas.clientHeight, hud.worldLabels, labelPool);
       hud.update(frameDt);

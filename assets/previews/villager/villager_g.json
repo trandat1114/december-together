@@ -2,57 +2,59 @@
   "id": "villager_g",
   "title": "Villager G",
   "family": "villager",
-  "triangles": 1856,
+  "triangles": 3816,
   "bounds_blender_zup": {
     "min": [
-      -0.339,
+      -0.323,
       -0.268,
       0.0
     ],
     "max": [
-      0.339,
+      0.325,
       0.268,
-      1.335
+      1.298
     ]
   },
   "size": [
-    0.678,
+    0.648,
     0.536,
-    1.335
+    1.298
   ],
   "sockets": [],
   "materials": [
-    "rig_arml_cuff_g",
-    "rig_arml_mitten_g",
     "rig_arml_sleeve_g",
-    "rig_armr_cuff_g",
-    "rig_armr_mitten_g",
     "rig_armr_sleeve_g",
     "rig_body_button_g",
     "rig_body_coat_g",
-    "rig_body_collar_g",
-    "rig_body_scarf_g",
-    "rig_body_trim_g",
+    "rig_body_coatfur_g",
+    "rig_forearml_cuff_g",
+    "rig_forearml_mitten_g",
+    "rig_forearml_sleeve_g",
+    "rig_forearmr_cuff_g",
+    "rig_forearmr_mitten_g",
+    "rig_forearmr_sleeve_g",
+    "rig_hair_hair_g",
     "rig_head_cheek_g",
     "rig_head_eyes_g",
     "rig_head_hair_g",
     "rig_head_hat_g",
-    "rig_head_hatcuff_g",
     "rig_head_mouth_g",
-    "rig_head_pom_g",
-    "rig_head_ribbon_g",
     "rig_head_shine_g",
     "rig_head_skin_g",
     "rig_legl_trousers_g",
     "rig_legr_trousers_g",
+    "rig_pelvis_coat_g",
+    "rig_pelvis_coatfur_g",
     "rig_shinl_boot_g",
-    "rig_shinl_cuff_g",
+    "rig_shinl_bootfur_g",
     "rig_shinl_sole_g",
     "rig_shinl_trousers_g",
     "rig_shinr_boot_g",
-    "rig_shinr_cuff_g",
+    "rig_shinr_bootfur_g",
     "rig_shinr_sole_g",
-    "rig_shinr_trousers_g"
+    "rig_shinr_trousers_g",
+    "rig_skirt_hem_g",
+    "rig_skirt_skirt_g"
   ],
   "blender": "5.3.0",
   "footprint": [
@@ -61,10 +63,10 @@
   ],
   "tri_budget": [
     150,
-    2000
+    3800
   ],
   "ground_radius": 0.8,
-  "height": 1.33,
-  "glb_bytes": 85784,
-  "glb_sha256": "c59218e7d36357906ec4cfe3a509047ca8313269e3ee0046435af1ab19552270"
+  "height": 1.29,
+  "glb_bytes": 117972,
+  "glb_sha256": "79b4a6554cc7b3afbf3f5c5ca05196ce4f83187661c714c224fe3aa1148a46d1"
 }

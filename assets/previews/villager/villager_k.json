@@ -1,0 +1,77 @@
+{
+  "id": "villager_k",
+  "title": "Villager K",
+  "family": "villager",
+  "triangles": 2248,
+  "bounds_blender_zup": {
+    "min": [
+      -0.313,
+      -0.585,
+      0.0
+    ],
+    "max": [
+      0.313,
+      0.268,
+      1.335
+    ]
+  },
+  "size": [
+    0.626,
+    0.853,
+    1.335
+  ],
+  "sockets": [],
+  "materials": [
+    "rig_arml_sleeve_k",
+    "rig_armr_sleeve_k",
+    "rig_body_button_k",
+    "rig_body_coat_k",
+    "rig_body_collar_k",
+    "rig_body_scarf_k",
+    "rig_body_trim_k",
+    "rig_forearml_cuff_k",
+    "rig_forearml_mitten_k",
+    "rig_forearml_sleeve_k",
+    "rig_forearmr_blade_k",
+    "rig_forearmr_cuff_k",
+    "rig_forearmr_handle_k",
+    "rig_forearmr_mitten_k",
+    "rig_forearmr_sleeve_k",
+    "rig_forearmr_snow_k",
+    "rig_head_cheek_k",
+    "rig_head_eyes_k",
+    "rig_head_hair_k",
+    "rig_head_hat_k",
+    "rig_head_hatcuff_k",
+    "rig_head_mouth_k",
+    "rig_head_pom_k",
+    "rig_head_shine_k",
+    "rig_head_skin_k",
+    "rig_legl_trousers_k",
+    "rig_legr_trousers_k",
+    "rig_pelvis_button_k",
+    "rig_pelvis_coat_k",
+    "rig_pelvis_trim_k",
+    "rig_shinl_boot_k",
+    "rig_shinl_cuff_k",
+    "rig_shinl_sole_k",
+    "rig_shinl_trousers_k",
+    "rig_shinr_boot_k",
+    "rig_shinr_cuff_k",
+    "rig_shinr_sole_k",
+    "rig_shinr_trousers_k"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    150,
+    3800
+  ],
+  "ground_radius": 0.8,
+  "height": 1.33,
+  "glb_bytes": 89536,
+  "glb_sha256": "a2ed494be9a0ae1a33f917382b95bb85fb0b5c25a8bed650ea9dfec356a52d14"
+}

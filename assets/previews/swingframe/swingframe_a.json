@@ -1,0 +1,43 @@
+{
+  "id": "swingframe_a",
+  "title": "Swing frame",
+  "family": "swingframe",
+  "triangles": 656,
+  "bounds_blender_zup": {
+    "min": [
+      -1.6,
+      -0.713,
+      -0.017
+    ],
+    "max": [
+      1.6,
+      0.713,
+      2.1
+    ]
+  },
+  "size": [
+    3.2,
+    1.427,
+    2.117
+  ],
+  "sockets": [],
+  "materials": [
+    "metal_black",
+    "snow",
+    "snow_trodden",
+    "wood_swing_post",
+    "wood_swing_red"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    3,
+    2
+  ],
+  "tri_budget": [
+    80,
+    1200
+  ],
+  "ground_radius": 1.6,
+  "glb_bytes": 27744,
+  "glb_sha256": "af4db0553b026efc4a991526235e5314657f3f69bea10885d813a11876845d94"
+}

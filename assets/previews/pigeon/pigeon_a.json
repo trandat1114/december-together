@@ -1,0 +1,53 @@
+{
+  "id": "pigeon_a",
+  "title": "Pigeon",
+  "family": "pigeon",
+  "triangles": 736,
+  "bounds_blender_zup": {
+    "min": [
+      -0.28,
+      -0.58,
+      0.012
+    ],
+    "max": [
+      0.28,
+      0.661,
+      1.12
+    ]
+  },
+  "size": [
+    0.56,
+    1.241,
+    1.108
+  ],
+  "sockets": [],
+  "materials": [
+    "rig_arml_pigeon",
+    "rig_arml_pigeon_bar",
+    "rig_armr_pigeon",
+    "rig_armr_pigeon_bar",
+    "rig_body_pigeon",
+    "rig_body_pigeon_band",
+    "rig_body_pigeon_dark",
+    "rig_head_pigeon",
+    "rig_head_pigeon_beak",
+    "rig_head_pigeon_cere",
+    "rig_head_pigeon_eye",
+    "rig_head_pigeon_neck",
+    "rig_head_pigeon_neck2",
+    "rig_legl_pigeon",
+    "rig_legr_pigeon"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    60,
+    1200
+  ],
+  "ground_radius": 0.4,
+  "glb_bytes": 36472,
+  "glb_sha256": "b7869e995ef3d9b5127216482a3260e009c5aa8beca35758938d6eac4dac79be"
+}

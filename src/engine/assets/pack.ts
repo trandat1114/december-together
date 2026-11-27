@@ -22,6 +22,11 @@ export const MATERIAL_CLASS = {
   RIG_ARM_R: 21,
   RIG_SHIN_L: 22,
   RIG_SHIN_R: 23,
+  RIG_PELVIS: 24,
+  RIG_FOREARM_L: 25,
+  RIG_FOREARM_R: 26,
+  RIG_HAIR: 27,
+  RIG_SKIRT: 28,
 } as const;
 
 const RIG_PARTS: Record<string, number> = {
@@ -33,6 +38,11 @@ const RIG_PARTS: Record<string, number> = {
   armr: MATERIAL_CLASS.RIG_ARM_R,
   shinl: MATERIAL_CLASS.RIG_SHIN_L,
   shinr: MATERIAL_CLASS.RIG_SHIN_R,
+  pelvis: MATERIAL_CLASS.RIG_PELVIS,
+  forearml: MATERIAL_CLASS.RIG_FOREARM_L,
+  forearmr: MATERIAL_CLASS.RIG_FOREARM_R,
+  hair: MATERIAL_CLASS.RIG_HAIR,
+  skirt: MATERIAL_CLASS.RIG_SKIRT,
 };
 
 export interface Socket {
@@ -157,7 +167,7 @@ function srgb8(linear: number): number {
 function materialClass(name: string): number {
   const lower = name.toLowerCase();
   // rig_<part>_<anything>: villager parts; checked first because the suffix may name a fabric or colour
-  const rig = /^rig_(body|head|legl|legr|arml|armr|shinl|shinr)(_|$)/.exec(lower);
+  const rig = /^rig_(body|head|legl|legr|arml|armr|shinl|shinr|pelvis|forearml|forearmr|hair|skirt)(_|$)/.exec(lower);
   if (rig) return RIG_PARTS[rig[1]!]!;
   if (lower.includes('snow')) return MATERIAL_CLASS.SNOW;
   if (lower.includes('ice')) return MATERIAL_CLASS.ICE;
