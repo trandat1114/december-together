@@ -1,0 +1,9 @@
+# Example only; verify versions and local paths before adding to actual config.
+[mcp_servers.blender]
+command = "uvx"
+args = ["mcp-for-blender"]
+[mcp_servers.blender.env]
+DISABLE_TELEMETRY = "true"
+[mcp_servers.playwright]
+command = "npx"
+args = ["-y", "@playwright/mcp@latest"]

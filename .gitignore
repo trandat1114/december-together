@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+.mcp.json
+.claude/settings.local.json
+.codex/config.toml
+*.blend1
+*.blend2
+*.log
+.DS_Store
+Thumbs.db

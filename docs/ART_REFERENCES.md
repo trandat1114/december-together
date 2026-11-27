@@ -1,0 +1,20 @@
+# Visual reference catalog
+
+These links are the references selected in the preceding design discussion. They are not a claim that every URL is currently reachable; open actual images, confirm provenance, and record observed characteristics before using them. Do not commit third-party images without redistribution permission. No purchases required. Use inspiration, not copies.
+
+| ID | Reference | What to study |
+|---|---|---|
+| A1 | [TUNIC official Finji gallery](https://finji.co/games/tunic/) · [Steam screenshots](https://store.steampowered.com/app/553420/TUNIC/) · [SteamDB gallery](https://steamdb.info/app/553420/screenshots/) | Primary quality bar: silhouette, geometry economy, composition, depth, lighting and readability |
+| A2 | [TUNIC screenshot direct](https://d1lss44hh2trtw.cloudfront.net/assets/editorial/2022/03/tunic-xboxscreenshot-3-1920x1080.jpg) · [Forest screenshot direct](https://indiearenabooth.de/assets/media/forest-screenshot.png) | Layered environment and scale; verify image identity before relying on it |
+| A3 | [Andrew Shouldice interview](https://www.thexboxhub.com/the-tunic-interview-an-exclusive-chat-with-polymath-designer-andrew-shouldice/) · [Game Developer article](https://www.gamedeveloper.com/business/how-tunic-weaves-wondrous-unknowable-worlds-inspired-by-inscrutable-nes-manuals) | Artistic choices and world design |
+| B | [Grant Abbitt: Cosy Winter Wonderland](https://bazaar.blendernation.com/listing/creating-a-cosy-winter-wonderland-in-blender-4-a-step-by-step-guide-with-tips-and-tricks/) · [Direct image](https://bazaar.blendernation.com/wp-content/uploads/2023/12/Grant-Abbitt-Creating-a-Cosy-Winter-Wonderland-in-Blender-4-A-Step-by-Step-Guide-with-Tips-and-Tricks.jpg) | Snow silhouettes, blue/amber contrast, lighting and warmth; no tutorial purchase |
+| C | [Winter Cabin Behance](https://www.behance.net/gallery/171200253/3D-Environment-Illustrations) · [Direct image](https://mir-s3-cdn-cf.behance.net/project_modules/fs/5b9eb9171200253.646b42f9a8517.png) | Layered roofs, proportions, architectural detail |
+| D | [Low-poly winter miniature](https://www.behance.net/gallery/94908853/Low-poly-%286-part%29) · [Direct image](https://mir-s3-cdn-cf.behance.net/project_modules/1400/c6740094908853.5e8ad14d6d679.png) | Terrain, tree placement and miniature scale |
+| E | [3D Snow House](https://dribbble.com/shots/20929305-3D-Snow-House) · [Direct image](https://cdn.dribbble.com/userupload/5388782/file/original-3e9a2d0ca51ac3c89202d3a45b787081.png?resize=1080x1080) | Shape language and material contrast |
+| F | [Christmas market](https://shehrozkhalid.artstation.com/projects/ndEY59) · [Easy Blender](https://easyblender.artstation.com/projects) · [Cabin diorama](https://www.artstation.com/artwork/ndYNDO) | Market/plaza composition and props |
+| G | [Winter Village kit](https://leftitrunning.itch.io/winter-village-christmas-market-kit) · [Kenney Holiday Kit](https://kenney.nl/assets/holiday-kit) | Procedural/modular production; verify license before importing any asset |
+| H | [Blender MCP upstream](https://github.com/ahujasid/mcp-for-blender) · [Reference-image demo](https://www.youtube.com/watch?v=FDRb03XPiRo) · [bpy API](https://docs.blender.org/api/current/) · [Blender manual](https://docs.blender.org/manual/en/latest/) | Actual tool workflow; verify current upstream commands and capabilities |
+
+For each reference inspected, record URL, date, actual observations, transferable design rules, things not to copy, affected task/asset and limitations. If unavailable, use the parent gallery or equivalent source and record substitution. Do not claim search snippets are visual inspection. Review TUNIC for principles only, never extract its assets. The goal is original Christmas miniatures, not a TUNIC clone.
+
+Other technical sources: [WebGPU](https://www.w3.org/TR/webgpu/), [WGSL](https://www.w3.org/TR/WGSL/), [glTF](https://www.khronos.org/gltf/), [glTF Transform](https://gltf-transform.dev/), [Claude MCP](https://code.claude.com/docs/en/mcp), [Codex MCP](https://developers.openai.com/codex/mcp/), [Playwright MCP](https://github.com/microsoft/playwright-mcp).
