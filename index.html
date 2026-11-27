@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="December Together — a little warmth in a big internet. A cozy Christmas miniature village." />
+    <meta name="theme-color" content="#182336" />
+    <title>December Together</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style>
+      html, body { margin: 0; height: 100%; background: #182336; overflow: hidden; }
+      #gpu { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; outline: none; }
+      /* Pre-GPU fallback only: shown when WebGPU is unavailable or the device fails. */
+      #fallback { position: fixed; inset: 0; display: none; place-items: center; padding: 24px;
+        color: #F4E9D6; font: 16px/1.5 system-ui, sans-serif; text-align: center; }
+      #fallback.show { display: grid; }
+      #fallback h1 { font-size: 24px; margin: 0 0 8px; font-weight: 600; }
+      #fallback p { max-width: 520px; margin: 0 auto; opacity: .85; }
+      /* Nonvisual accessibility bridge: semantic controls mirrored from the canvas UI. */
+      .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <canvas id="gpu" tabindex="0" aria-label="December Together village scene"></canvas>
+    <div id="fallback" role="alert"><div><h1>December Together needs WebGPU</h1><p id="fallback-msg"></p></div></div>
+    <div id="a11y" class="sr"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
