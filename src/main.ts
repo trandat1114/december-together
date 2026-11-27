@@ -5,7 +5,9 @@ import { CameraControls } from './engine/input/cameraControls';
 import { IsoCamera } from './engine/renderer/camera';
 import { Renderer } from './engine/renderer/renderer';
 import { loadAssets } from './game/assets';
+import { createAudio } from './game/audio';
 import { FirstSnowScene, SCENE_ASSETS, applyBlueHour } from './game/firstSnow';
+import { createHud, type UiTestBridge } from './game/ui/hud';
 
 interface DevBridge {
   ready: boolean;
@@ -16,6 +18,7 @@ interface DevBridge {
   assetErrors?: string[];
   /** Dev-only: place the camera for deterministic screenshots (numbers only, no eval). */
   setView?: (x: number, z: number, zoom: number) => void;
+  ui?: UiTestBridge;
 }
 const bridge: DevBridge = { ready: false };
 (window as unknown as { __dt: DevBridge }).__dt = bridge;
@@ -34,6 +37,14 @@ async function boot(): Promise<void> {
   const weather = new WeatherEffects(renderer);
   renderer.addContributor(weather);
   applyBlueHour(renderer);
+  const audio = createAudio();
+  const reducedMotionPreference = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const devUiBridge = import.meta.env.DEV ? (bridge.ui = { widgets: [], ambient: false }) : undefined;
+  const hud = await createHud(renderer, canvas, weather, audio, reducedMotionPreference, devUiBridge);
+  renderer.addOverlay(hud);
+  window.addEventListener('pagehide', (e) => {
+    if (!e.persisted) void hud.dispose(); // keep the HUD alive for back/forward-cache restores
+  });
 
   const assets = await loadAssets(SCENE_ASSETS);
   const scene = new FirstSnowScene(renderer, weather, assets.meshes);
@@ -41,6 +52,7 @@ async function boot(): Promise<void> {
   camera.target.z = camera.current.z = -0.4;
   camera.target.zoom = camera.current.zoom = 1.2;
   const controls = new CameraControls(canvas, camera);
+  controls.shouldIgnore = (x, y) => hud.hitTest(x, y);
 
   const resize = (): void => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -51,8 +63,7 @@ async function boot(): Promise<void> {
   resize();
   new ResizeObserver(resize).observe(canvas);
 
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  weather.reducedMotion = reducedMotion;
+  weather.reducedMotion = hud.reducedMotion;
 
   let frames = 0;
   let time = 0;
@@ -61,12 +72,14 @@ async function boot(): Promise<void> {
   const loop = createFixedLoop({
     update(dt, simTime) {
       time = timeBase + simTime;
-      scene.update(time, reducedMotion);
+      scene.update(time, hud.reducedMotion);
       void dt;
     },
     render(_alpha, frameDt) {
       controls.update(frameDt);
-      camera.update(frameDt, reducedMotion);
+      hud.update(frameDt);
+      weather.reducedMotion = hud.reducedMotion;
+      camera.update(frameDt, hud.reducedMotion);
       weather.update(frameDt, time, camera);
       scene.extract();
       renderer.setCompositeTime(time);
