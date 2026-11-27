@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>December Together benchmark lab</title>
+    <style>
+      :root { color-scheme: dark; font: 14px/1.4 system-ui, sans-serif; }
+      html, body { margin: 0; min-height: 100%; background: #101827; color: #f4e9d6; }
+      body { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(360px, 46vw); gap: 16px; padding: 16px; box-sizing: border-box; }
+      #stage { position: relative; min-height: 420px; border: 1px solid #34435d; background: #182336; }
+      #gpu { width: 100%; height: 100%; min-height: 420px; display: block; }
+      #panel { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+      h1 { font-size: 20px; margin: 0; }
+      p { margin: 0; color: #b9c4d5; }
+      #controls { display: flex; flex-wrap: wrap; gap: 8px; }
+      button { border: 1px solid #dcae4e; border-radius: 4px; padding: 7px 11px; background: #23324a; color: #f4e9d6; cursor: pointer; }
+      button:disabled { opacity: .45; cursor: default; }
+      #progress-label { color: #f6b85d; min-height: 1.4em; }
+      #output { flex: 1; min-height: 360px; max-height: calc(100vh - 180px); overflow: auto; white-space: pre-wrap; margin: 0; padding: 10px; border: 1px solid #34435d; background: #0b111d; color: #d8e2ef; }
+      #fallback { display: none; position: fixed; inset: 0; place-items: center; background: #101827; padding: 20px; text-align: center; }
+      #fallback.show { display: grid; }
+      @media (max-width: 900px) { body { grid-template-columns: 1fr; } #output { max-height: 45vh; } }
+    </style>
+  </head>
+  <body>
+    <section id="stage" aria-label="WebGPU benchmark scene"><canvas id="gpu"></canvas></section>
+    <section id="panel">
+      <h1>December Together benchmark lab</h1>
+      <p>Opt-in developer benchmark. Full run is bounded to about four minutes; Escape or Stop cancels it.</p>
+      <div id="controls">
+        <button id="start" type="button">Start</button>
+        <button id="stop" type="button" disabled>Stop</button>
+        <button id="export-json" type="button">Export JSON</button>
+        <button id="export-csv" type="button">Export CSV</button>
+      </div>
+      <div id="progress-label">loading</div>
+      <pre id="output">Loading WebGPU…</pre>
+    </section>
+    <div id="fallback" role="alert"><div><h1>Benchmark unavailable</h1><p id="fallback-msg"></p></div></div>
+    <script type="module" src="/src/benchmark/main.ts"></script>
+  </body>
+</html>

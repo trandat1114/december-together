@@ -4,6 +4,7 @@ import { GpuUnavailableError, initGpu } from './engine/gpu/device';
 import { CameraControls } from './engine/input/cameraControls';
 import { IsoCamera } from './engine/renderer/camera';
 import { Renderer } from './engine/renderer/renderer';
+import { GpuTimer, Profiler } from './engine/profiler';
 import { loadAssets } from './game/assets';
 import { FirstSnowScene, SCENE_ASSETS, applyBlueHour } from './game/firstSnow';
 
@@ -30,6 +31,9 @@ async function boot(): Promise<void> {
   const canvas = document.getElementById('gpu') as HTMLCanvasElement;
   const gpu = await initGpu(canvas);
   const renderer = new Renderer(gpu);
+  const profiler = new Profiler();
+  const gpuTimer = new GpuTimer(gpu.device, gpu.adapter.timestampQuery);
+  renderer.timer = gpuTimer;
   const camera = new IsoCamera();
   const weather = new WeatherEffects(renderer);
   renderer.addContributor(weather);
@@ -71,9 +75,24 @@ async function boot(): Promise<void> {
       scene.extract();
       renderer.setCompositeTime(time);
       renderer.render(camera, time);
+      if (frameDt > 0) profiler.recordFrame(frameDt * 1000, renderer.lastEncodeMs);
       frames++;
       bridge.frame = frames;
-      bridge.stats = { ...renderer.stats, snow: weather.activeSnowParticles, smoke: weather.activeSmokeParticles, lights: renderer.frame.lightCount };
+      const profile = profiler.snapshot(gpuTimer.snapshot());
+      bridge.stats = {
+        ...renderer.stats,
+        snow: weather.activeSnowParticles,
+        smoke: weather.activeSmokeParticles,
+        lights: renderer.frame.lightCount,
+        fps: profile.avgFps,
+        p50: profile.p50,
+        p95: profile.p95,
+        p99: profile.p99,
+        onePercentLowFps: profile.onePercentLowFps,
+        cpuEncodeMs: profile.cpuEncodeMs,
+        gpu: profile.gpu,
+        allocatedBytesEstimate: profile.allocatedBytesEstimate,
+      };
     },
   });
 
