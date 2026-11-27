@@ -1,0 +1,39 @@
+{
+  "id": "snowball_a",
+  "title": "Snowball",
+  "family": "snowball",
+  "triangles": 20,
+  "bounds_blender_zup": {
+    "min": [
+      -0.063,
+      -0.06,
+      0.0
+    ],
+    "max": [
+      0.063,
+      0.06,
+      0.14
+    ]
+  },
+  "size": [
+    0.125,
+    0.119,
+    0.14
+  ],
+  "sockets": [],
+  "materials": [
+    "snow"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    8,
+    100
+  ],
+  "ground_radius": 0.3,
+  "glb_bytes": 1560,
+  "glb_sha256": "360e6058dc3241d7228b57317200eb6f7cd2962b537251a56802454c9216bf1a"
+}

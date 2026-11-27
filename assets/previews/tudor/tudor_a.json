@@ -1,0 +1,56 @@
+{
+  "id": "tudor_a",
+  "title": "Tudor house",
+  "family": "tudor",
+  "triangles": 1932,
+  "bounds_blender_zup": {
+    "min": [
+      -2.275,
+      -2.725,
+      0.0
+    ],
+    "max": [
+      2.275,
+      2.014,
+      5.145
+    ]
+  },
+  "size": [
+    4.55,
+    4.739,
+    5.145
+  ],
+  "sockets": [
+    "socket_smoke",
+    "socket_light_door",
+    "socket_light_bay"
+  ],
+  "materials": [
+    "fabric_cranberry",
+    "glass_bulb_red",
+    "glass_warm",
+    "glass_window",
+    "metal_brass",
+    "pine_wreath",
+    "plaster",
+    "snow",
+    "stone",
+    "stone_brick",
+    "stone_warm",
+    "wood_base",
+    "wood_dark",
+    "wood_roof_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    4,
+    3
+  ],
+  "tri_budget": [
+    400,
+    6000
+  ],
+  "ground_radius": 3.6,
+  "glb_bytes": 132300,
+  "glb_sha256": "9abcbeb0dcff894e8460674f8368236d214c7d107c55da61e2f0a4e9c3d564a1"
+}

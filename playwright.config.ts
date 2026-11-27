@@ -9,6 +9,8 @@ export default defineConfig({
   timeout: 60_000,
   outputDir: 'tests/e2e/.results',
   reporter: [['list']],
+  // GPU-heavy specs share one adapter; more parallel browsers made the benchmark smoke test flaky
+  workers: 3,
   use: {
     channel: 'msedge',
     viewport: { width: 1280, height: 720 },

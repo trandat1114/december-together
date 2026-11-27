@@ -1,0 +1,50 @@
+{
+  "id": "car_a",
+  "title": "Car with a tree",
+  "family": "car",
+  "triangles": 888,
+  "bounds_blender_zup": {
+    "min": [
+      -0.515,
+      -0.995,
+      -0.0
+    ],
+    "max": [
+      0.515,
+      0.945,
+      1.306
+    ]
+  },
+  "size": [
+    1.03,
+    1.94,
+    1.306
+  ],
+  "sockets": [
+    "socket_light_head"
+  ],
+  "materials": [
+    "fabric_cranberry",
+    "fabric_tyre",
+    "glass_cab",
+    "glass_headlight",
+    "glass_taillight",
+    "metal_black",
+    "metal_car_red",
+    "pine_base",
+    "snow",
+    "wood_trim_cream"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    2
+  ],
+  "tri_budget": [
+    100,
+    2000
+  ],
+  "ground_radius": 1.5,
+  "glb_bytes": 60152,
+  "glb_sha256": "235b98ed94b6677fed520ef0b2b431e974d748285264a78167cc74a403446329"
+}

@@ -1,0 +1,40 @@
+{
+  "id": "cup_a",
+  "title": "Cocoa cup",
+  "family": "cup",
+  "triangles": 56,
+  "bounds_blender_zup": {
+    "min": [
+      -0.045,
+      -0.045,
+      0.0
+    ],
+    "max": [
+      0.045,
+      0.045,
+      0.086
+    ]
+  },
+  "size": [
+    0.09,
+    0.09,
+    0.086
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_bread",
+    "fabric_cranberry"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    8,
+    100
+  ],
+  "ground_radius": 0.3,
+  "glb_bytes": 4404,
+  "glb_sha256": "e67d91cc4d4ac656e638c192493d025c5a039340b969cb81f48b04ae85953ec6"
+}

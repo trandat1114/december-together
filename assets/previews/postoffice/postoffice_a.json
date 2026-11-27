@@ -1,0 +1,56 @@
+{
+  "id": "postoffice_a",
+  "title": "Post office",
+  "family": "postoffice",
+  "triangles": 1586,
+  "bounds_blender_zup": {
+    "min": [
+      -2.2,
+      -2.43,
+      0.0
+    ],
+    "max": [
+      2.25,
+      1.7,
+      4.42
+    ]
+  },
+  "size": [
+    4.45,
+    4.13,
+    4.42
+  ],
+  "sockets": [
+    "socket_light_door"
+  ],
+  "materials": [
+    "fabric_cranberry",
+    "glass_warm",
+    "glass_window",
+    "metal_black",
+    "metal_brass",
+    "metal_gold",
+    "snow",
+    "stone",
+    "stone_brick",
+    "stone_brick_dark",
+    "stone_slate_roof",
+    "wood_base",
+    "wood_dark",
+    "wood_paint_cream",
+    "wood_paint_green",
+    "wood_trim_cream"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    4,
+    3
+  ],
+  "tri_budget": [
+    400,
+    6000
+  ],
+  "ground_radius": 3.6,
+  "glb_bytes": 112440,
+  "glb_sha256": "3c57dcf734e9266d6b146c983160d4a075f2d8be330f2ca2e82152a957a9a13d"
+}

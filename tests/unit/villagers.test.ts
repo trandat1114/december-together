@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addComponent, entityIndex, registerCoreComponents, World } from '../../src/engine/ecs';
-import { Villagers, type NavGraph, type VillagerSpec } from '../../src/game/villagers';
+import { Villagers, type NavGraph, type Person, type Town, type VillagerSpec } from '../../src/game/villagers';
+import { RIG } from '../../src/game/rig';
 
 const dt = 1 / 60;
 
@@ -173,5 +174,58 @@ describe('Villagers', () => {
       expect(Number.isNaN(c.Transform.z[index]!)).toBe(false);
       expect(Number.isNaN(c.Transform.rotY[index]!)).toBe(false);
     }
+  });
+});
+
+function modernTown(): Town {
+  const graph: NavGraph = {
+    nodes: [
+      { id: 'home', x: -3, z: 0 }, { id: 'stall', x: 0, z: 0 }, { id: 'fire', x: 3, z: 0 },
+      { id: 'seat0', x: 0, z: 2 }, { id: 'seat1', x: 0.8, z: 2 }, { id: 'shop', x: 3, z: 2 },
+    ],
+    edges: [['home', 'stall'], ['stall', 'fire'], ['stall', 'seat0'], ['seat0', 'seat1'], ['fire', 'shop']],
+  };
+  return {
+    graph,
+    nodeFor: { stall: 'stall', fire: 'fire', carol: 'stall', snowball: 'fire', pond: 'fire', 'seat:0': 'seat0', 'seat:1': 'seat1', 'shop:gift': 'shop' },
+    seats: [{ x: 0, z: 2, rotY: Math.PI, seatY: 0.1 }, { x: 0.8, z: 2, rotY: Math.PI, seatY: 0.1 }],
+    stall: { queue: [[-0.8, 0], [-1.4, 0]], face: [0, 1], vendor: [0.4, 0] },
+    fire: { x: 3, z: 0, radius: 1 }, carol: { x: 0, z: -1, face: [0, 1], spacing: 0.7 },
+    snowball: { teamA: [2, 2], teamB: [4, 2] }, pond: { cx: -2, cz: 2, rx: 1, rz: 0.7 },
+    shops: [{ id: 'gift', x: 3, z: 2, face: [0, -1] }],
+  };
+}
+
+function people(count: number, kind: Person['kind'] = 'adult'): Person[] {
+  return Array.from({ length: count }, (_, i) => ({ mesh: i + 1, scale: kind === 'child' ? 0.5 : 0.72, seed: 100 + i, kind }));
+}
+
+describe('Villagers v2 contract', () => {
+  it('does not double-book seats and keeps villager sway negative', () => {
+    const world = new World(128);
+    const c = registerCoreComponents(world);
+    const villagers = new Villagers(world, c, () => 0, modernTown(), { wanderers: people(12), carolers: people(4), snowballKids: people(4, 'child'), skaters: people(2, 'child'), vendor: { mesh: 99, scale: 0.72, seed: 99, kind: 'adult' } }, { snowball: 200, cup: 201 });
+    for (let step = 0; step < 60 * 300; step += 1) {
+      villagers.update(dt, step * dt, false);
+      const seated: number[] = [];
+      for (let i = 0; i < 12; i += 1) if (villagers.debug(i).mode === RIG.SIT) {
+        const index = entityIndex(villagers.entities[i]!);
+        const seat = modernTown().seats.findIndex((candidate) => Math.hypot(c.Transform.x[index]! - candidate.x, c.Transform.z[index]! - candidate.z) < 0.05);
+        if (seat >= 0) seated.push(seat);
+        expect(c.Sway.amplitude[index]!).toBeLessThan(0);
+      }
+      expect(new Set(seated).size).toBe(seated.length);
+    }
+  });
+
+  it('is deterministic for a long fixed-step run', () => {
+    const town = modernTown();
+    const cast = { wanderers: people(3), carolers: people(3), snowballKids: people(4, 'child'), skaters: people(1, 'child'), vendor: null };
+    const aWorld = new World(64); const aComponents = registerCoreComponents(aWorld); const a = new Villagers(aWorld, aComponents, () => 0, town, cast, { snowball: 200, cup: 201 });
+    const bWorld = new World(64); const bComponents = registerCoreComponents(bWorld); const b = new Villagers(bWorld, bComponents, () => 0, town, cast, { snowball: 200, cup: 201 });
+    for (let step = 0; step < 3600; step += 1) { a.update(dt, step * dt, false); b.update(dt, step * dt, false); }
+    const aPositions = new Float32Array(a.entities.length * 2); const bPositions = new Float32Array(b.entities.length * 2); a.positions(aPositions); b.positions(bPositions);
+    expect(Array.from(aPositions)).toEqual(Array.from(bPositions));
+    for (const entity of a.entities) expect(aComponents.Sway.amplitude[entityIndex(entity)]!).toBeLessThan(0);
   });
 });

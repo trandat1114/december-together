@@ -10,9 +10,9 @@ interface Bridge {
 
 // Art-review evidence (ART_BIBLE §8/§11): actual engine renders at near / default / far zoom, 1920×1080, no UI.
 const VIEWS = [
-  { name: 'far', x: 0.2, z: 0.4, zoom: 0.68 },
-  { name: 'default', x: -0.2, z: -0.4, zoom: 1.2 },
-  { name: 'near', x: -1.2, z: -1.1, zoom: 2.3 },
+  { name: 'far', x: 0, z: 0, zoom: 0.66 },
+  { name: 'default', x: -1.6, z: -1.6, zoom: 0.95 },
+  { name: 'near', x: -4.6, z: -6.4, zoom: 2.1 },
 ] as const;
 
 test.use({ viewport: { width: 1920, height: 1080 } });

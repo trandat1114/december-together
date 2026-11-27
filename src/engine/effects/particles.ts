@@ -10,7 +10,7 @@ export type SnowPreset = keyof typeof SNOW_PRESETS;
 const DEFAULT_CAPACITY = 12000;
 const FOREGROUND_FRACTION = 0.04;
 const SMOKE_PER_EMITTER = 56;
-const MAX_EMITTERS = 4;
+const MAX_EMITTERS = 8;
 const PARTICLE_BYTES = 32;
 const SIM_BYTES = 16 * 5 + 16 * MAX_EMITTERS;
 

@@ -1,0 +1,43 @@
+{
+  "id": "topiary_a",
+  "title": "Topiary planter",
+  "family": "topiary",
+  "triangles": 280,
+  "bounds_blender_zup": {
+    "min": [
+      -0.39,
+      -0.39,
+      0.0
+    ],
+    "max": [
+      0.395,
+      0.39,
+      2.0
+    ]
+  },
+  "size": [
+    0.785,
+    0.78,
+    2.0
+  ],
+  "sockets": [],
+  "materials": [
+    "glass_bulb_amber",
+    "pine_topiary",
+    "snow",
+    "wood_base",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    24,
+    800
+  ],
+  "ground_radius": 0.8,
+  "glb_bytes": 30024,
+  "glb_sha256": "f11734e14a76dd2d28fe64f282b37e8c8b3cd38fb79c372bd5078ab2e86b9c8b"
+}

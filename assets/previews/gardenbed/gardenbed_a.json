@@ -1,0 +1,41 @@
+{
+  "id": "gardenbed_a",
+  "title": "Garden bed",
+  "family": "gardenbed",
+  "triangles": 256,
+  "bounds_blender_zup": {
+    "min": [
+      -0.95,
+      -0.95,
+      0.0
+    ],
+    "max": [
+      0.95,
+      0.95,
+      0.4
+    ]
+  },
+  "size": [
+    1.9,
+    1.9,
+    0.4
+  ],
+  "sockets": [],
+  "materials": [
+    "pine_cabbage",
+    "snow",
+    "wood_base"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    2
+  ],
+  "tri_budget": [
+    24,
+    800
+  ],
+  "ground_radius": 1.4,
+  "glb_bytes": 13060,
+  "glb_sha256": "b9f6c1de24c88aeb0b19b0666bd0bc03702197410a3845d648e7d164342685f8"
+}

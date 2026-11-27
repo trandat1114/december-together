@@ -10,7 +10,7 @@ struct SimParams {
   wind: vec4f,      // x, z drift (units/s), z gust, w fall speed scale
   fgCenter: vec4f,  // foreground volume centre, w = foreground start index
   counts: vec4f,    // x total snow, y smoke per emitter, z emitter count, w reduced motion (0/1)
-  emitters: array<vec4f, 4>,
+  emitters: array<vec4f, 8>,
 };
 
 @group(0) @binding(0) var<uniform> F: Frame;
@@ -137,7 +137,7 @@ fn warm_at(w: vec3f) -> vec3f {
   o.clip = F.viewProj * vec4f(w, 1.0);
   o.uv = corner;
   let a = smoothstep(0.0, 0.1, k) * (1.0 - smoothstep(0.4, 1.0, k)) * 0.34 * select(1.0, 0.0, p.vel.w <= 0.0);
-  let shade = F.moonColor.rgb * F.moonDir.w * 0.25 + F.skyAmb.rgb * 1.1 + warm_at(p.pos.xyz) * 0.16;
+  let shade = F.moonColor.rgb * F.moonDir.w * 0.25 + F.skyAmb.rgb * 1.1 + warm_at(p.pos.xyz) * 0.05;
   let col = vec3f(0.82, 0.84, 0.9) * shade + vec3f(0.035, 0.04, 0.05);
   o.color = vec4f(col * a, a);
   o.soft = 0.0;

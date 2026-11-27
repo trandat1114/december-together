@@ -1,0 +1,39 @@
+{
+  "id": "snowfort_a",
+  "title": "Snow fort",
+  "family": "snowfort",
+  "triangles": 1308,
+  "bounds_blender_zup": {
+    "min": [
+      -1.058,
+      -0.637,
+      0.0
+    ],
+    "max": [
+      1.059,
+      0.93,
+      0.48
+    ]
+  },
+  "size": [
+    2.117,
+    1.567,
+    0.48
+  ],
+  "sockets": [],
+  "materials": [
+    "snow"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    1
+  ],
+  "tri_budget": [
+    24,
+    800
+  ],
+  "ground_radius": 1.4,
+  "glb_bytes": 28836,
+  "glb_sha256": "d4107f742b25a414945966c22097bad94d18b0361953dc7cded1347472c232e3"
+}

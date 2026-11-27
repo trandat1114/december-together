@@ -1,0 +1,42 @@
+{
+  "id": "roundtree_a",
+  "title": "Round tree A",
+  "family": "roundtree",
+  "triangles": 790,
+  "bounds_blender_zup": {
+    "min": [
+      -0.903,
+      -0.916,
+      -0.07
+    ],
+    "max": [
+      0.981,
+      1.024,
+      3.164
+    ]
+  },
+  "size": [
+    1.885,
+    1.94,
+    3.234
+  ],
+  "sockets": [],
+  "materials": [
+    "pine_round_a",
+    "pine_round_b",
+    "snow",
+    "wood_bark_round"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    2
+  ],
+  "tri_budget": [
+    80,
+    1200
+  ],
+  "ground_radius": 1.6,
+  "glb_bytes": 46868,
+  "glb_sha256": "5eca2374f7cb613aee6a65926fd978ff8d6f5b9c280ee1f1bbc1f516830aa8df"
+}

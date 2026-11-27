@@ -1,0 +1,56 @@
+{
+  "id": "church_a",
+  "title": "Chapel",
+  "family": "church",
+  "triangles": 1376,
+  "bounds_blender_zup": {
+    "min": [
+      -1.896,
+      -3.8,
+      0.0
+    ],
+    "max": [
+      1.899,
+      3.175,
+      7.9
+    ]
+  },
+  "size": [
+    3.796,
+    6.975,
+    7.9
+  ],
+  "sockets": [
+    "socket_light_door",
+    "socket_light_side"
+  ],
+  "materials": [
+    "fabric_cranberry",
+    "glass_bulb_red",
+    "glass_stain_blue",
+    "glass_stain_gold",
+    "glass_stain_red",
+    "metal_black",
+    "metal_copper_green",
+    "metal_gold",
+    "pine_wreath",
+    "snow",
+    "stone",
+    "stone_church",
+    "stone_slate_roof",
+    "wood_cranberry",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    4,
+    6
+  ],
+  "tri_budget": [
+    400,
+    6000
+  ],
+  "ground_radius": 4.4,
+  "glb_bytes": 82000,
+  "glb_sha256": "02256da616106d48fd9e18439684391718cc10abad60735db83f42aeaaaea626"
+}

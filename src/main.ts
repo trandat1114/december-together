@@ -9,6 +9,7 @@ import { AmbientDrift } from './game/ambientDrift';
 import { loadAssets } from './game/assets';
 import { createAudio } from './game/audio';
 import { FirstSnowScene, SCENE_ASSETS, applyBlueHour } from './game/firstSnow';
+import { installLife } from './game/life';
 import { createHud, type UiTestBridge } from './game/ui/hud';
 
 interface DevBridge {
@@ -67,9 +68,11 @@ async function boot(onLost: LostHandler): Promise<void> {
 
   const assets = await loadAssets(SCENE_ASSETS);
   const scene = new FirstSnowScene(renderer, weather, assets.meshes);
-  camera.target.x = camera.current.x = -0.2;
-  camera.target.z = camera.current.z = -0.4;
-  camera.target.zoom = camera.current.zoom = 1.2;
+  const life = installLife(scene);
+  camera.bounds = { minX: -15, maxX: 15, minZ: -15, maxZ: 15 };
+  camera.target.x = camera.current.x = -1.6;
+  camera.target.z = camera.current.z = -1.6;
+  camera.target.zoom = camera.current.zoom = 0.95;
   const controls = new CameraControls(canvas, camera);
   controls.shouldIgnore = (x, y) => !noUi && hud.hitTest(x, y);
   const drift = new AmbientDrift(camera);
@@ -103,7 +106,10 @@ async function boot(onLost: LostHandler): Promise<void> {
       drift.update(frameDt, hud.ambient, hud.reducedMotion);
       camera.update(frameDt, hud.reducedMotion);
       weather.update(frameDt, time, camera);
-      scene.extract();
+      scene.extract(camera.current.x, camera.current.z);
+      // shadow map follows the view: tighter fit (sharper shadows) when zoomed in, texel-snapped in the renderer
+      renderer.shadowCenter = [camera.current.x, 0, camera.current.z];
+      renderer.shadowRadius = Math.min(20, Math.max(8, 10.5 / camera.current.zoom + 3));
       renderer.setCompositeTime(time);
       renderer.render(camera, time);
       if (frameDt > 0) profiler.recordFrame(frameDt * 1000, renderer.lastEncodeMs);
@@ -112,6 +118,8 @@ async function boot(onLost: LostHandler): Promise<void> {
       const profile = profiler.snapshot(gpuTimer.snapshot());
       bridge.stats = {
         ...renderer.stats,
+        villagers: life?.villagers.entities.length ?? 0,
+        vehicles: life?.vehicles?.entities.length ?? 0,
         snow: weather.activeSnowParticles,
         smoke: weather.activeSmokeParticles,
         lights: renderer.frame.lightCount,

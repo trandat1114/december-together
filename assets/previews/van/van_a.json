@@ -1,0 +1,49 @@
+{
+  "id": "van_a",
+  "title": "Bakery van",
+  "family": "van",
+  "triangles": 948,
+  "bounds_blender_zup": {
+    "min": [
+      -0.515,
+      -1.38,
+      -0.0
+    ],
+    "max": [
+      0.515,
+      0.925,
+      1.055
+    ]
+  },
+  "size": [
+    1.03,
+    2.305,
+    1.055
+  ],
+  "sockets": [
+    "socket_light_head"
+  ],
+  "materials": [
+    "fabric_bread",
+    "fabric_cranberry",
+    "fabric_tyre",
+    "glass_cab",
+    "glass_headlight",
+    "glass_taillight",
+    "snow",
+    "wood_paint_cream",
+    "wood_trim_cream"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    3
+  ],
+  "tri_budget": [
+    100,
+    2000
+  ],
+  "ground_radius": 1.6,
+  "glb_bytes": 55196,
+  "glb_sha256": "c3448e160c038aaf3dba76a0f3abd249897325fb819ee85fb62602d3f9011ca0"
+}

@@ -1,0 +1,64 @@
+{
+  "id": "bakery_a",
+  "title": "Bakery",
+  "family": "bakery",
+  "triangles": 2010,
+  "bounds_blender_zup": {
+    "min": [
+      -2.1,
+      -2.252,
+      0.0
+    ],
+    "max": [
+      2.15,
+      1.8,
+      4.67
+    ]
+  },
+  "size": [
+    4.25,
+    4.052,
+    4.67
+  ],
+  "sockets": [
+    "socket_smoke",
+    "socket_light_shop",
+    "socket_light_door"
+  ],
+  "materials": [
+    "fabric_bread",
+    "fabric_cake_cream",
+    "fabric_cranberry",
+    "glass_bulb_amber",
+    "glass_bulb_green",
+    "glass_bulb_red",
+    "glass_warm",
+    "glass_window",
+    "metal_black",
+    "metal_brass",
+    "pine_wreath",
+    "snow",
+    "stone",
+    "stone_brick",
+    "stone_brick_dark",
+    "stone_slate_roof",
+    "wood_base",
+    "wood_cranberry",
+    "wood_dark",
+    "wood_paint_cream",
+    "wood_paint_green",
+    "wood_trim_cream"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    4,
+    3
+  ],
+  "tri_budget": [
+    400,
+    6000
+  ],
+  "ground_radius": 3.6,
+  "glb_bytes": 148788,
+  "glb_sha256": "e453dc5386675e54047cb9fcbd69243d123af8afec3a3ae168cba54972c681c7"
+}

@@ -25,7 +25,7 @@ def families():
     import cottages
     fams = {"cottage": {**cottages.VARIANTS, **cottage_golden.VARIANTS}}
     import importlib
-    for mod in ("props", "props2", "villagers"):
+    for mod in ("props", "props2", "villagers", "village"):
         try:
             fams.update(importlib.import_module(mod).FAMILIES)
         except ModuleNotFoundError as e:

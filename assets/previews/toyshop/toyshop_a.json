@@ -1,0 +1,61 @@
+{
+  "id": "toyshop_a",
+  "title": "Toy shop",
+  "family": "toyshop",
+  "triangles": 1920,
+  "bounds_blender_zup": {
+    "min": [
+      -2.007,
+      -2.062,
+      0.0
+    ],
+    "max": [
+      2.004,
+      1.705,
+      4.743
+    ]
+  },
+  "size": [
+    4.011,
+    3.767,
+    4.743
+  ],
+  "sockets": [
+    "socket_smoke",
+    "socket_light_shop"
+  ],
+  "materials": [
+    "fabric_cranberry",
+    "glass_bulb_amber",
+    "glass_bulb_green",
+    "glass_bulb_red",
+    "glass_warm",
+    "glass_window",
+    "metal_black",
+    "metal_brass",
+    "metal_gold",
+    "pine_dark",
+    "pine_wreath",
+    "snow",
+    "stone",
+    "stone_warm",
+    "wood_base",
+    "wood_cranberry",
+    "wood_dark",
+    "wood_paint_green",
+    "wood_roof_cranberry",
+    "wood_trim_cream"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    3,
+    3
+  ],
+  "tri_budget": [
+    400,
+    6000
+  ],
+  "ground_radius": 3.3,
+  "glb_bytes": 128612,
+  "glb_sha256": "995976066b8ae7afb98caa9707eb443d2a05aafe9f3f07d16ea82dace1c0c429"
+}
