@@ -1,0 +1,92 @@
+# Handoff: December Together (for Codex, local or remote)
+
+This is the single entry point for whoever continues the work. Read it first, then the documents it links. Last updated 2026-11-28.
+
+## 1. Rules (always)
+- **Read first:** [CLAUDE.md](../CLAUDE.md), [docs/PRODUCT.md](../docs/PRODUCT.md), [planning/BACKLOG.md](BACKLOG.md), [planning/DT-21-world-v3.md](DT-21-world-v3.md).
+- **Do not** push, publish, add paid services or commit secrets. Every new asset passes [docs/MODEL_CHECKLIST.md](../docs/MODEL_CHECKLIST.md); every placement follows [docs/DECOR_RULES.md](../docs/DECOR_RULES.md).
+- **Code style:** TypeScript strict, readable formatting (≤ ~140 characters per line, one statement per line), doc comments on public API. Keep `src/game/villagers.ts` from growing into one-line classes; split helpers out if you touch it a lot.
+- **Do not** kill the owner's `npm run dev` (port 5173). Tests use port 5191 (`DT_PORT=5191`; already set in `playwright.config`).
+- **Commits:** small, with evidence. Never commit scratch specs (`tests/e2e/zz-*.spec.ts`), screenshots or anything from the system temp folder.
+- **Owner approval** is required for golden art, public release, ART_BIBLE camera changes (DT-20) and the DT-21 scope expansion.
+
+## 2. Commands
+| Purpose | Command |
+|---|---|
+| Typecheck | `npx tsc --noEmit` (or `node node_modules/typescript/bin/tsc --noEmit`) |
+| Unit tests | `node tools/vitest.mjs run` (21 files / 89 tests at checkpoint 865d8bc) |
+| E2E (headed WebGPU, Edge) | `DT_PORT=5191 npx playwright test` (6 pass, 1 skipped) |
+| Build | `npm run build` |
+| Blender asset | `"<Blender>/blender.exe" -b --factory-startup --python tools/asset-factory/build.py -- --family <f> --variant <v> --views iso --ortho <n> --target-z <z>`, then `python tools/asset-factory/manifest.py` |
+| Screenshots | Make a temporary spec that calls `window.__dt.setView(x, z, zoom)` and `page.screenshot`; delete the spec afterwards. |
+
+Dev bridge (`window.__dt`, dev builds only):
+- `setView(x, z, zoom)`
+- `stats`
+- `santa()`
+- `bike(i)`
+- `people()`: x, z, rotY, sway ×N
+- `activities()`: villager activity counts
+- `snowmen()`
+- `cars()`: x, z per vehicle
+
+## 3. Map of the code
+| Area | Files |
+|---|---|
+| Scene layout (all islands, vignettes, placement rules) | `src/game/firstSnow.ts` (large: layout methods per island, `offRoad`, `inDoorZone`, `lamp`, `place`, `placeWithSockets`, `stonePath`, `walkable`) |
+| Islands, road specs, bridges, terrain layouts | `src/game/islands.ts`, `src/game/terrain.ts` |
+| Road mesh, junctions (curb returns, splitter islands), road queries | `src/game/roads.ts` |
+| Villager AI (needs, activities, carols, slide, carousel ride, snowman build, swing, duel, feed, skate, escape-road) | `src/game/villagers.ts`, `src/game/pathfind.ts`, `src/game/town.ts` (walk graphs) |
+| Crowds and ambient life | `audience.ts` (carol crowd), `promenade.ts` (strollers), `campfire.ts` (picnic circle), `pigeons.ts`, `bicycles.ts`, `leaves.ts`, `santa.ts` |
+| Traffic v2 (checkpoint 865d8bc) | `src/game/traffic/laneGraph.ts`, `src/game/traffic/traffic.ts`; old `src/game/vehicles.ts` kept for regression |
+| Rail (checkpoint 865d8bc) | `src/game/rail/rail.ts` (fixed blocks), `src/game/rail/railMesh.ts` (track, station, train meshes) |
+| World v3 procedural meshes | `src/game/worldV3.ts` (mall, eco reserve, tropical biome, wildlife) |
+| Wiring | `src/game/life.ts` (who spawns), `src/main.ts` (camera, weather, dev bridge) |
+| Shaders | `src/engine/renderer/shaders/mesh.wgsl` (rig poses, bulbs twinkle cls 11, NaN-safe normals), `sky.wgsl` |
+| Asset factory | `tools/asset-factory/*.py`; runtime GLBs in `assets/runtime`, manifest in `assets/manifest.json` |
+
+## 4. Done (summary; details in [REPORT-2026-11-27.md](REPORT-2026-11-27.md))
+- **World:**
+  - Floating archipelago; main island r 68 with a lobed rim; plaza r 14 with a wide roundabout.
+  - Organic closed boulevard; satellite loops R1/R2 as right-angle spurs.
+  - Curb returns and splitter islands; no S-bent avenues.
+  - Farm island (plots, greenhouses, lights) and forest island planned.
+- **Town:**
+  - Grand lit tree; cathedral with twin spires.
+  - Carol stage with choir robes and crowd.
+  - Market stalls (cocoa, ornaments, knitwear, toys).
+  - Carousel with rideable bobbing horses; playground (slide, swing, seesaw, spring riders); cotton-candy cart.
+  - Snowman yards (BUILD activity); picnic lawn with campfire circle; reindeer pens that wander; falling leaves.
+- **Villagers:**
+  - Needs-driven AI (DT-17a) with fixes: turn budget, pose blending, seated height on benches and FEED, idle separation, head-on pass-through, escape off carriageways, junction asphalt not walkable, skaters walk to the ice.
+- **Traffic v2 and rail (owner checkpoint 865d8bc):**
+  - 40 vehicles on a lane graph with A*, reservations and pedestrian yielding.
+  - Two red trains on fixed blocks round the town, with a station.
+  - First-pass mall, eco and tropical islands.
+- **Docs:** MODEL_CHECKLIST, DECOR_RULES, DT-20 camera-rotation plan (awaiting approval), DT-21 plan.
+
+## 5. Open work (priority order, each with acceptance)
+Status key: ☐ todo · ◐ partial. Update this table when you finish something.
+
+| # | Task | Status | Acceptance |
+|---|---|---|---|
+| 1 | **New islands placement and road links.** Keep the new islands clear of others. Link each by a straight radial road spur from the boulevard (T-junction at right angles) over its bridge to a small roundabout or loop on the island. | ☐ | No island overlaps another (centre distance > r1 + r2 + 6). Every bridge carries a road. The lane graph reaches every island. Screenshots of each link. |
+| 2 | **Tropical island.** A real warm biome: sand beach, palms (new asset), a turquoise lagoon with reef and fish/turtles, beach huts. Local climate bubble: no snowfall, no snow caps, warm light inside its radius. | ◐ (placeholder sand ring) | Close and far screenshots show no snow on the island; snow particles skip it; it reads as summer at night with warm lights. |
+| 3 | **Mall island.** A proper mall (Blender asset: glass atrium, storefronts, signage, lights), car park with parked cars, plaza; shoppers via villager SHOP spots. | ◐ (box mesh) | Asset passes MODEL_CHECKLIST; villagers visit; cars park/route there. |
+| 4 | **Eco reserve island.** Mountain mass with a **rail + road tunnel** (portals); forest and trails; animals: deer, fox, rabbit, birds, bear (simple rigged or bobbing meshes that wander); ranger hut; reserve signs. | ◐ (silhouette wildlife, cone mountain) | Animals wander without leaving the island; tunnels are used by the train and cars; no clipping. |
+| 5 | **Traffic v2 polish.** Cubic Bézier turn connectors (smooth turns through junctions); real two-lane arterials with lane change and overtake (MOBIL-like, ≥ 8 m from junctions); roundabout one-way with yield; vehicles never overlap or deadlock. | ◐ (straight connectors, bounded lateral overtake) | Unit: no overlap, no NaN, heading rate ≤ 3 rad/s. Headed 4-minute probe: no vehicle still for more than 20 s (bus dwell excepted). |
+| 6 | **Rail v2.** Station on a chosen island (owner: "nhà ga chính ở đảo tùy chọn"); passing loop and single-track sections with section locking; tunnel through the eco mountain; bridges or viaducts between islands; level crossings with barriers or grade separation where rail meets road. | ◐ (two parallel loops, shared station) | 1-hour simulation: never the same block, no deadlock, stops within 0.2 m. Headed screenshots of tunnel, station and a crossing. |
+| 7 | **Network-wide road smoothness.** Minimum centre-line radius 10 m on arterials and 6 m on locals; no sharp kinks at bridge ends; every road end meets another at 75°–105°. Fix the thin light sliver at strongly curved corners (`buildCorner` fill vs curb). | ☐ | Automated check over `NET.roads` (radius / angle report) plus screenshots of every junction. |
+| 8 | **Re-layout houses and vignettes** after 1–7 (DECOR_RULES): door zones clear; nothing on roads; gifts only round real trees. | ☐ | Screenshot pass at zoom 1.6 over all islands; no rule violation. |
+| 9 | **Verification debt.** Watch the main-island snowball fight in the browser (kids at the forts); bench sitting heights on all bench types; Tũn and Su separation; pedestrians never on carriageways (probe: count people with `NET.onRoad` and not on a crossing). | ☐ | Probe numbers and screenshots in the report. |
+| 10 | **DT-20 camera rotation.** Only after owner approval. Plan in [DT-20-camera-rotate.md](DT-20-camera-rotate.md). | ☐ blocked | Per the plan. |
+
+Owner decisions pending (do not decide for them):
+- golden art approval;
+- music audition and licences;
+- GitHub push / Pages;
+- the DT-21 scope expansion;
+- DT-20 rotation.
+
+## 6. How to report
+Append a dated section to [REPORT-2026-11-27.md](REPORT-2026-11-27.md) (or a new `REPORT-<date>.md`) with what changed, the commands run with their results, probe numbers and screenshot paths. Update the table in §5. Keep it short and factual; never claim evidence you did not produce.

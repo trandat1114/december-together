@@ -1,5 +1,7 @@
 # Execution backlog — critical path first
 
+Continuing agents start at [HANDOFF.md](HANDOFF.md) (current state, commands, open work with acceptance).
+
 Status as of 2026-11-27 (evidence: [REPORT-2026-11-27.md](REPORT-2026-11-27.md)): **done** DT-01–04, DT-06, DT-09–12 · **first pass** DT-08, DT-21 · **awaiting owner approval** DT-05, DT-07, DT-13 (scored 78/100 = refine) · **partial / not started** DT-14–20. Claude updates status only with evidence. P0 is the first vertical slice, P1 is release expansion. Tasks can overlap only when file/scene ownership is independent. Dates are target windows, not promises.
 
 | ID | Priority / lead | Dependency | Acceptance evidence |
