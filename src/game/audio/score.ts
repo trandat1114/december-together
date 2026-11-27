@@ -49,34 +49,32 @@ const G2 = 43;
 const A2 = 45;
 const B2 = 47;
 
+// Silent Night (Gruber, 1818), standard 6/8 tune in C. Beats are quarter notes, so one 6/8 bar = 3 beats.
+// ABC reference: G>AG E3 | G>AG E3 | d2d B3 | c2c G3 | A2A c>BA | G>AG E3 | A2A c>BA | G>AG E3 |
+//                d2d f>dB | c3 e3 | c>GE G>FD | C6 |
 const silentBars: Bars = [
-  [{ midi: G4, dur: 1.5 }, { midi: A4, dur: 0.5 }, { midi: G4, dur: 1 }],
-  [{ midi: E4, dur: 1.5 }, { midi: G4, dur: 1.5 }],
-  [{ midi: A4, dur: 0.5 }, { midi: G4, dur: 1 }, { midi: E4, dur: 1.5 }],
-  [{ midi: D5, dur: 1 }, { midi: D5, dur: 1 }, { midi: B4, dur: 1 }],
-  [{ midi: C5, dur: 1.5 }, { midi: C5, dur: 0.5 }, { midi: G4, dur: 1 }],
-  [{ midi: A4, dur: 0.75 }, { midi: A4, dur: 0.5 }, { midi: C5, dur: 0.5 }, { midi: B4, dur: 0.5 }, { midi: A4, dur: 0.75 }],
-  [{ midi: G4, dur: 1.5 }, { midi: A4, dur: 0.5 }, { midi: G4, dur: 1 }],
-  [{ midi: E4, dur: 1.5 }, { midi: A4, dur: 1.5 }],
-  [{ midi: A4, dur: 0.75 }, { midi: A4, dur: 0.5 }, { midi: C5, dur: 0.5 }, { midi: B4, dur: 0.5 }, { midi: A4, dur: 0.75 }],
-  [{ midi: G4, dur: 1.5 }, { midi: A4, dur: 0.5 }, { midi: G4, dur: 1 }],
-  [{ midi: E4, dur: 1.5 }, { midi: D5, dur: 0.75 }, { midi: D5, dur: 0.75 }],
-  [{ midi: F5, dur: 0.75 }, { midi: D5, dur: 0.75 }, { midi: B4, dur: 0.75 }, { midi: C5, dur: 0.75 }],
-  [{ midi: E5, dur: 1.5 }, { midi: C5, dur: 1.5 }],
-  [{ midi: G4, dur: 0.75 }, { midi: E4, dur: 0.75 }, { midi: G4, dur: 0.75 }, { midi: F4, dur: 0.75 }],
-  [{ midi: D4, dur: 1.5 }, { midi: C4, dur: 1.5 }],
+  [{ midi: G4, dur: 0.75 }, { midi: A4, dur: 0.25 }, { midi: G4, dur: 0.5 }, { midi: E4, dur: 1.5 }],
+  [{ midi: G4, dur: 0.75 }, { midi: A4, dur: 0.25 }, { midi: G4, dur: 0.5 }, { midi: E4, dur: 1.5 }],
+  [{ midi: D5, dur: 1 }, { midi: D5, dur: 0.5 }, { midi: B4, dur: 1.5 }],
+  [{ midi: C5, dur: 1 }, { midi: C5, dur: 0.5 }, { midi: G4, dur: 1.5 }],
+  [{ midi: A4, dur: 1 }, { midi: A4, dur: 0.5 }, { midi: C5, dur: 0.75 }, { midi: B4, dur: 0.25 }, { midi: A4, dur: 0.5 }],
+  [{ midi: G4, dur: 0.75 }, { midi: A4, dur: 0.25 }, { midi: G4, dur: 0.5 }, { midi: E4, dur: 1.5 }],
+  [{ midi: A4, dur: 1 }, { midi: A4, dur: 0.5 }, { midi: C5, dur: 0.75 }, { midi: B4, dur: 0.25 }, { midi: A4, dur: 0.5 }],
+  [{ midi: G4, dur: 0.75 }, { midi: A4, dur: 0.25 }, { midi: G4, dur: 0.5 }, { midi: E4, dur: 1.5 }],
+  [{ midi: D5, dur: 1 }, { midi: D5, dur: 0.5 }, { midi: F5, dur: 0.75 }, { midi: D5, dur: 0.25 }, { midi: B4, dur: 0.5 }],
+  [{ midi: C5, dur: 1.5 }, { midi: E5, dur: 1.5 }],
+  [{ midi: C5, dur: 0.75 }, { midi: G4, dur: 0.25 }, { midi: E4, dur: 0.5 }, { midi: G4, dur: 0.75 }, { midi: F4, dur: 0.25 }, { midi: D4, dur: 0.5 }],
   [{ midi: C4, dur: 3 }],
 ];
 
+// O Tannenbaum (traditional German folk melody, Leipzig 1824 setting), A phrase transposed to C, 3/4.
+// ABC reference (in G): D2 | G>G G3 A | B>B B3 B | A B c2 F2 | A2 G2 D2 |
+// The final beat of bar 4 is the pickup into the next phrase, so the phrase loops seamlessly.
 const tannenbaumBars: Bars = [
-  [{ midi: G4, dur: 1 }, { midi: C5, dur: 1 }, { midi: C5, dur: 1 }],
-  [{ midi: D5, dur: 1 }, { midi: E5, dur: 2 }],
-  [{ midi: E5, dur: 1 }, { midi: D5, dur: 1 }, { midi: C5, dur: 1 }],
-  [{ midi: D5, dur: 1 }, { midi: C5, dur: 1 }, { midi: B4, dur: 1 }],
-  [{ midi: A4, dur: 1 }, { midi: A4, dur: 1 }, { midi: G4, dur: 1 }],
-  [{ midi: G4, dur: 1 }, { midi: A4, dur: 1 }, { midi: B4, dur: 1 }],
-  [{ midi: C5, dur: 1 }, { midi: D5, dur: 1 }, { midi: E5, dur: 1 }],
-  [{ midi: G4, dur: 1 }, { midi: C5, dur: 1 }, { midi: C5, dur: 1 }],
+  [{ midi: C5, dur: 0.75 }, { midi: C5, dur: 0.25 }, { midi: C5, dur: 1.5 }, { midi: D5, dur: 0.5 }],
+  [{ midi: E5, dur: 0.75 }, { midi: E5, dur: 0.25 }, { midi: E5, dur: 1.5 }, { midi: E5, dur: 0.5 }],
+  [{ midi: D5, dur: 0.5 }, { midi: E5, dur: 0.5 }, { midi: F5, dur: 1 }, { midi: B4, dur: 1 }],
+  [{ midi: D5, dur: 1 }, { midi: C5, dur: 1 }, { midi: G4, dur: 1 }],
 ];
 
 function expandMelody(bars: Bars, voice: ScoreVoice, startBeat: number, velocity: number): ScoreEvent[] {
@@ -94,6 +92,8 @@ function expandMelody(bars: Bars, voice: ScoreVoice, startBeat: number, velocity
 interface HarmonyBar {
   readonly chord: readonly number[];
   readonly root: number;
+  /** Optional chord change inside the bar (beat offset from the bar start). */
+  readonly then?: { readonly at: number; readonly chord: readonly number[]; readonly root: number };
 }
 
 function expandHarmony(pattern: readonly HarmonyBar[], repeats: number, barLength: number): ScoreEvent[] {
@@ -106,43 +106,50 @@ function expandHarmony(pattern: readonly HarmonyBar[], repeats: number, barLengt
         continue;
       }
       const t = repeat * verseLength + bar * barLength;
+      const firstLength = harmony.then ? harmony.then.at : barLength;
       for (const midi of harmony.chord) {
-        events.push({ t, dur: barLength - 0.4, midi, vel: 0.42, voice: 'pad' });
+        events.push({ t, dur: firstLength - 0.4, midi, vel: 0.42, voice: 'pad' });
       }
-      events.push({ t, dur: barLength - 0.3, midi: harmony.root, vel: 0.58, voice: 'bass' });
+      events.push({ t, dur: firstLength - 0.3, midi: harmony.root, vel: 0.58, voice: 'bass' });
+      if (harmony.then) {
+        const t2 = t + harmony.then.at;
+        const len2 = barLength - harmony.then.at;
+        for (const midi of harmony.then.chord) {
+          events.push({ t: t2, dur: len2 - 0.4, midi, vel: 0.4, voice: 'pad' });
+        }
+        events.push({ t: t2, dur: len2 - 0.3, midi: harmony.then.root, vel: 0.55, voice: 'bass' });
+      }
     }
   }
   return events;
 }
 
+const CMAJ = [C4, E4, G4];
+const FMAJ = [F4, A4, C5];
+const G7 = [G3, B3, D4, F4];
+const DM7 = [D4, F4, A4, C5];
+
+// I I V7 I | IV I IV I | V7 I I-V7 I  (standard harmonisation)
 const silentHarmony: readonly HarmonyBar[] = [
-  { chord: [C4, E4, G4], root: C3 },
-  { chord: [G3, B3, D4, F4], root: G2 },
-  { chord: [C4, E4, G4], root: C3 },
-  { chord: [C4, E4, G4], root: C3 },
-  { chord: [F4, A4, C5], root: F3 },
-  { chord: [C4, E4, G4], root: C3 },
-  { chord: [G3, B3, D4, F4], root: G2 },
-  { chord: [C4, E4, G4], root: C3 },
-  { chord: [F4, A4, C5], root: F3 },
-  { chord: [C4, E4, G4], root: C3 },
-  { chord: [G3, B3, D4, F4], root: G2 },
-  { chord: [C4, E4, G4], root: C3 },
-  { chord: [F4, A4, C5], root: F3 },
-  { chord: [G3, B3, D4, F4], root: G2 },
-  { chord: [C4, E4, G4], root: C3 },
-  { chord: [C4, E4, G4], root: C3 },
+  { chord: CMAJ, root: C3 },
+  { chord: CMAJ, root: C3 },
+  { chord: G7, root: G2 },
+  { chord: CMAJ, root: C3 },
+  { chord: FMAJ, root: F3 },
+  { chord: CMAJ, root: C3 },
+  { chord: FMAJ, root: F3 },
+  { chord: CMAJ, root: C3 },
+  { chord: G7, root: G2 },
+  { chord: CMAJ, root: C3 },
+  { chord: CMAJ, root: C3, then: { at: 1.5, chord: G7, root: G2 } },
+  { chord: CMAJ, root: C3 },
 ];
 
 const tannenbaumHarmony: readonly HarmonyBar[] = [
-  { chord: [C4, E4, G4], root: C3 },
-  { chord: [G3, B3, D4], root: G2 },
-  { chord: [C4, E4, G4], root: C3 },
-  { chord: [F4, A4, C5], root: F3 },
-  { chord: [C4, E4, G4], root: C3 },
-  { chord: [G3, B3, D4, F4], root: G2 },
-  { chord: [F4, A4, C5], root: F3 },
-  { chord: [C4, E4, G4], root: C3 },
+  { chord: CMAJ, root: C3 },
+  { chord: CMAJ, root: E3 },
+  { chord: DM7, root: D3, then: { at: 1.5, chord: G7, root: G2 } },
+  { chord: G7, root: G2, then: { at: 1, chord: CMAJ, root: C3 } },
 ];
 
 function makeSilentNight(): ScorePiece {
@@ -173,13 +180,15 @@ function makeTannenbaum(): ScorePiece {
   const events: ScoreEvent[] = [
     ...expandMelody(tannenbaumBars, 'softPluck', 0, 0.64),
     ...expandMelody(tannenbaumBars, 'softPluck', verseLength, 0.58),
-    ...expandHarmony(tannenbaumHarmony, 2, barLength),
+    ...expandMelody(tannenbaumBars, 'celesta', verseLength * 2, 0.6),
+    ...expandMelody(tannenbaumBars, 'softPluck', verseLength * 3, 0.55),
+    ...expandHarmony(tannenbaumHarmony, 4, barLength),
   ];
 
   // Short, late echoes add a celesta glint without becoming a second melody.
-  for (let repeat = 0; repeat < 2; repeat += 1) {
+  for (const repeat of [1, 3]) {
     const offset = repeat * verseLength;
-    for (const barIndex of [1, 3, 5, 7]) {
+    for (const barIndex of [1, 3]) {
       const bar = tannenbaumBars[barIndex];
       if (!bar) {
         continue;
@@ -187,7 +196,7 @@ function makeTannenbaum(): ScorePiece {
       const barStart = offset + barIndex * barLength;
       const note = bar[bar.length - 1];
       if (note) {
-        events.push({ t: barStart + 1.75, dur: 0.35, midi: note.midi + 12, vel: 0.2, voice: 'celesta' });
+        events.push({ t: barStart + 1.75, dur: 0.35, midi: note.midi + 12, vel: 0.2, voice: 'bell' });
       }
     }
   }
@@ -197,11 +206,11 @@ function makeTannenbaum(): ScorePiece {
     title: 'O Tannenbaum',
     composerCredit: 'Traditional German folk melody',
     timeSignature: '3/4',
-    bpm: 84,
+    bpm: 76,
     bpmUnit: 'quarter',
-    lengthBeats: verseLength * 2,
+    lengthBeats: verseLength * 4,
     events,
-    melodyVoices: ['softPluck'],
+    melodyVoices: ['softPluck', 'celesta'],
   };
 }
 
