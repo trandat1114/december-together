@@ -1,0 +1,42 @@
+{
+  "id": "birch_a",
+  "title": "Birch",
+  "family": "birch",
+  "triangles": 1014,
+  "bounds_blender_zup": {
+    "min": [
+      -0.991,
+      -0.755,
+      -0.055
+    ],
+    "max": [
+      1.082,
+      0.808,
+      3.629
+    ]
+  },
+  "size": [
+    2.073,
+    1.564,
+    3.684
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_leaf_gold",
+    "snow",
+    "wood_birch_bark",
+    "wood_birch_mark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    80,
+    1200
+  ],
+  "ground_radius": 1.4,
+  "glb_bytes": 96568,
+  "glb_sha256": "083d7afe3b33624419d08581ca9f14e8edc59be31ff53136d5c6c9d73eb23e77"
+}

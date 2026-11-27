@@ -1,0 +1,40 @@
+{
+  "id": "rock_a",
+  "title": "Rock A",
+  "family": "rock",
+  "triangles": 133,
+  "bounds_blender_zup": {
+    "min": [
+      -0.605,
+      -0.471,
+      0.0
+    ],
+    "max": [
+      0.605,
+      0.471,
+      0.665
+    ]
+  },
+  "size": [
+    1.21,
+    0.942,
+    0.665
+  ],
+  "sockets": [],
+  "materials": [
+    "snow",
+    "stone_rock"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    24,
+    800
+  ],
+  "ground_radius": 1.0,
+  "glb_bytes": 6684,
+  "glb_sha256": "7131829e712c92d36a296bd78fa65692f7cb8ebcb0661a7682590a86ea752363"
+}

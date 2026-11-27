@@ -1,0 +1,45 @@
+{
+  "id": "lightpoles_a",
+  "title": "String-light poles",
+  "family": "lightpoles",
+  "triangles": 396,
+  "bounds_blender_zup": {
+    "min": [
+      -1.69,
+      -0.078,
+      0.0
+    ],
+    "max": [
+      1.69,
+      0.078,
+      2.36
+    ]
+  },
+  "size": [
+    3.38,
+    0.156,
+    2.36
+  ],
+  "sockets": [
+    "socket_light_string"
+  ],
+  "materials": [
+    "glass_bulb_amber",
+    "glass_bulb_green",
+    "glass_bulb_red",
+    "snow",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    3,
+    1
+  ],
+  "tri_budget": [
+    24,
+    800
+  ],
+  "ground_radius": 2.0,
+  "glb_bytes": 45968,
+  "glb_sha256": "e6bdbee925c521753ec5dcd6df2300f0deef2cf1d52193e97931628277c7efe8"
+}

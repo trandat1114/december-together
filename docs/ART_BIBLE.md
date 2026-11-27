@@ -89,11 +89,13 @@ Thứ tự thị giác: hero tree > windows & plaza > houses > paths & props > b
 | Family | LOD0 triangle budget / model | Texture |
 |---|---:|---|
 | Ground tile | 2–32 | palette/shared atlas |
-| Small props | 24–250 | palette or 32–64² |
-| Pine | 80–450 | palette/shared atlas |
-| Houses | 400–1.800 | palette or 128–256² |
-| Villager | 150–600 | 64–128² |
-| Hero tree | 1.500–4.000 | shared or up to 512² |
+| Small props | 24–800 | palette or 32–64² |
+| Pine / trees | 80–1.200 | palette/shared atlas |
+| Houses | 400–6.000 | palette or 128–256² |
+| Villager | 150–1.500 | 64–128² |
+| Hero tree | 1.500–8.000 | shared or up to 512² |
+
+Budgets raised 2026-11-27 at the owner's request for richer detail, based on measured headroom: Golden Scene at 1920×1080 used ≈1.9 ms GPU per frame on an RTX 4060 Laptop, and the bench lab drew 100k pine instances (15.6M tris) at 132 FPS. Re-measure on low-end hardware before release and add LOD1 where needed. Detail goes into form and silhouette (rounded snow, shingles, trims, cloth), never into noise.
 
 LOD1 target 35–60% triangles when visible size requires it; LOD2 simplified mesh/impostor optional. Geometry budgets include rendered snow shell, decorations accounted separately if instanced. Keep common meshes/materials reusable; no unique 4K textures, no unique shader per asset. Initial shared atlas 1024² or 2048²; mipmap generation and padding required. Standard asset export uncompressed GLB first; proprietary runtime binary deferred unless profiling justifies it. No compressed GLB runtime extensions until decoder is implemented. Use `uint16` indices where valid. Scale/pivot, normals, winding, UVs, bounding boxes, material flags and emissive sockets verified at import. All targets are provisional until measured.
 

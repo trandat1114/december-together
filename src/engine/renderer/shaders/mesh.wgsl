@@ -175,7 +175,9 @@ fn shadow_factor(spos: vec3f) -> f32 {
     // ice: sky fresnel, moon glint and warm reflections of nearby lanterns
     let V = -F.camFwd.xyz;
     let fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
-    color = mix(color, F.skyAmb.rgb * 2.2, 0.35 + 0.4 * fres);
+    // polished ice: lavender sky reflection, a little lift so it never reads as a dark hole
+    let skyRefl = mix(F.skyAmb.rgb * 3.2, vec3f(0.42, 0.52, 0.86), 0.55);
+    color = mix(max(color, albedo * 0.35), skyRefl, 0.45 + 0.35 * fres);
     let Rm = reflect(F.moonDir.xyz, N);
     color += F.moonColor.rgb * F.moonDir.w * pow(max(dot(Rm, V), 0.0), 90.0) * 1.5 * sh;
     for (var i = 0u; i < count; i++) {

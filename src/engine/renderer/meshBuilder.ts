@@ -14,6 +14,8 @@ export const MATERIAL = {
   stone: 6,
   fabric: 7,
   smoke: 8,
+  ice: 9,
+  flame: 10,
 } as const;
 
 export interface MeshData {

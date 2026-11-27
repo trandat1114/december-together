@@ -1,0 +1,43 @@
+{
+  "id": "stump_a",
+  "title": "Stump with axe",
+  "family": "stump",
+  "triangles": 124,
+  "bounds_blender_zup": {
+    "min": [
+      -0.32,
+      -0.373,
+      0.0
+    ],
+    "max": [
+      0.346,
+      0.304,
+      0.835
+    ]
+  },
+  "size": [
+    0.666,
+    0.677,
+    0.835
+  ],
+  "sockets": [],
+  "materials": [
+    "metal_iron",
+    "snow",
+    "wood_base",
+    "wood_dark",
+    "wood_log_end"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    24,
+    800
+  ],
+  "ground_radius": 0.8,
+  "glb_bytes": 9972,
+  "glb_sha256": "e7f2639c4bb33c7997d90d122d3d5820e7065cd2fa9b580e21d7dbfead468321"
+}

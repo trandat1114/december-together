@@ -1,0 +1,41 @@
+{
+  "id": "rock_c",
+  "title": "Rock cluster C",
+  "family": "rock",
+  "triangles": 339,
+  "bounds_blender_zup": {
+    "min": [
+      -0.495,
+      -0.418,
+      0.0
+    ],
+    "max": [
+      0.572,
+      0.514,
+      0.987
+    ]
+  },
+  "size": [
+    1.067,
+    0.932,
+    0.987
+  ],
+  "sockets": [],
+  "materials": [
+    "snow",
+    "stone_rock",
+    "stone_rock_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    24,
+    800
+  ],
+  "ground_radius": 1.0,
+  "glb_bytes": 15156,
+  "glb_sha256": "3bee24eec2e98d91a965f547c7a13427af6286b0bd23f14186004fc57f182b9f"
+}

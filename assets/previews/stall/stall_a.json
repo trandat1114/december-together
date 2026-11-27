@@ -1,0 +1,50 @@
+{
+  "id": "stall_a",
+  "title": "Cocoa stall",
+  "family": "stall",
+  "triangles": 808,
+  "bounds_blender_zup": {
+    "min": [
+      -1.0,
+      -0.66,
+      0.0
+    ],
+    "max": [
+      1.0,
+      0.343,
+      2.3
+    ]
+  },
+  "size": [
+    2.0,
+    1.003,
+    2.3
+  ],
+  "sockets": [
+    "socket_light_stall",
+    "socket_smoke_pot"
+  ],
+  "materials": [
+    "fabric_cranberry",
+    "fabric_cream",
+    "glass_lamp",
+    "metal_brass",
+    "metal_copper",
+    "snow",
+    "wood_base",
+    "wood_dark",
+    "wood_sign_cranberry"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    1
+  ],
+  "tri_budget": [
+    24,
+    2000
+  ],
+  "ground_radius": 1.6,
+  "glb_bytes": 54992,
+  "glb_sha256": "3a7debe526d2069b3f49c87deb5a8bffa15ba67b0fceaeb5111215413e110036"
+}

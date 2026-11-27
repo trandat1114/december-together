@@ -1,0 +1,42 @@
+{
+  "id": "signpost_a",
+  "title": "Signpost",
+  "family": "signpost",
+  "triangles": 94,
+  "bounds_blender_zup": {
+    "min": [
+      -0.08,
+      -0.479,
+      0.0
+    ],
+    "max": [
+      0.76,
+      0.297,
+      1.75
+    ]
+  },
+  "size": [
+    0.84,
+    0.776,
+    1.75
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_cream",
+    "snow",
+    "wood_cranberry",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    24,
+    800
+  ],
+  "ground_radius": 1.0,
+  "glb_bytes": 10184,
+  "glb_sha256": "36ea970376049011edf113e12165542e00db922c9d3b5c59ba28a258f8f67a4f"
+}

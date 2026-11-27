@@ -14,7 +14,7 @@ describe('Golden Scene terrain', () => {
 
   it('flattens the cottage yard and the path so props sit on level snow', () => {
     for (const f of TERRAIN.flats) expect(Math.abs(t.height(f.x, f.z))).toBeLessThan(0.02);
-    const [px, pz] = TERRAIN.path[2]!;
+    const [px, pz] = TERRAIN.paths[0]![2]!;
     expect(t.pathDistance(px, pz)).toBeLessThan(0.05);
     expect(Math.abs(t.height(px, pz))).toBeLessThan(0.08);
   });
@@ -37,8 +37,9 @@ describe('Golden Scene terrain', () => {
   });
 
   it('resamples the path through its control points', () => {
-    const s = samplePath(TERRAIN.path, 0.25);
-    expect(s[0]).toEqual(TERRAIN.path[0]);
-    expect(s[s.length - 1]).toEqual(TERRAIN.path[TERRAIN.path.length - 1]);
+    const path = TERRAIN.paths[0]!;
+    const s = samplePath(path, 0.25);
+    expect(s[0]).toEqual(path[0]);
+    expect(s[s.length - 1]).toEqual(path[path.length - 1]);
   });
 });

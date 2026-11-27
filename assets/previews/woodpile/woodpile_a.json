@@ -1,0 +1,43 @@
+{
+  "id": "woodpile_a",
+  "title": "Woodpile",
+  "family": "woodpile",
+  "triangles": 1480,
+  "bounds_blender_zup": {
+    "min": [
+      -0.86,
+      -0.317,
+      -0.005
+    ],
+    "max": [
+      0.86,
+      0.448,
+      1.269
+    ]
+  },
+  "size": [
+    1.72,
+    0.765,
+    1.274
+  ],
+  "sockets": [],
+  "materials": [
+    "snow",
+    "wood_dark",
+    "wood_log",
+    "wood_log_end",
+    "wood_roof_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    1
+  ],
+  "tri_budget": [
+    24,
+    800
+  ],
+  "ground_radius": 1.3,
+  "glb_bytes": 90184,
+  "glb_sha256": "be95749688229fa0913c70e1a514c4e4b98252aa1d1f360b87fdeb6c5357716a"
+}

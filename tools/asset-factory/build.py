@@ -24,11 +24,13 @@ def families():
     import cottage_golden
     import cottages
     fams = {"cottage": {**cottages.VARIANTS, **cottage_golden.VARIANTS}}
-    try:
-        import props
-        fams.update(props.FAMILIES)
-    except ImportError:
-        pass
+    import importlib
+    for mod in ("props", "props2", "villagers"):
+        try:
+            fams.update(importlib.import_module(mod).FAMILIES)
+        except ModuleNotFoundError as e:
+            if e.name != mod:
+                raise
     return fams
 
 

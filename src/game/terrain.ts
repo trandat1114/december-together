@@ -1,13 +1,18 @@
 import { fbm, mulberry32, smoothstep } from '../engine/math/random';
 import { MATERIAL, MeshBuilder, hexToRgb8, type MeshData, type Rgb8 } from '../engine/renderer/meshBuilder';
+import { Landforms, type Mesa, type Pond, type StairSpec } from './landforms';
 
-/** Authored layout of the Golden Scene ground: flattened yards, a winding stone path, a soft back hill. */
+/** Authored layout of the Golden Scene ground: yards, stone paths, mesas with stairs, a frozen pond. */
 export interface TerrainLayout {
   radius: number;
   flats: { x: number; z: number; r: number }[];
-  path: [number, number][];
+  /** first path is the main path; others are branches (paths on mesas follow the mesa top) */
+  paths: [number, number][][];
   pathWidth: number;
   seed: number;
+  mesas?: Mesa[];
+  pond?: Pond;
+  stairs?: StairSpec[];
 }
 
 const SNOW = hexToRgb8('#D8E5EF');
@@ -52,21 +57,33 @@ export function samplePath(points: [number, number][], step = 0.25): [number, nu
 }
 
 export class Terrain {
-  readonly pathSamples: [number, number][];
+  readonly pathSamples: [number, number][][];
+  readonly land: Landforms;
 
   constructor(readonly layout: TerrainLayout) {
-    this.pathSamples = samplePath(layout.path, 0.2);
+    this.pathSamples = layout.paths.map((p) => samplePath(p, 0.2));
+    this.land = new Landforms(layout.mesas ?? [], layout.pond ?? null, layout.stairs ?? [], (x, z) => this.height(x, z));
   }
 
-  /** Distance (XZ) from the path centre line. */
+  /** Distance (XZ) from the nearest path centre line. */
   pathDistance(x: number, z: number): number {
     let best = Infinity;
-    const s = this.pathSamples;
-    for (let i = 0; i < s.length - 1; i++) {
-      const [d] = distToSegment(x, z, s[i]![0], s[i]![1], s[i + 1]![0], s[i + 1]![1]);
-      if (d < best) best = d;
+    for (const s of this.pathSamples) {
+      for (let i = 0; i < s.length - 1; i++) {
+        const [d] = distToSegment(x, z, s[i]![0], s[i]![1], s[i + 1]![0], s[i + 1]![1]);
+        if (d < best) best = d;
+      }
     }
     return best;
+  }
+
+  /** Walkable / placeable surface: mesa tops, stair flights, else the snow ground (incl. the pond bowl). */
+  surfaceHeight(x: number, z: number): number {
+    const m = this.land.mesaAt(x, z);
+    if (m) return this.land.mesaTop(m, x, z);
+    const st = this.land.stairHeight(x, z);
+    if (st !== null) return st;
+    return this.height(x, z);
   }
 
   /** Snow surface height at (x, z). */
@@ -85,6 +102,8 @@ export class Terrain {
     h *= 1 - flat;
     // packed path sits a touch lower than the surrounding snow
     h -= (1 - smoothstep(0, L.pathWidth, pd)) * 0.05;
+    // the frozen pond sits in a bowl below the meadow (flattened bottom under the ice sheet)
+    h -= this.land ? this.land.pondDepth(x, z) : 0;
     // the snow surface rounds down slightly towards the diorama rim
     const r = Math.hypot(x, z);
     h -= smoothstep(this.edgeRadius(Math.atan2(z, x)) - 1.6, this.edgeRadius(Math.atan2(z, x)), r) * 0.3;
@@ -191,8 +210,13 @@ export class Terrain {
   buildPathStones(): MeshData {
     const b = new MeshBuilder();
     const rnd = mulberry32(this.layout.seed * 13 + 7);
-    const s = samplePath(this.layout.path, 0.46);
+    for (const path of this.layout.paths) this.stonesAlong(b, samplePath(path, 0.46), rnd);
+    return b.build();
+  }
+
+  private stonesAlong(b: MeshBuilder, s: [number, number][], rnd: () => number): void {
     for (let i = 0; i < s.length; i++) {
+      if (this.land.stairHeight(s[i]![0], s[i]![1]) !== null) continue;
       const [px, pz] = s[i]!;
       const next = s[Math.min(s.length - 1, i + 1)]!;
       const prev = s[Math.max(0, i - 1)]!;
@@ -210,13 +234,12 @@ export class Terrain {
         this.stone(b, cx, cz, r, rnd, STONES[Math.floor(rnd() * STONES.length)]!);
       }
     }
-    return b.build();
   }
 
   private stone(b: MeshBuilder, cx: number, cz: number, r: number, rnd: () => number, color: Rgb8): void {
     const n = 6 + Math.floor(rnd() * 3);
     const rot = rnd() * Math.PI;
-    const y0 = this.height(cx, cz) - 0.02;
+    const y0 = this.surfaceHeight(cx, cz) - 0.02;
     const top = y0 + 0.07 + rnd() * 0.02;
     const ring: [number, number][] = [];
     for (let k = 0; k < n; k++) {

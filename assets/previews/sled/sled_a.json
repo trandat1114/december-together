@@ -1,0 +1,41 @@
+{
+  "id": "sled_a",
+  "title": "Sled",
+  "family": "sled",
+  "triangles": 260,
+  "bounds_blender_zup": {
+    "min": [
+      -0.21,
+      -0.55,
+      0.039
+    ],
+    "max": [
+      0.21,
+      0.6,
+      0.306
+    ]
+  },
+  "size": [
+    0.42,
+    1.15,
+    0.267
+  ],
+  "sockets": [],
+  "materials": [
+    "snow",
+    "wood_base",
+    "wood_sled_red"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    24,
+    800
+  ],
+  "ground_radius": 0.9,
+  "glb_bytes": 24360,
+  "glb_sha256": "731ec20524f6374db88ef4962da7329271a4069d619b88c8972b4485f2c1fabd"
+}

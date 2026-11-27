@@ -1,0 +1,41 @@
+{
+  "id": "bench_a",
+  "title": "Bench",
+  "family": "bench",
+  "triangles": 348,
+  "bounds_blender_zup": {
+    "min": [
+      -0.7,
+      -0.2,
+      -0.005
+    ],
+    "max": [
+      0.7,
+      0.298,
+      0.94
+    ]
+  },
+  "size": [
+    1.4,
+    0.498,
+    0.945
+  ],
+  "sockets": [],
+  "materials": [
+    "metal_iron",
+    "snow",
+    "wood_base"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    1
+  ],
+  "tri_budget": [
+    24,
+    800
+  ],
+  "ground_radius": 1.1,
+  "glb_bytes": 18724,
+  "glb_sha256": "e361cae6d662b36ebc77202922736c69ec09310f5d19e9d55acb47281ce59bf4"
+}

@@ -1,0 +1,45 @@
+{
+  "id": "brazier_a",
+  "title": "Fire brazier",
+  "family": "brazier",
+  "triangles": 264,
+  "bounds_blender_zup": {
+    "min": [
+      -0.45,
+      -0.428,
+      -0.005
+    ],
+    "max": [
+      0.45,
+      0.428,
+      1.323
+    ]
+  },
+  "size": [
+    0.9,
+    0.856,
+    1.328
+  ],
+  "sockets": [
+    "socket_light_fire",
+    "socket_smoke_fire"
+  ],
+  "materials": [
+    "flame_core",
+    "flame_outer",
+    "metal_iron",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    24,
+    800
+  ],
+  "ground_radius": 1.0,
+  "glb_bytes": 23260,
+  "glb_sha256": "85c7feca32c9bbfd8c1711953ecf0f216175cb56fdb5cf527d22326fa3e60670"
+}

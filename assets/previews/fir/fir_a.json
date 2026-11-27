@@ -1,0 +1,42 @@
+{
+  "id": "fir_a",
+  "title": "Fir spire A",
+  "family": "fir",
+  "triangles": 242,
+  "bounds_blender_zup": {
+    "min": [
+      -0.799,
+      -0.902,
+      0.0
+    ],
+    "max": [
+      0.847,
+      0.831,
+      5.072
+    ]
+  },
+  "size": [
+    1.645,
+    1.733,
+    5.072
+  ],
+  "sockets": [],
+  "materials": [
+    "pine_base",
+    "pine_dark",
+    "snow",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    80,
+    1200
+  ],
+  "ground_radius": 1.4,
+  "glb_bytes": 19448,
+  "glb_sha256": "82950fa61a39e7befc75e26a3737fa5cc54337d67c51ad5df531d7975f3262f9"
+}

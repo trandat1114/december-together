@@ -1,0 +1,41 @@
+{
+  "id": "holly_a",
+  "title": "Holly bush",
+  "family": "holly",
+  "triangles": 576,
+  "bounds_blender_zup": {
+    "min": [
+      -0.529,
+      -0.479,
+      -0.13
+    ],
+    "max": [
+      0.631,
+      0.487,
+      0.775
+    ]
+  },
+  "size": [
+    1.16,
+    0.966,
+    0.906
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_berry",
+    "pine_holly",
+    "snow"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    24,
+    800
+  ],
+  "ground_radius": 0.9,
+  "glb_bytes": 67232,
+  "glb_sha256": "b943eafd7f6b8f7fe6d083f1554a051ca9472c471ab1cfdde347fe072c160337"
+}
