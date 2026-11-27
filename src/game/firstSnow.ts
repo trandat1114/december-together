@@ -183,7 +183,7 @@ export class FirstSnowScene {
     let attempts = 0;
     while (placed.length < 40 && attempts++ < 4000) {
       const a = rnd() * Math.PI * 2;
-      const r = 4.2 + Math.sqrt(rnd()) * 8.3;
+      const r = 4.2 + Math.sqrt(rnd()) * (this.terrain.edgeRadius(a) - 5.0);
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
       const v = -(x + z) / Math.SQRT2; // screen-up (far) coordinate

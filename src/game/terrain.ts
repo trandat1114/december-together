@@ -13,6 +13,11 @@ export interface TerrainLayout {
 const SNOW = hexToRgb8('#D8E5EF');
 const SNOW_HI = hexToRgb8('#F5F3E8');
 const PACKED = hexToRgb8('#C2D1E0');
+const LIP = hexToRgb8('#C6D6E6');
+const EARTH_A = hexToRgb8('#6E6470');
+const EARTH_B = hexToRgb8('#80706F');
+const PLINTH = hexToRgb8('#7B573F');
+const PLINTH_TOP = hexToRgb8('#98765B');
 const STONES: Rgb8[] = [hexToRgb8('#8F969F'), hexToRgb8('#9C9893'), hexToRgb8('#878E9A'), hexToRgb8('#A39C92')];
 
 function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): [number, number] {
@@ -80,47 +85,103 @@ export class Terrain {
     h *= 1 - flat;
     // packed path sits a touch lower than the surrounding snow
     h -= (1 - smoothstep(0, L.pathWidth, pd)) * 0.05;
-    // island edge falls away into the night fog
+    // the snow surface rounds down slightly towards the diorama rim
     const r = Math.hypot(x, z);
-    h -= smoothstep(L.radius - 2.5, L.radius + 1.5, r) * 2.6;
+    h -= smoothstep(this.edgeRadius(Math.atan2(z, x)) - 1.6, this.edgeRadius(Math.atan2(z, x)), r) * 0.3;
     return h;
   }
 
-  buildMesh(size = 30, res = 72): MeshData {
+  /** Irregular rim radius of the round diorama base at angle theta. */
+  edgeRadius(theta: number): number {
+    const R = this.layout.radius;
+    return R * (1 + 0.035 * Math.sin(3 * theta + 1.1) + 0.025 * Math.sin(7 * theta + 0.4) + 0.02 * fbm(Math.cos(theta) * 2, Math.sin(theta) * 2, this.layout.seed + 77, 2));
+  }
+
+  /**
+   * Round "winter model" diorama: polar snow surface, a rounded snow lip, faceted earth strata and a wooden plinth.
+   */
+  buildMesh(rings = 60, segments = 144): MeshData {
     const b = new MeshBuilder();
-    const half = size / 2;
-    const step = size / res;
-    const H: number[] = [];
-    for (let j = 0; j <= res; j++) for (let i = 0; i <= res; i++) H.push(this.height(-half + i * step, -half + j * step));
-    const h = (i: number, j: number): number => H[Math.min(res, Math.max(0, j)) * (res + 1) + Math.min(res, Math.max(0, i))]!;
     const L = this.layout;
-    for (let j = 0; j <= res; j++) {
-      for (let i = 0; i <= res; i++) {
-        const x = -half + i * step;
-        const z = -half + j * step;
-        const nx = h(i - 1, j) - h(i + 1, j);
-        const nz = h(i, j - 1) - h(i, j + 1);
-        const ny = 2 * step;
-        const nl = Math.hypot(nx, ny, nz);
-        const pd = this.pathDistance(x, z);
-        const packed = 1 - smoothstep(L.pathWidth * 0.4, L.pathWidth * 1.1, pd);
-        const ridge = smoothstep(0.08, 0.25, h(i, j) - (h(i - 1, j) + h(i + 1, j) + h(i, j - 1) + h(i, j + 1)) / 4 + 0.15);
-        const c: Rgb8 = [0, 1, 2].map((k) => {
-          const base = SNOW[k]! + (SNOW_HI[k]! - SNOW[k]!) * ridge * 0.35;
-          return Math.round(base + (PACKED[k]! - base) * packed * 0.55);
-        }) as unknown as Rgb8;
-        b.vertex([x, h(i, j), z], [nx / nl, ny / nl, nz / nl], c, MATERIAL.snow);
+    const eps = 0.12;
+    const normalAt = (x: number, z: number): number[] => {
+      const nx = this.height(x - eps, z) - this.height(x + eps, z);
+      const nz = this.height(x, z - eps) - this.height(x, z + eps);
+      const ny = 2 * eps;
+      const l = Math.hypot(nx, ny, nz);
+      return [nx / l, ny / l, nz / l];
+    };
+    const snowColor = (x: number, z: number): Rgb8 => {
+      const pd = this.pathDistance(x, z);
+      const packed = 1 - smoothstep(L.pathWidth * 0.4, L.pathWidth * 1.1, pd);
+      const ridge = smoothstep(-0.05, 0.25, fbm(x * 0.7, z * 0.7, L.seed + 31, 2));
+      return [0, 1, 2].map((k) => {
+        const base = SNOW[k]! + (SNOW_HI[k]! - SNOW[k]!) * ridge * 0.3;
+        return Math.round(base + (PACKED[k]! - base) * packed * 0.55);
+      }) as unknown as Rgb8;
+    };
+    // snow surface (centre + rings)
+    const centre = b.vertex([0, this.height(0, 0), 0], normalAt(0, 0), snowColor(0, 0), MATERIAL.snow);
+    const ringStart: number[] = [];
+    const edge: { x: number; z: number; y: number; r: number; a: number }[] = [];
+    for (let i = 1; i <= rings; i++) {
+      ringStart.push(b.vertexCount);
+      const t = i / rings;
+      for (let j = 0; j < segments; j++) {
+        const a = (j / segments) * Math.PI * 2;
+        const R = this.edgeRadius(a);
+        const r = R * t;
+        const x = Math.cos(a) * r;
+        const z = Math.sin(a) * r;
+        const y = this.height(x, z);
+        b.vertex([x, y, z], normalAt(x, z), snowColor(x, z), MATERIAL.snow);
+        if (i === rings) edge.push({ x, z, y, r: R, a });
       }
     }
-    for (let j = 0; j < res; j++) {
-      for (let i = 0; i < res; i++) {
-        const a = j * (res + 1) + i;
-        const bb = a + 1;
-        const c = a + res + 1;
-        const d = c + 1;
-        // CCW seen from above (+Y)
-        b.tri(a, c, bb);
-        b.tri(bb, c, d);
+    // triangles: CCW seen from +Y. Angle increases from +X towards +Z, which is clockwise seen from above,
+    // so wind (inner_j, outer_j+1, outer_j) ... (verified by the normal of the first triangle).
+    for (let j = 0; j < segments; j++) {
+      const j1 = (j + 1) % segments;
+      b.tri(centre, ringStart[0]! + j1, ringStart[0]! + j);
+    }
+    for (let i = 0; i < rings - 1; i++) {
+      const a0 = ringStart[i]!;
+      const a1 = ringStart[i + 1]!;
+      for (let j = 0; j < segments; j++) {
+        const j1 = (j + 1) % segments;
+        b.tri(a0 + j, a0 + j1, a1 + j1);
+        b.tri(a0 + j, a1 + j1, a1 + j);
+      }
+    }
+    // rim: rounded snow lip, then faceted earth strata, then a wooden plinth (flat shaded quads)
+    const rnd = mulberry32(L.seed + 991);
+    const prof = (e: { x: number; z: number; y: number; r: number; a: number }, dr: number, y: number): number[] => {
+      const k = (e.r + dr) / e.r;
+      return [e.x * k, y, e.z * k];
+    };
+    const jitter = edge.map(() => (rnd() - 0.5) * 0.08);
+    const bands: { dr0: number; y0: (e: (typeof edge)[number]) => number; dr1: number; y1: (e: (typeof edge)[number]) => number; c: (j: number) => Rgb8; cls: number }[] = [
+      { dr0: 0, y0: (e) => e.y, dr1: 0.14, y1: (e) => e.y - 0.12, c: () => LIP, cls: MATERIAL.snow },
+      { dr0: 0.14, y0: (e) => e.y - 0.12, dr1: 0.16, y1: (e) => e.y - 0.34, c: () => LIP, cls: MATERIAL.snow },
+      { dr0: 0.16, y0: (e) => e.y - 0.34, dr1: 0.1, y1: () => -0.75, c: (j) => (j % 3 === 0 ? EARTH_B : EARTH_A), cls: MATERIAL.stone },
+      { dr0: 0.1, y0: () => -0.75, dr1: 0.14, y1: () => -1.15, c: (j) => (j % 4 === 1 ? EARTH_A : EARTH_B), cls: MATERIAL.stone },
+      { dr0: 0.14, y0: () => -1.15, dr1: 0.42, y1: () => -1.15, c: () => PLINTH_TOP, cls: MATERIAL.wood },
+      { dr0: 0.42, y0: () => -1.15, dr1: 0.42, y1: () => -1.85, c: () => PLINTH, cls: MATERIAL.wood },
+    ];
+    for (const band of bands) {
+      for (let j = 0; j < segments; j++) {
+        const j1 = (j + 1) % segments;
+        const e0 = edge[j]!;
+        const e1 = edge[j1]!;
+        const rock = band.cls === MATERIAL.stone;
+        const p00 = prof(e0, band.dr0 + (rock ? jitter[j]! : 0), band.y0(e0));
+        const p01 = prof(e1, band.dr0 + (rock ? jitter[j1]! : 0), band.y0(e1));
+        const p10 = prof(e0, band.dr1 + (rock ? jitter[j]! * 0.6 : 0), band.y1(e0));
+        const p11 = prof(e1, band.dr1 + (rock ? jitter[j1]! * 0.6 : 0), band.y1(e1));
+        const c = band.c(j);
+        // outward-facing (verified at angle 0: normal +X)
+        b.flatTri(p00, p11, p10, c, band.cls);
+        b.flatTri(p00, p01, p11, c, band.cls);
       }
     }
     return b.build();
