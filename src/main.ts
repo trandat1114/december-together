@@ -26,6 +26,8 @@ interface DevBridge {
   setView?: (x: number, z: number, zoom: number) => void;
   /** dev: world position of Santa's sleigh */
   santa?: () => [number, number, number] | null;
+  /** dev: [x, z, rotY, swayAmplitude] of every villager (jitter probe) */
+  people?: () => number[];
   /** Dev-only: RMS level of the master bus (0..1) to verify audio is produced. */
   audioLevel?: () => number;
   /** Dev-only: exercise the device-loss recovery path. */
@@ -199,6 +201,16 @@ async function boot(onLost: LostHandler): Promise<void> {
       if (e === undefined) return null;
       const i = entityIndex(e);
       return [scene.c.Transform.x[i]!, scene.c.Transform.y[i]!, scene.c.Transform.z[i]!];
+    };
+    bridge.people = () => {
+      const out: number[] = [];
+      for (const v of life ? [life.villagers, ...life.islanders] : []) {
+        for (const e of v.entities) {
+          const i = entityIndex(e);
+          out.push(scene.c.Transform.x[i]!, scene.c.Transform.z[i]!, scene.c.Transform.rotY[i]!, scene.c.Sway.amplitude[i] ?? 0);
+        }
+      }
+      return out;
     };
     bridge.audioLevel = () => audio.getLevel();
     bridge.simulateDeviceLoss = () => {
