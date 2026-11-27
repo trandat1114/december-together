@@ -163,6 +163,27 @@ describe('GLB subset parser and packer', () => {
     expect(names.map((_, index) => unpackVertex(packed, index * 27).color[3])).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 0]);
   });
 
+  it('maps villager rig parts, ice and flame (rig prefix wins over the fabric suffix)', () => {
+    const names = ['rig_legl_fabric_red', 'rig_armr_wood', 'rig_head_skin', 'rig_body', 'ice_pond', 'flame_brazier', 'rigging_rope'];
+    const n = names.length;
+    const positionBytes = floatBytes(Array.from({ length: n }, () => TRIANGLE_POSITIONS).flat());
+    const normalBytes = floatBytes(Array.from({ length: n }, () => TRIANGLE_NORMALS).flat());
+    const binary = concat(positionBytes, normalBytes);
+    const views = [{ buffer: 0, byteOffset: 0, byteLength: positionBytes.byteLength }, { buffer: 0, byteOffset: positionBytes.byteLength, byteLength: normalBytes.byteLength }];
+    const json: Record<string, unknown> = {
+      asset: { version: '2.0' }, buffers: [{ byteLength: binary.byteLength }], bufferViews: views,
+      accessors: [{ bufferView: 0, componentType: 5126, count: 3 * n, type: 'VEC3' }, { bufferView: 1, componentType: 5126, count: 3 * n, type: 'VEC3' }],
+      materials: names.map((name) => ({ name })),
+      meshes: names.map((_, index) => ({ primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, material: index }] })),
+      nodes: names.map((_, index) => ({ mesh: index })), scenes: [{ nodes: names.map((_, index) => index) }], scene: 0,
+    };
+    const packed = packGlb(parseGlb(makeGlb(json, binary)));
+    expect(names.map((_, index) => unpackVertex(packed, index * 3 * n).color[3])).toEqual([
+      MATERIAL_CLASS.RIG_LEG_L, MATERIAL_CLASS.RIG_ARM_R, MATERIAL_CLASS.RIG_HEAD, MATERIAL_CLASS.RIG_BODY,
+      MATERIAL_CLASS.ICE, MATERIAL_CLASS.FLAME, MATERIAL_CLASS.NONE,
+    ]);
+  });
+
   it('extracts sockets and excludes socket nodes from geometry', () => {
     const fixture = triangleFixture();
     const json = clone(fixture.json);

@@ -15,7 +15,8 @@ export default defineConfig({
     baseURL: `http://localhost:${port}`,
   },
   webServer: {
-    command: `npx vite --port ${port} --strictPort`,
+    // --bypass-lock: tests may run while the owner keeps `npm run dev` open on 5173
+    command: `npx vite --port ${port} --strictPort --bypass-lock`,
     url: `http://localhost:${port}`,
     reuseExistingServer: false,
     timeout: 60_000,

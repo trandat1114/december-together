@@ -11,7 +11,25 @@ export const MATERIAL_CLASS = {
   STONE: 6,
   FABRIC: 7,
   SMOKE: 8,
+  ICE: 9,
+  FLAME: 10,
+  /** Procedural character rig (villagers): parts animated in the vertex shader. */
+  RIG_BODY: 16,
+  RIG_HEAD: 17,
+  RIG_LEG_L: 18,
+  RIG_LEG_R: 19,
+  RIG_ARM_L: 20,
+  RIG_ARM_R: 21,
 } as const;
+
+const RIG_PARTS: Record<string, number> = {
+  body: MATERIAL_CLASS.RIG_BODY,
+  head: MATERIAL_CLASS.RIG_HEAD,
+  legl: MATERIAL_CLASS.RIG_LEG_L,
+  legr: MATERIAL_CLASS.RIG_LEG_R,
+  arml: MATERIAL_CLASS.RIG_ARM_L,
+  armr: MATERIAL_CLASS.RIG_ARM_R,
+};
 
 export interface Socket {
   name: string;
@@ -134,7 +152,12 @@ function srgb8(linear: number): number {
 }
 function materialClass(name: string): number {
   const lower = name.toLowerCase();
+  // rig_<part>_<anything>: villager parts; checked first because the suffix may name a fabric or colour
+  const rig = /^rig_(body|head|legl|legr|arml|armr)(_|$)/.exec(lower);
+  if (rig) return RIG_PARTS[rig[1]!]!;
   if (lower.includes('snow')) return MATERIAL_CLASS.SNOW;
+  if (lower.includes('ice')) return MATERIAL_CLASS.ICE;
+  if (lower.includes('flame') || lower.includes('fire')) return MATERIAL_CLASS.FLAME;
   if (lower.includes('pine') || lower.includes('foliage') || lower.includes('leaf') || lower.includes('needle')) return MATERIAL_CLASS.FOLIAGE;
   if (lower.includes('glass') || lower.includes('window')) return MATERIAL_CLASS.GLASS;
   if (lower.includes('metal') || lower.includes('brass') || lower.includes('iron')) return MATERIAL_CLASS.METAL;
