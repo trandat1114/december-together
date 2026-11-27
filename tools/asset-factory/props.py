@@ -280,11 +280,85 @@ def snowman(col):
     return parts, [], [], {"footprint": [1, 1], "tri_budget": [150, 600], "ground_radius": 1.1}
 
 
+def _snowballs(prefix, m, col, stages, seed=11):
+    """The stacked balls of a snowman (stages 1..3); slightly lumpy, rolled-snow trodden ring at the foot."""
+    balls = [((0.5, 0.5, 0.43), (0, 0, 0.37)), ((0.36, 0.36, 0.33), (0.02, 0, 1.0)), ((0.25, 0.25, 0.24), (0.03, -0.01, 1.5))]
+    parts = []
+    for k in range(stages):
+        r, p = balls[k]
+        parts.append(dt.blob(f"{prefix}_ball{k}", r, p, m["snow"], col, subdiv=2, seed=seed + k, jitter=0.035))
+    parts.append(dt.mound(f"{prefix}_ring", (0.75, 0.75, 0.04), (0, 0, 0), dt.material("snow_trodden", "#C9D6E4"), col, segments=12))
+    return parts
+
+
+def snowman_tophat(col):
+    """Classic snowman: black top hat with a red band, green scarf, coal smile, broom under one twig arm."""
+    m = dt.std_materials()
+    coal = dt.material("stone_coal", "#1E2229", rough=0.9)
+    carrot = dt.material("fabric_carrot", "#D9773A", rough=0.8)
+    felt = dt.material("fabric_felt_black", "#22242C", rough=0.8)
+    green = dt.material("fabric_scarf_green", "#2F6B4F", rough=0.9)
+    parts = _snowballs("smb", m, col, 3, seed=21)
+    parts.append(dt.cylinder("smb_nose", 0.05, 0.26, (0.03, -0.34, 1.5), carrot, col, sides=6, rot=(90, 0, 0), radius_top=0.005))
+    for i, x in enumerate((-0.09, 0.13)):
+        parts.append(dt.octa(f"smb_eye{i}", 0.038, (x, -0.21, 1.58), coal, col))
+    for i in range(5):
+        a = math.radians(-40 + 20 * i)
+        parts.append(dt.octa(f"smb_smile{i}", 0.025, (0.03 + math.sin(a) * 0.12, -0.23, 1.42 - math.cos(a) * 0.04), coal, col))
+    for i, z in enumerate((1.12, 0.96, 0.66, 0.46)):
+        parts.append(dt.octa(f"smb_button{i}", 0.038, (0.02, -0.35 + (0.02 if z > 0.8 else -0.1), z), coal, col))
+    parts.append(dt.cylinder("smb_hatbrim", 0.27, 0.035, (0.03, -0.01, 1.71), felt, col, sides=12))
+    parts.append(dt.cylinder("smb_hat", 0.18, 0.34, (0.03, -0.01, 1.89), felt, col, sides=12))
+    parts.append(dt.cylinder("smb_hatband", 0.185, 0.06, (0.03, -0.01, 1.77), m["fabric_red"], col, sides=12))
+    parts.append(dt.blob("smb_holly", (0.05, 0.03, 0.04), (0.14, -0.14, 1.79), m["bulb_red"], col, subdiv=1))
+    parts.append(dt.cylinder("smb_scarf", 0.28, 0.11, (0.03, 0, 1.28), green, col, sides=10))
+    parts.append(dt.box("smb_scarftail", (0.12, 0.05, 0.4), (-0.14, -0.25, 1.1), green, col, rot=(12, 0, 10)))
+    for i, (sx, ang) in enumerate(((-1, 30), (1, -40))):
+        parts.append(dt.box(f"smb_arm{i}", (0.58, 0.045, 0.045), (sx * 0.55, 0, 1.1), m["wood_dark"], col, rot=(0, ang, 0)))
+        parts.append(dt.box(f"smb_twig{i}", (0.17, 0.03, 0.03), (sx * 0.82, 0, 1.33), m["wood_dark"], col, rot=(0, ang - sx * 40, 0)))
+    # a broom leaning in the right arm
+    parts.append(dt.cylinder("smb_broom", 0.025, 1.5, (0.62, -0.1, 0.78), m["wood"], col, sides=6, rot=(0, 14, 0)))
+    parts.append(dt.cylinder("smb_bristles", 0.13, 0.34, (0.79, -0.1, 0.12), dt.material("wood_straw", "#C9A35A", rough=1.0), col, sides=8, radius_top=0.05, rot=(0, 14, 0)))
+    return parts, [], [], {"footprint": [1, 1], "tri_budget": [150, 1600], "ground_radius": 1.1}
+
+
+def snowman_kid(col):
+    """Kid-built snowman: two balls, bucket hat, pink earmuffs, button eyes, short stick arms with mittens."""
+    m = dt.std_materials()
+    coal = dt.material("stone_coal", "#1E2229", rough=0.9)
+    carrot = dt.material("fabric_carrot", "#D9773A", rough=0.8)
+    pail = dt.material("metal_pail_blue", "#4F7FB8", rough=0.4, metallic=0.4)
+    pink = dt.material("fabric_earmuff_pink", "#E8A0B0", rough=0.9)
+    parts = [dt.blob("smc_base", (0.42, 0.42, 0.37), (0, 0, 0.32), m["snow"], col, subdiv=2, seed=31, jitter=0.04),
+             dt.blob("smc_head", (0.3, 0.3, 0.28), (0.02, 0, 0.86), m["snow"], col, subdiv=2, seed=32, jitter=0.03),
+             dt.mound("smc_ring", (0.6, 0.6, 0.04), (0, 0, 0), dt.material("snow_trodden", "#C9D6E4"), col, segments=12)]
+    parts.append(dt.cylinder("smc_nose", 0.045, 0.2, (0.02, -0.36, 0.86), carrot, col, sides=6, rot=(90, 0, 0), radius_top=0.005))
+    for i, x in enumerate((-0.1, 0.12)):
+        parts.append(dt.cylinder(f"smc_eye{i}", 0.04, 0.03, (x, -0.26, 0.95), coal, col, sides=8, rot=(90, 0, 0)))
+    parts.append(dt.cylinder("smc_pail", 0.2, 0.22, (0.02, 0, 1.2), pail, col, sides=10, radius_top=0.16, rot=(8, 0, 0)))
+    for sx in (-1, 1):
+        parts.append(dt.blob(f"smc_muff{sx}", (0.08, 0.06, 0.08), (0.02 + sx * 0.29, 0, 0.9), pink, col, subdiv=1))
+        parts.append(dt.box(f"smc_arm{sx}", (0.36, 0.035, 0.035), (sx * 0.5, 0, 0.42), m["wood_dark"], col, rot=(0, -sx * 25, 0)))
+        parts.append(dt.blob(f"smc_mitten{sx}", (0.07, 0.05, 0.07), (sx * 0.67, 0, 0.5), m["fabric_red"], col, subdiv=1))
+    for i, z in enumerate((0.48, 0.3)):
+        parts.append(dt.cylinder(f"smc_button{i}", 0.035, 0.03, (0.0, -0.4 + (0.02 if i == 0 else -0.02), z), m["fabric_red"], col, sides=8, rot=(90, 0, 0)))
+    return parts, [], [], {"footprint": [1, 1], "tri_budget": [120, 1400], "ground_radius": 0.9}
+
+
+def snowman_stage(stages):
+    """Snowman being built: just the rolled base ball (1) or base + middle (2); the activity swaps these in."""
+    def fn(col):
+        m = dt.std_materials()
+        return _snowballs(f"sms{stages}", m, col, stages, seed=41 + stages), [], [], {"footprint": [1, 1], "tri_budget": [60, 900], "ground_radius": 0.9}
+    return fn
+
+
 FAMILIES = {
     "pine": {"a": ("Pine A", _pine("a")), "b": ("Pine B (small)", _pine("b")), "c": ("Pine C (tall)", _pine("c"))},
     "herotree": {"a": ("Hero tree", hero_tree), "b": ("Town-square tree (grand lights)", lambda col: hero_tree(col, grand=True))},
     "lantern": {"a": ("Lantern post", lantern)},
     "fence": {"a": ("Rail fence", fence)},
     "gift": {"a": ("Gift A", _gift("a")), "b": ("Gift B", _gift("b")), "c": ("Gift C", _gift("c"))},
-    "snowman": {"a": ("Snowman", snowman)},
+    "snowman": {"a": ("Snowman", snowman), "b": ("Snowman, top hat and broom", snowman_tophat), "c": ("Kid-built snowman (bucket hat)", snowman_kid),
+                "d": ("Snowman build stage 1 (base ball)", snowman_stage(1)), "e": ("Snowman build stage 2 (two balls)", snowman_stage(2))},
 }

@@ -1,0 +1,46 @@
+{
+  "id": "snowman_c",
+  "title": "Kid-built snowman (bucket hat)",
+  "family": "snowman",
+  "triangles": 468,
+  "bounds_blender_zup": {
+    "min": [
+      -0.733,
+      -0.6,
+      -0.036
+    ],
+    "max": [
+      0.733,
+      0.6,
+      1.335
+    ]
+  },
+  "size": [
+    1.465,
+    1.2,
+    1.371
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_carrot",
+    "fabric_cranberry",
+    "fabric_earmuff_pink",
+    "metal_pail_blue",
+    "snow",
+    "snow_trodden",
+    "stone_coal",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    120,
+    1400
+  ],
+  "ground_radius": 0.9,
+  "glb_bytes": 25220,
+  "glb_sha256": "a89e21252131a2dc38a3e13b4b8e90b40366a9a4521999fdad6c2714503d2f56"
+}

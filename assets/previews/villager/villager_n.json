@@ -1,0 +1,73 @@
+{
+  "id": "villager_n",
+  "title": "Villager N",
+  "family": "villager",
+  "triangles": 2592,
+  "bounds_blender_zup": {
+    "min": [
+      -0.313,
+      -0.273,
+      0.0
+    ],
+    "max": [
+      0.313,
+      0.273,
+      1.24
+    ]
+  },
+  "size": [
+    0.626,
+    0.546,
+    1.24
+  ],
+  "sockets": [],
+  "materials": [
+    "rig_arml_sleeve_n",
+    "rig_armr_sleeve_n",
+    "rig_body_bow_n",
+    "rig_body_ruff_n",
+    "rig_body_surplice_n",
+    "rig_forearml_book_n",
+    "rig_forearml_cuff_n",
+    "rig_forearml_hand_n",
+    "rig_forearml_pages_n",
+    "rig_forearml_sleeve_n",
+    "rig_forearmr_cuff_n",
+    "rig_forearmr_hand_n",
+    "rig_forearmr_sleeve_n",
+    "rig_hair_hair_n",
+    "rig_head_cheek_n",
+    "rig_head_eyes_n",
+    "rig_head_hair_n",
+    "rig_head_mouth_n",
+    "rig_head_shine_n",
+    "rig_head_skin_n",
+    "rig_legl_trousers_n",
+    "rig_legr_trousers_n",
+    "rig_pelvis_lace_n",
+    "rig_pelvis_surplice_n",
+    "rig_shinl_boot_n",
+    "rig_shinl_cuff_n",
+    "rig_shinl_sole_n",
+    "rig_shinl_trousers_n",
+    "rig_shinr_boot_n",
+    "rig_shinr_cuff_n",
+    "rig_shinr_sole_n",
+    "rig_shinr_trousers_n",
+    "rig_skirt_cassock_n",
+    "rig_skirt_cassockhem_n"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    150,
+    3800
+  ],
+  "ground_radius": 0.8,
+  "height": 1.25,
+  "glb_bytes": 92412,
+  "glb_sha256": "59d891d992bbc82bbdce43517d05ec10ceb9361ed83fbdbbea77a7d9d2ca5a0d"
+}

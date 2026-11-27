@@ -1,0 +1,40 @@
+{
+  "id": "snowman_d",
+  "title": "Snowman build stage 1 (base ball)",
+  "family": "snowman",
+  "triangles": 116,
+  "bounds_blender_zup": {
+    "min": [
+      -0.75,
+      -0.75,
+      -0.064
+    ],
+    "max": [
+      0.75,
+      0.75,
+      0.8
+    ]
+  },
+  "size": [
+    1.5,
+    1.5,
+    0.864
+  ],
+  "sockets": [],
+  "materials": [
+    "snow",
+    "snow_trodden"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    60,
+    900
+  ],
+  "ground_radius": 0.9,
+  "glb_bytes": 4244,
+  "glb_sha256": "f7a7f8d1b71db1c90edaea85219ed873bb4fa619683b906499a42d530f9f77cf"
+}

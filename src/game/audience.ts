@@ -52,7 +52,7 @@ export class Audience {
       const list = s.child && kids.length ? kids : adults;
       const mesh = list[(s.seed * 7 + 3) % list.length]!;
       const e = world.create();
-      const scale = s.child ? 0.5 + this.rnd() * 0.05 : 0.69 + this.rnd() * 0.04;
+      const scale = s.child ? 0.56 + this.rnd() * 0.05 : 0.77 + this.rnd() * 0.05;
       addComponent(c.Transform, e, { x: s.x, y: ground(s.x, s.z), z: s.z, rotY: s.rotY, scale });
       addComponent(c.Renderable, e, { mesh, flags: 0b11, tint: rigTint(1) });
       addComponent(c.Sway, e, { amplitude: rigAmplitude(RIG.WALK, 0), frequency: 1, phase: this.rnd() * Math.PI * 2 });

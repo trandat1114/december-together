@@ -57,7 +57,8 @@ export const SCENE_ASSETS = [
   'villager_a', 'villager_b', 'villager_c', 'villager_d', 'villager_e', 'villager_f', 'villager_g', 'villager_h',
   'villager_i', 'villager_j', 'santa_a', 'sleigh_a', 'reindeer_a', 'reindeer_b', 'sparkle_a', 'lantern_a',
   'barn_a', 'haybale_a', 'greenhouse_a', 'scarecrow_a', 'villager_k', 'swingframe_a', 'swingseat_a', 'pigeon_a', 'bicycle_a', 'bicycle_b', 'villager_l', 'villager_m',
-  'herotree_b', 'choirstand_a', 'church_b',
+  'herotree_b', 'choirstand_a', 'church_b', 'villager_n', 'villager_o', 'villager_p', 'villager_q',
+  'snowman_b', 'snowman_c', 'snowman_d', 'snowman_e', 'carousel_a', 'cafetable_a',
 ] as const;
 
 /** rotY that makes a model's +Z front face the point (tx, tz) from (x, z). */
@@ -108,7 +109,9 @@ export const LAYOUT = {
   /** a small market corner of three stalls (owner: too many stalls); the carol stage backs onto the tree at the
    *  centre and faces out towards the road (owner: so people can watch and listen), its crowd in front */
   stalls: [300, 321, 342] as number[],
-  choir: 45,
+  choir: 112,
+  /** the stage turns this way (degrees) so the singers are seen at an angle, their crowd off to the side */
+  choirFace: 88,
   church: { deg: 225 },
   busStop: 90,
   /** playground: two swing frames [degrees, radius] facing out towards the camera side */
@@ -121,10 +124,23 @@ export const LAYOUT = {
 
 const ROAD_HALF_WALK = RING_WIDTH / 2 + RING_WALK;
 /** the town-square tree and the church at the head of the square, twice their old size (owner request) */
-const PLAZA_TREE_SCALE = 2.6;
+const PLAZA_TREE_SCALE = 1.85; // owner: smaller, so its star no longer hides the church door
 const CHURCH_SCALE = 1.12;
 /** no two street lamps closer than this (one lamp lights one place) */
+/** Per-tree foliage tint (multiplies albedo): small value and hue shifts so neighbouring trees are never twins. */
+function foliageTint(rnd: () => number): number {
+  const k = 0.84 + rnd() * 0.16;
+  const warm = rnd();
+  const r = Math.round(255 * k * (0.9 + warm * 0.1));
+  const g = Math.round(255 * k);
+  const b = Math.round(255 * k * (0.92 + (1 - warm) * 0.08));
+  return (r | (g << 8) | (b << 16) | (255 << 24)) >>> 0;
+}
 const LAMP_SPACING = 4.2;
+/** owner: houses, trees and people a little bigger */
+const HOUSE_SCALE = 1.1;
+const TREE_SCALE = 1.15;
+const TREE_KINDS = /^(pine|fir|spruce|birch|roundtree|poplar|holly|topiary|shrub)_/;
 /** props that must never sit on a road or sidewalk (slid off, or skipped) */
 const ROAD_SHY = new Set(['stall_a', 'woodpile_a', 'snowman_a', 'haybale_a', 'scarecrow_a', 'brazier_a', 'sled_a', 'stump_a', 'rock_c', 'herotree_a', 'lightpoles_a', 'gardenbed_a']);
 
@@ -227,6 +243,8 @@ export class FirstSnowScene {
   readonly angels: { x: number; z: number; rotY: number; island: IslandKind }[] = [];
   readonly shovelPaths: { island: IslandKind; pts: [number, number][] }[] = [];
   private readonly lamps: [number, number][] = [];
+  /** snowman-building spots: the entity is driven by the villager system (grows, stands, melts) */
+  readonly snowmanSites: { x: number; z: number; island: IslandKind; entity: Entity; full: string }[] = [];
   /** the crowd at the carol stage (spawned and animated by life.ts) */
   readonly audience: { x: number; z: number; rotY: number; child: boolean; seed: number }[] = [];
   /** Hooks for the living village (villagers, vehicles) installed after layout. */
@@ -449,16 +467,30 @@ export class FirstSnowScene {
     this.placeWithSockets('herotree_b', 0, 0, 0.2, PLAZA_TREE_SCALE, { lightRadius: 5.5, lightIntensity: 1.9 }, 6.4);
     const rnd = mulberry32(1225);
     const ids = ['gift_a', 'gift_b', 'gift_c'];
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2 + rnd() * 0.25;
-      const r = 5.55 + rnd() * 0.7;
-      if (Math.abs((((a * 180) / Math.PI - LAYOUT.choir + 540) % 360) - 180) < 24) continue; // the stage stands here
-      this.place(ids[i % 3]!, Math.cos(a) * r, Math.sin(a) * r, rnd() * 6.28, 0.95 + rnd() * 0.45);
+    // a heap of presents all round the tree (owner: many more), some stacked two high
+    const giftR = 2.08 * PLAZA_TREE_SCALE + 0.35;
+    for (let i = 0; i < 46; i++) {
+      const a = (i / 46) * Math.PI * 2 + rnd() * 0.12;
+      if (Math.abs((((a * 180) / Math.PI - LAYOUT.choir + 540) % 360) - 180) < 26) continue; // the stage stands here
+      const r = giftR + (i % 3) * 0.55 + rnd() * 0.3;
+      const s = 0.85 + rnd() * 0.75;
+      const id = ids[Math.floor(rnd() * 3)]!;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const rot = rnd() * 6.28;
+      this.place(id, x, z, rot, s);
+      if (s > 1.25 && rnd() < 0.55) {
+        const top = ids[Math.floor(rnd() * 3)]!;
+        const h = (this.meshes[id]?.bounds.max[1] ?? 0.4) * s;
+        const m = this.meshIds.get(top);
+        if (m !== undefined) this.spawn(m, x, this.walkHeight(x, z) + h, z, rot + 0.5 + rnd(), s * (0.5 + rnd() * 0.15));
+      }
     }
     // carol stage at the foot of the tree, facing out to the road; singers in front of the shell
     {
-      const [x, z] = polar(LAYOUT.choir, 7.3);
-      const rot = facing(x, z, x * 2, z * 2);
+      const [x, z] = polar(LAYOUT.choir, 6.9);
+      const [fx0, fz0] = polar(LAYOUT.choirFace, 10);
+      const rot = facing(x, z, x + fx0, z + fz0);
       this.placeWithSockets('choirstand_a', x, z, rot, 1, { lightRadius: 2.6, lightIntensity: 1.3 }, 0);
       // the shell behind the singers blocks; the music stands in front are thin posts
       this.footprints.push({ x, z, rot, minX: -2.0, maxX: 2.0, minZ: -1.1, maxZ: 0.05 });
@@ -472,7 +504,7 @@ export class FirstSnowScene {
       this.spots.carolFace = [x + fx, z + fz];
       // a crowd watching and listening: kids in front, grown-ups behind, loosely staggered rows
       const crowd = mulberry32(2412);
-      const rows: [number, number, boolean][] = [[2.45, 6, true], [3.25, 7, false], [4.05, 7, false], [4.85, 5, false]];
+      const rows: [number, number, boolean][] = [[2.45, 6, true], [3.25, 7, false], [4.05, 7, false]];
       let seed = 0;
       for (const [rz, n, kids] of rows) {
         const span = (n - 1) * 0.78;
@@ -504,11 +536,11 @@ export class FirstSnowScene {
       }
     });
     // benches looking at the tree, at uneven spacing; lamps only where the benches and paths need them
-    for (const deg of [4, 92, 124, 158, 251, 279]) {
-      const [x, z] = polar(deg, 7.7);
+    for (const deg of [4, 160, 251, 284, 330]) {
+      const [x, z] = polar(deg, 6.9);
       this.bench(x, z, facing(x, z, 0, 0));
     }
-    for (const deg of [88, 236]) {
+    for (const deg of [58, 236]) {
       const [x, z] = polar(deg, 12.4);
       this.bench(x, z, facing(x, z, 0, 0));
     }
@@ -530,7 +562,7 @@ export class FirstSnowScene {
     for (const [id, deg, s, setback, turn] of inner) {
       const mesh = this.meshes[id];
       if (!mesh) continue;
-      const front = mesh.bounds.max[2] * s;
+      const front = mesh.bounds.max[2] * s * (id.startsWith('church') ? 1 : HOUSE_SCALE);
       const [cx, cz] = polar(deg, frontLine + setback + front);
       const rot = facing(cx, cz, 0, 0) + turn;
       this.house(id, cx, cz, rot, s);
@@ -589,7 +621,7 @@ export class FirstSnowScene {
     const [slx, slz] = polar(44, 35.5);
     this.place('sled_a', slx, slz, 0.7);
     const [bsx, bsz] = polar(LAYOUT.busStop, RING_R + ROAD_HALF_WALK + 0.75);
-    this.place('busstop_a', bsx, bsz, facing(bsx, bsz, 0, 0) + Math.PI);
+    this.place('busstop_a', bsx, bsz, facing(bsx, bsz, 0, 0)); // shelter and bench face the road
     this.keepouts.push({ x: bsx, z: bsz, r: 1.3 });
     this.spots.busStop = polar(LAYOUT.busStop, RING_R + 0.95);
     // park trees in loose groups
@@ -599,6 +631,101 @@ export class FirstSnowScene {
       { x: polar(102, 38)[0], z: polar(102, 38)[1], r: 2.5, n: 4, kinds: ['birch_a', 'roundtree_a'], s: [0.8, 1.0] },
       { x: polar(352, 34)[0], z: polar(352, 34)[1], r: 3, n: 5, kinds: ['roundtree_a', 'holly_a', 'shrub_b'], s: [0.75, 1.0] },
     ], 4242);
+  }
+
+  /** A snowman yard (owner: kids and grown-ups building snowmen): a finished snowman, a sled, a bench, three build spots. */
+  private snowmanYard(cx: number, cz: number): void {
+    const spots: [number, number][] = [[0, 0], [2.6, 0.9], [-2.3, 1.4], [0.6, -2.5]];
+    let k = 0;
+    for (const [dx, dz] of spots) {
+      const x = cx + dx;
+      const z = cz + dz;
+      if (this.blocked(x, z, 0.8)) continue;
+      if (k === 0) {
+        this.place('snowman_b', x, z, facing(x, z, x + 10, z + 10), 1);
+        this.keepouts.push({ x, z, r: 1.1 });
+      } else {
+        const m = this.meshIds.get('snowman_d');
+        if (m === undefined) break;
+        const e = this.spawn(m, x, this.walkHeight(x, z), z, facing(x, z, x + 10, z + 10) + (k - 2) * 0.4, 1);
+        this.c.Renderable.flags[entityIndex(e)] = 0;
+        this.snowmanSites.push({ x, z, island: this.isl.id, entity: e, full: k % 2 === 0 ? 'snowman_c' : 'snowman_b' });
+        this.collider(x, z, 0.4);
+        this.keepouts.push({ x, z, r: 1.6 });
+      }
+      k++;
+    }
+    const [bx, bz] = [cx - 1.2, cz - 3.4];
+    if (!this.blocked(bx, bz, 0.3)) this.bench(bx, bz, facing(bx, bz, cx, cz));
+    if (!this.blocked(cx + 3.4, cz - 1.8, 0.3)) this.place('sled_a', cx + 3.4, cz - 1.8, 1.1);
+  }
+
+  /**
+   * Vignettes so the big island never looks empty (owner): a turning carousel with benches, a cocoa terrace by the
+   * stalls, a reindeer pen, and arches of lights over the park path.
+   */
+  private vignettes(): void {
+    // carousel on open ground, turning slowly
+    for (const [deg, r] of [[346, 31], [352, 34], [336, 33], [20, 36]] as [number, number][]) {
+      const [x, z] = polar(deg, r);
+      if (this.blocked(x, z, 3.0) || this.footprints.some((f) => inBox(f, x, z, 3.2))) continue;
+      const e = this.placeWithSockets('carousel_a', x, z, 0, 1, { lightRadius: 4.2, lightIntensity: 1.8 }, 3.4);
+      if (!e) break;
+      this.collider(x, z, 2.85);
+      const i = entityIndex(e);
+      this.tickers.push((dt) => {
+        this.c.Transform.rotY[i] = (this.c.Transform.rotY[i]! + dt * 0.42) % (Math.PI * 2);
+      });
+      for (const a of [0.6, 2.4]) {
+        const bx = x + Math.cos(deg * (Math.PI / 180) + a) * 4.1;
+        const bz = z + Math.sin(deg * (Math.PI / 180) + a) * 4.1;
+        if (!this.blocked(bx, bz, 0.2)) this.bench(bx, bz, facing(bx, bz, x, z));
+      }
+      this.lamp(x + 3.6, z - 2.2);
+      break;
+    }
+    // cocoa terrace beside the stalls: tables for two people sit at
+    for (const deg of [306, 323, 340]) {
+      const [x, z] = polar(deg, 12.7);
+      const rot = (deg * Math.PI) / 180;
+      const m = this.meshIds.get('cafetable_a');
+      if (m === undefined) break;
+      this.spawn(m, x, this.walkHeight(x, z), z, rot);
+      this.collider(x, z, 0.45);
+      for (const sx of [-0.62, 0.62]) {
+        const [ox, oz] = rotate(sx, 0, rot);
+        this.seats.push({ x: x + ox, z: z + oz, rotY: rot + (sx > 0 ? -Math.PI / 2 : Math.PI / 2), seatY: this.walkHeight(x, z) + 0.45 });
+      }
+      const [lx, ly, lz] = [x, this.walkHeight(x, z) + 0.84, z];
+      this.light(lx, ly, lz, 1.4, 0.8, 0.12);
+    }
+    // reindeer pen with hay
+    for (const [deg, r] of [[196, 36], [188, 34], [204, 37.5]] as [number, number][]) {
+      const [cx, cz] = polar(deg, r);
+      if (this.blocked(cx, cz, 3.2)) continue;
+      const fence: [number, number, number][] = [
+        [-1, -2, 0], [1, -2, 0], [-1, 2, 0], [1, 2, 0], [-2, -1, Math.PI / 2], [-2, 1, Math.PI / 2], [2, -1, Math.PI / 2], [2, 1, Math.PI / 2],
+      ];
+      for (const [fx, fz, fr] of fence) this.place('picket_a', cx + fx, cz + fz, fr);
+      this.keepouts.push({ x: cx, z: cz, r: 3.0 });
+      const deer: [number, number, number][] = [[-0.8, -0.5, 0.6], [0.8, 0.8, -2.2], [0.4, -1.0, 2.6]];
+      deer.forEach(([dx, dz, dr], i) => this.place('reindeer_a', cx + dx, cz + dz, dr, 0.95, rigAmplitude(RIG.WALK, 0), i * 1.7));
+      this.place('haybale_a', cx - 0.6, cz + 1.1, 0.4, 0.8);
+      this.spots.reindeerPen = [cx + 2.9, cz + 0.4];
+      break;
+    }
+    // arches of lights over the park path round the pond
+    const path = TERRAINS.main.layout.paths?.[0];
+    if (path) {
+      for (const k of [2, 3, 4, 5]) {
+        const a = path[k]!;
+        const b = path[k + 1]!;
+        const x = (a[0] + b[0]) / 2;
+        const z = (a[1] + b[1]) / 2;
+        if (this.blocked(x, z, 0.4) && NET.paved(x, z, 0.6)) continue;
+        this.placeWithSockets('lightpoles_a', x, z, Math.atan2(b[0] - a[0], b[1] - a[1]), 0.85, { lightRadius: 2.0, lightIntensity: 0.7 }, 0);
+      }
+    }
   }
 
   /** Winter fields and orchards beyond the boulevard on the camera side; the playground, duel field and angels. */
@@ -617,6 +744,9 @@ export class FirstSnowScene {
     this.spots.duelB = LAYOUT.duel.b;
     this.keepouts.push({ x: (LAYOUT.duel.a[0] + LAYOUT.duel.b[0]) / 2, z: (LAYOUT.duel.a[1] + LAYOUT.duel.b[1]) / 2, r: 3.6 });
     for (const [deg, r] of LAYOUT.angels) this.angelSpot(...polar(deg, r), Math.PI / 4);
+    this.snowmanYard(...polar(157, 34.5));
+    this.snowmanYard(...polar(292, 33.5));
+    this.vignettes();
     // sidewalks the shoveller keeps clear: in front of the bakery and the post office
     for (const [a0, a1] of [[160, 176], [264, 296]] as [number, number][]) {
       const pts: [number, number][] = [];
@@ -914,8 +1044,8 @@ export class FirstSnowScene {
             continue;
           }
           const scale = 0.9 + rnd() * 0.12;
-          const front = mesh.bounds.max[2] * scale;
-          const width = (mesh.bounds.max[0] - mesh.bounds.min[0]) * scale;
+          const front = mesh.bounds.max[2] * scale * HOUSE_SCALE;
+          const width = (mesh.bounds.max[0] - mesh.bounds.min[0]) * scale * HOUSE_SCALE;
           // normal pointing away from the road on this side; the house front faces back towards the road
           const nx = -p.tz * side;
           const nz = p.tx * side;
@@ -929,7 +1059,7 @@ export class FirstSnowScene {
           const z = p.z + nz * off;
           const rot = Math.atan2(-nx, -nz) + (rnd() - 0.5) * 0.14;
           const camDot = (-nx - nz) * Math.SQRT1_2;
-          if (camDot < -0.45 || !this.lotFree(id, x, z, rot, scale)) {
+          if (camDot < -0.45 || !this.lotFree(id, x, z, rot, scale * HOUSE_SCALE)) {
             s += 1.2;
             continue;
           }
@@ -973,8 +1103,16 @@ export class FirstSnowScene {
       const r = NET.road(id);
       if (!r) continue;
       const off = r.half + r.spec.walk + 0.85;
+      // each street gets its own mix (owner: identical trees everywhere looked spammed)
+      const mixes: Record<string, string[]> = {
+        R1: ['birch_a', 'roundtree_b', 'birch_a', 'holly_a'], R2: ['poplar_a', 'roundtree_a', 'pine_b'],
+        boulevardFront: ['roundtree_a', 'birch_a', 'roundtree_b', 'topiary_a'], boulevardBack: ['poplar_a', 'roundtree_b', 'birch_a'],
+        avenueFront: ['topiary_a', 'roundtree_a'], avenueWest: ['birch_a', 'holly_a'], avenueEast: ['roundtree_b', 'poplar_a'],
+      };
+      const mix = mixes[id] ?? ['roundtree_a'];
       for (const side of [1, -1]) {
-        for (let s = 1 + (side > 0 ? 0 : 1.7); s < r.length; s += 3.4) {
+        for (let s = 1 + (side > 0 ? 0 : 1.7) + rnd() * 2; s < r.length; s += 2.8 + rnd() * 3.4) {
+          if (rnd() < 0.22) continue;
           const p = r.at(s);
           const x = p.x - p.tz * off * side;
           const z = p.z + p.tx * off * side;
@@ -982,9 +1120,9 @@ export class FirstSnowScene {
           if (!isl || !['main', 'market', 'hamlet', 'farm'].includes(isl.id)) continue;
           if (this.onSpan(x, z, 1.5) || NET.paved(x, z, 0.3) || this.blocked(x, z, 0.3, isl)) continue;
           if (this.footprints.some((f) => inBox(f, x, z, 0.6))) continue;
-          const kind = isl.id === 'farm' ? 'poplar_a' : rnd() < 0.5 ? 'roundtree_a' : 'roundtree_b';
+          const kind = isl.id === 'farm' ? 'poplar_a' : mix[Math.floor(rnd() * mix.length)]!;
           this.isl = isl;
-          this.place(kind, x, z, rnd() * 6.28, 0.55 + rnd() * 0.12, 0.25, rnd());
+          this.place(kind, x, z, rnd() * 6.28, 0.45 + rnd() * 0.3, 0.25, rnd(), foliageTint(rnd));
           this.keepouts.push({ x, z, r: 0.6 });
         }
       }
@@ -1000,13 +1138,23 @@ export class FirstSnowScene {
     const spec = this.isl;
     const T = TERRAINS[spec.id];
     const rnd = mulberry32(seed);
-    const back = ['fir_a', 'fir_b', 'spruce_a', 'pine_c', 'pine_a'];
-    const front = ['pine_b', 'shrub_a', 'shrub_b', 'birch_a', 'holly_a', 'pine_b', 'roundtree_a'];
+    const back = ['fir_a', 'fir_b', 'spruce_a', 'pine_c', 'pine_a', 'birch_a', 'fir_a', 'spruce_a', 'poplar_a'];
+    const front = ['pine_b', 'shrub_a', 'shrub_b', 'birch_a', 'holly_a', 'roundtree_a', 'roundtree_b', 'topiary_a', 'pine_a'];
     let made = 0;
-    for (let attempt = 0; attempt < count * 16 && made < count; attempt++) {
+    // groves: trees gather round a few centres with clearings between (not an even sprinkle)
+    const groves = Array.from({ length: spec.id === 'main' ? 26 : 6 }, () => {
       const a = rnd() * Math.PI * 2;
+      return { a, rr: T.edgeRadius(a) - 1.5 - rnd() * (spec.id === 'main' ? 18 : 4), spread: 2 + rnd() * 4 };
+    });
+    for (let attempt = 0; attempt < count * 16 && made < count; attempt++) {
+      const g = groves[Math.floor(rnd() * groves.length)]!;
+      const gr = Math.sqrt(rnd()) * g.spread;
+      const ga = rnd() * Math.PI * 2;
+      const gx = Math.cos(g.a) * g.rr + Math.cos(ga) * gr;
+      const gz = Math.sin(g.a) * g.rr + Math.sin(ga) * gr;
+      const a = Math.atan2(gz, gx);
       const edge = T.edgeRadius(a);
-      const rr = edge - 1.0 - rnd() * (spec.id === 'main' ? 20 : 5);
+      const rr = Math.min(Math.hypot(gx, gz), edge - 1.0);
       const lx = Math.cos(a) * rr;
       const lz = Math.sin(a) * rr;
       const x = lx + spec.cx;
@@ -1017,8 +1165,8 @@ export class FirstSnowScene {
       const near = (lx + lz) / Math.SQRT2 > 2;
       const kinds = near ? front : back;
       const kind = kinds[Math.floor(rnd() * kinds.length)]!;
-      const sc = near ? 0.6 + rnd() * 0.3 : 0.85 + rnd() * 0.35;
-      this.place(kind, x, z, rnd() * Math.PI * 2, sc, kind.startsWith('shrub') || kind.startsWith('holly') ? 0 : 0.3, rnd());
+      const sc = (near ? 0.55 + rnd() * 0.4 : 0.7 + rnd() * 0.6) * (rnd() < 0.08 ? 1.35 : 1);
+      this.place(kind, x, z, rnd() * Math.PI * 2, sc, kind.startsWith('shrub') || kind.startsWith('holly') ? 0 : 0.3, rnd(), foliageTint(rnd));
       this.keepouts.push({ x, z, r: 0.55 * sc + 0.2 });
       made++;
     }
@@ -1091,6 +1239,7 @@ export class FirstSnowScene {
   /** A street lamp, unless another lamp already lights this spot (owner: one lamp per place, like real lighting). */
   private lamp(x: number, z: number): void {
     if (this.lamps.some(([lx, lz]) => Math.hypot(lx - x, lz - z) < LAMP_SPACING)) return;
+    if (this.audience.some((a) => Math.hypot(a.x - x, a.z - z) < 1.4)) return;
     this.lamps.push([x, z]);
     if (this.place('streetlamp_a', x, z, Math.PI / 4)) this.light(x, this.walkHeight(x, z) + 2.0, z, 2.8, 1.25, 0.05);
     this.keepouts.push({ x, z, r: 0.45 });
@@ -1177,9 +1326,10 @@ export class FirstSnowScene {
   }
 
   /** A building: sockets (window lights, chimney), footprint, keepout, door spot. */
-  private house(id: string, x0: number, z0: number, rot: number, scale = 1): void {
+  private house(id: string, x0: number, z0: number, rot: number, scale0 = 1): void {
     const mesh = this.meshes[id];
     if (!mesh) return;
+    const scale = id.startsWith('church') ? scale0 : scale0 * HOUSE_SCALE;
     const at = this.offRoad(id, x0, z0, rot, scale);
     if (!at) return;
     const [x, z] = at;
@@ -1222,9 +1372,10 @@ export class FirstSnowScene {
     return e;
   }
 
-  private place(id: string, x0: number, z0: number, rot = 0, scale = 1, sway = 0, seed = 0, tint = 0xffffffff): Entity | null {
+  private place(id: string, x0: number, z0: number, rot = 0, scale0 = 1, sway = 0, seed = 0, tint = 0xffffffff): Entity | null {
     const mesh = this.meshIds.get(id);
     if (mesh === undefined) return null;
+    const scale = TREE_KINDS.test(id) ? scale0 * TREE_SCALE : scale0;
     let x = x0;
     let z = z0;
     if (ROAD_SHY.has(id)) {
@@ -1268,17 +1419,17 @@ export class FirstSnowScene {
     scale: number,
     light: { lightRadius: number; lightIntensity: number; hex?: string; flicker?: number },
     keepout: number,
-  ): void {
+  ): Entity | null {
     if (ROAD_SHY.has(id)) {
       const at = this.offRoad(id, x, z, rot, scale);
-      if (!at) return;
+      if (!at) return null;
       [x, z] = at;
     }
     if (keepout > 0) this.keepouts.push({ x, z, r: keepout });
     const mesh = this.meshIds.get(id);
-    if (mesh === undefined) return;
+    if (mesh === undefined) return null;
     const y0 = this.walkHeight(x, z);
-    this.spawn(mesh, x, y0, z, rot, scale);
+    const entity = this.spawn(mesh, x, y0, z, rot, scale);
     if (!this.meshes[id]?.sockets.some((sk) => sk.name === 'socket_smoke') || id === 'brazier_a') this.obstacleFor(id, x, z, rot, scale);
     if (id.startsWith('herotree')) this.tall.push({ x, z, top: y0 + (this.meshes[id]?.bounds.max[1] ?? 7) * scale, r: 2.2 * scale });
     for (const sk of this.meshes[id]?.sockets ?? []) {
@@ -1298,6 +1449,7 @@ export class FirstSnowScene {
         this.light(wx, wy, wz, light.lightRadius * (strong ? 1.15 : 1), light.lightIntensity * (strong ? 1.2 : 1), light.flicker ?? 0.07, light.hex);
       }
     }
+    return entity;
   }
 
   /** The smoke system has a fixed emitter budget: keep the chimneys closest to the square. */

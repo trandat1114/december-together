@@ -16,7 +16,7 @@ interface LoopState {
 const EPSILON = 1e-5;
 const CAR_GAP = 2.6;
 const DEADLOCK_GAP = 2.4;
-const LANE_HALF_WIDTH = 0.9;
+const LANE_HALF_WIDTH = 0.66;
 
 function finite(value: number, fallback: number): number { return Number.isFinite(value) ? value : fallback }
 function clamp(value: number, min: number, max: number): number { return Math.max(min, Math.min(max, value)) }

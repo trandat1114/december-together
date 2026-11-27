@@ -32,6 +32,8 @@ interface DevBridge {
   /** dev: [x, z, rotY, swayAmplitude] of every villager (jitter probe) */
   people?: () => number[];
   activities?: () => Record<string, number>;
+  snowmen?: () => number[][];
+  cars?: () => number[];
   /** Dev-only: RMS level of the master bus (0..1) to verify audio is produced. */
   audioLevel?: () => number;
   /** Dev-only: exercise the device-loss recovery path. */
@@ -261,6 +263,13 @@ async function boot(onLost: LostHandler): Promise<void> {
         }
       }
       return counts;
+    };
+    bridge.snowmen = () => scene.snowmanSites.map((s) => [s.x, s.z, scene.c.Renderable.flags[entityIndex(s.entity)] ?? 0, scene.c.Transform.scale[entityIndex(s.entity)] ?? 0]);
+    bridge.cars = () => {
+      const xz = new Float32Array(32);
+      const h = new Float32Array(16);
+      const n = life?.vehicles?.positions(xz, h) ?? 0;
+      return Array.from(xz.subarray(0, n * 2));
     };
     bridge.audioLevel = () => audio.getLevel();
     bridge.simulateDeviceLoss = () => {

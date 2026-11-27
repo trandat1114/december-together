@@ -38,6 +38,11 @@ VARIANTS = {
     # skaters on the frozen ponds: lace-up skate boots with steel blades (owner request: proper ice skates)
     "l": dict(coat="#C8323C", scarf="#F5F3E8", hat=("beanie", "#F5F3E8"), hair=("ponytail", "brown"), trousers="#3A3340", skin="fair", skates="#F7F4EE"),
     "m": dict(coat="#3E6B57", scarf="#E2A447", hat=("beanie", "#A54B46"), hair=("short", "dark"), trousers="#2E3440", skin="light", skates="#2A2226"),
+    # church choir (owner: carolers dressed for the church): burgundy cassock to the ankles, white surplice, ruff + bow, hymn book
+    "n": dict(coat="#8E2230", scarf="#8E2230", hat=("none", None), hair=("long", "dark"), trousers="#2A2226", skin="light", robe=True),
+    "o": dict(coat="#8E2230", scarf="#8E2230", hat=("none", None), hair=("short", "brown"), trousers="#2A2226", skin="tan", robe=True),
+    "p": dict(coat="#8E2230", scarf="#8E2230", hat=("none", None), hair=("bun", "black"), trousers="#2A2226", skin="deep", robe=True),
+    "q": dict(coat="#8E2230", scarf="#8E2230", hat=("none", None), hair=("short", "dark"), trousers="#2A2226", skin="fair", robe=True, glasses=True),
 }
 
 
@@ -93,7 +98,18 @@ def build_person(col, v, key, santa=False):
         parts.append(dt.box(f"v_sole{side}", (0.15, 0.22, 0.03), (sx * 0.09, -0.03, 0.015), sole, col, bev=0.0))
     # ---- torso: lower coat on the pelvis bone, upper coat on the chest (bends at the waist)
     top_r = 0.17 * (1.05 if santa else 1)
-    if v.get("skirt"):
+    robe = v.get("robe", False)
+    if robe:
+        # cassock to the ankles on the skirt bone (it flares as they walk), white surplice over it with a lace hem
+        hem_z = 0.4
+        cassock = m("rig_skirt_cassock", coat, rough=0.85)
+        parts.append(dt.cylinder("v_cassock", 0.25, 0.4, (0, 0, 0.3), cassock, col, sides=14, radius_top=0.2, smooth=True))
+        parts.append(dt.cylinder("v_cassockhem", 0.255, 0.03, (0, 0, 0.115), m("rig_skirt_cassockhem", dt.mix_hex(coat, "#182336", 0.35)), col, sides=14, smooth=True))
+        white = m("rig_pelvis_surplice", "#F7F4EE", rough=0.9)
+        parts.append(dt.cylinder("v_surplice_low", 0.275, WAIST - 0.36 + 0.02, (0, 0, 0.36 + (WAIST - 0.36 + 0.02) / 2), white, col, sides=14, radius_top=0.2, smooth=True))
+        parts.append(dt.cylinder("v_surplice_lace", 0.28, 0.03, (0, 0, 0.37), m("rig_pelvis_lace", "#E8E0D0", rough=1.0), col, sides=14, smooth=True))
+        parts.append(dt.cylinder("v_hips", 0.2, 0.08, (0, 0, 0.47), white, col, sides=12, smooth=True))
+    elif v.get("skirt"):
         # waist-length fluffy jacket over a flared skirt
         hem_z = 0.47
         sk = m("rig_skirt_skirt", v["skirt"], rough=0.85)
@@ -115,6 +131,16 @@ def build_person(col, v, key, santa=False):
         parts.append(dt.blob("v_furcollar", (0.2, 0.19, 0.07), (0, 0, 0.8), m("rig_body_coatfur", dt.mix_hex(coat, "#FFFFFF", 0.35), rough=1.0), col, subdiv=2, seed=3, jitter=0.12))
         for i, (sx, z) in enumerate(((0.0, 0.56), (0.0, 0.67))):
             parts.append(dt.blob(f"v_button{i}", (0.022, 0.012, 0.022), (sx, -0.205, z), m("rig_body_button", "#FFFFFF", rough=0.3), col, subdiv=1))
+    elif robe:
+        parts.append(dt.cylinder("v_coatup", 0.205, 0.82 - WAIST, (0, 0, WAIST + (0.82 - WAIST) / 2), m("rig_body_surplice", "#F7F4EE", rough=0.9), col, sides=12, radius_top=top_r, smooth=True))
+        # pleated ruff collar and a burgundy bow
+        for i in range(12):
+            a = i / 12 * math.tau
+            parts.append(dt.blob(f"v_ruff{i}", (0.05, 0.05, 0.035), (math.cos(a) * 0.15, math.sin(a) * 0.15, 0.82), m("rig_body_ruff", "#FFFFFF", rough=1.0), col, subdiv=1))
+        bow = m("rig_body_bow", coat, rough=0.6)
+        for sx in (-1, 1):
+            parts.append(dt.blob(f"v_bow{sx}", (0.045, 0.02, 0.03), (sx * 0.04, -0.19, 0.77), bow, col, subdiv=1))
+        parts.append(dt.blob("v_bowknot", (0.02, 0.02, 0.02), (0, -0.2, 0.77), bow, col, subdiv=1))
     else:
         r_at = lambda z: 0.26 * girth + (top_r - 0.26 * girth) * (z - (0.26 if v.get("long_coat") else 0.32)) / (0.82 - (0.26 if v.get("long_coat") else 0.32))
         parts.append(dt.cylinder("v_coatup", r_at(WAIST), 0.82 - WAIST, (0, 0, WAIST + (0.82 - WAIST) / 2), up, col, sides=12, radius_top=top_r, smooth=True))
@@ -123,7 +149,7 @@ def build_person(col, v, key, santa=False):
         parts.append(dt.box("v_buckle", (0.12, 0.03, 0.08), (0, -0.29, 0.5), m("rig_pelvis_buckle", "#E2B45A", rough=0.3, metallic=0.7), col, bev=0.0))
         parts.append(dt.box("v_furline", (0.06, 0.03, 0.26), (0, -0.25, 0.64), fur, col, rot=(-12, 0, 0), bev=0.0))
         parts.append(dt.box("v_furline_low", (0.06, 0.03, 0.2), (0, -0.29, 0.38), fur_low, col, rot=(-12, 0, 0), bev=0.0))
-    elif not fur_coat:
+    elif not fur_coat and not robe:
         parts.append(dt.box("v_placket", (0.035, 0.02, 0.27), (0, -0.2, 0.64), trim_up, col, rot=(-10, 0, 0), bev=0.0))
         parts.append(dt.box("v_placket_low", (0.035, 0.02, 0.16), (0, -0.235, 0.42), trim_low, col, rot=(-10, 0, 0), bev=0.0))
         for i, z in enumerate((0.47, 0.58, 0.69)):
@@ -131,11 +157,11 @@ def build_person(col, v, key, santa=False):
                                  m("rig_pelvis_button" if z < WAIST else "rig_body_button", "#BA9459", rough=0.5, metallic=0.4), col, subdiv=1))
         for i, sx in enumerate((-0.13, 0.13)):
             parts.append(dt.box(f"v_pocket{i}", (0.09, 0.02, 0.07), (sx, -0.235, 0.43), trim_low, col, rot=(-12, 0, sx * -60), bev=0.0))
-    if not fur_coat:
+    if not fur_coat and not robe:
         parts.append(dt.cylinder("v_collar", 0.19, 0.06, (0, 0, 0.79), fur, col, sides=12, smooth=True))
     if v.get("shawl"):
         parts.append(dt.cylinder("v_shawl", 0.24, 0.16, (0, 0, 0.74), scarf_m, col, sides=12, radius_top=0.16, smooth=True))
-    elif not santa and not fur_coat:
+    elif not santa and not fur_coat and not robe:
         parts.append(dt.cylinder("v_scarf", 0.175, 0.075, (0, 0, 0.835), scarf_m, col, sides=12, smooth=True))
         parts.append(dt.box("v_scarf_t1", (0.075, 0.035, 0.24), (0.075, -0.18, 0.68), scarf_m, col, rot=(10, 0, -8), bev=0.012, seg=1))
         parts.append(dt.box("v_scarf_t2", (0.07, 0.035, 0.18), (0.125, -0.165, 0.71), scarf_m, col, rot=(14, 0, 12), bev=0.012, seg=1))
@@ -154,6 +180,12 @@ def build_person(col, v, key, santa=False):
             parts.append(dt.blob(f"v_armcuff{side}", (0.075, 0.075, 0.04), (ax + sx * 0.012, 0, 0.44), cuff_m, col, subdiv=2, seed=5, jitter=0.15))
         else:
             parts.append(dt.cylinder(f"v_armcuff{side}", 0.066, 0.045, (ax + sx * 0.012, 0, 0.44), cuff_m, col, sides=8, smooth=True))
+        if robe:
+            # bare hands holding the hymn book (left hand carries the book)
+            mit = m(f"rig_forearm{side}_hand", SKIN[v["skin"]], rough=0.8)
+            if side == "l":
+                parts.append(dt.box("v_hymnbook", (0.1, 0.035, 0.13), (ax - 0.02, -0.06, 0.39), m("rig_forearml_book", "#5A1E26", rough=0.6), col, bev=0.008))
+                parts.append(dt.box("v_hymnpages", (0.09, 0.03, 0.115), (ax - 0.02, -0.075, 0.39), m("rig_forearml_pages", "#F3EEDC", rough=0.9), col, bev=0.0))
         parts.append(dt.blob(f"v_mitten{side}", (0.058, 0.052, 0.068), (ax + sx * 0.015, 0, 0.38), mit, col, subdiv=2))
         parts.append(dt.blob(f"v_thumb{side}", (0.021, 0.021, 0.03), (ax - sx * 0.005, -0.045, 0.4), mit, col, subdiv=1))
     if v.get("shovel"):

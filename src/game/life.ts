@@ -9,6 +9,7 @@ import { SantaFlight, buildLadderSegment, buildReinBead, type Rooftop } from './
 import { buildTowns } from './town';
 import { Vehicles, type CarSpec, type Road } from './vehicles';
 import { Audience } from './audience';
+import { Promenade } from './promenade';
 import { Villagers, type Person, type Role, type VillageCast } from './villagers';
 
 /** Village life: townsfolk on every island, traffic on roads that cross the bridges, Santa's sleigh in the sky. */
@@ -16,6 +17,7 @@ export interface VillageLife {
   villagers: Villagers;
   islanders: Villagers[];
   audience: Audience | null;
+  promenade: Promenade | null;
   vehicles: Vehicles | null;
   santa: SantaFlight | null;
   bikes: Bicycles | null;
@@ -43,7 +45,7 @@ export const RING_LANE = 0.95;
 
 export function installLife(scene: FirstSnowScene): VillageLife | null {
   const mesh = (id: string): number | undefined => scene.meshId(id);
-  const lookIds = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm'];
+  const lookIds = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q'];
   const look: Record<string, number> = {};
   for (const k of lookIds) {
     const m = mesh(`villager_${k}`);
@@ -57,7 +59,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   /** one person with a role (DT-17a needs-driven AI); elders are looks i/j */
   const person = (k: string, role: Role, kind: 'adult' | 'child' = 'adult', scale?: number): Person => ({
     mesh: pick(k),
-    scale: scale ?? (kind === 'child' ? 0.5 : k === 'i' || k === 'j' ? 0.69 : 0.72),
+    scale: scale ?? (kind === 'child' ? 0.56 : k === 'i' || k === 'j' ? 0.77 : 0.8),
     seed: seed++,
     kind,
     role,
@@ -75,9 +77,9 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     person('f', 'stroller'), person('g', 'stroller'),
     person('i', 'elder'), person('j', 'elder'),
     ...['a', 'b', 'c', 'd', 'e', 'h', 'a', 'c'].map((k) => person(k, 'stroller')),
-    ...['d', 'a', 'h', 'b'].map((k) => person(k, 'caroler')),
+    ...['n', 'o', 'p', 'q'].map((k) => person(look[k] !== undefined ? k : 'a', 'caroler')),
     ...['a', 'b', 'c', 'd', 'h'].map((k) => person(k, 'kid', 'child')),
-    person('l', 'skater'), person('m', 'skater', 'child', 0.55),
+    person('l', 'skater'), person('m', 'skater', 'child', 0.6),
     person('k', 'shoveler'),
     person('a', 'vendor'),
   ];
@@ -92,7 +94,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   const eastPeople: Person[] = [
     ...['a', 'h', 'b', 'c', 'd', 'e', 'b', 'h'].map((k) => person(k, 'stroller')),
     person('i', 'elder'), person('j', 'elder'),
-    ...['h', 'd', 'a', 'c'].map((k) => person(k, 'caroler')),
+    ...['p', 'q', 'n', 'o'].map((k) => person(look[k] !== undefined ? k : 'a', 'caroler')),
     ...['b', 'e', 'd', 'h'].map((k) => person(k, 'kid', 'child')),
     person('c', 'vendor'),
   ];
@@ -103,7 +105,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     ...['c', 'd', 'a', 'h', 'e', 'b'].map((k) => person(k, 'stroller')),
     person('j', 'elder'), person('i', 'elder'),
     ...['a', 'h', 'c'].map((k) => person(k, 'kid', 'child')),
-    person('l', 'skater'), person('m', 'skater'), person('l', 'skater'), person('m', 'skater', 'child', 0.55),
+    person('l', 'skater'), person('m', 'skater'), person('l', 'skater'), person('m', 'skater', 'child', 0.6),
     person('e', 'vendor'),
   ];
   friends(westPeople, 6, 7);
@@ -177,7 +179,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     const road = NET.road(cy.road);
     const bm = mesh(cy.bike);
     if (!road || bm === undefined) return [];
-    return [{ bike: bm, rider: { mesh: pick(cy.rider[1]), scale: 0.72 }, passenger: { mesh: pick(cy.passenger[1]), scale: 0.7 }, lane: road.lane(road.spec.id === 'ring' ? road.half - 0.35 : 0.98, cy.dir), speed: cy.speed, startT: cy.startT }];
+    return [{ bike: bm, rider: { mesh: pick(cy.rider[1]), scale: 0.8 }, passenger: { mesh: pick(cy.passenger[1]), scale: 0.78 }, lane: road.lane(road.spec.id === 'ring' ? road.half - 0.35 : 0.98, cy.dir), speed: cy.speed, startT: cy.startT }];
   });
   const bikes = bikeSpecs.length ? new Bicycles(scene.world, scene.c, ground, bikeSpecs, (x, z) => lifeRef.onBikeBell?.(x, z)) : null;
 
@@ -199,7 +201,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     for (const e of v.entities) {
       const i = entityIndex(e);
       const m = scene.c.Renderable.mesh[i];
-      const kid = scene.c.Transform.scale[i]! < 0.6;
+      const kid = scene.c.Transform.scale[i]! < 0.65;
       const k = lookIds.find((id) => look[id] === m) ?? 'a';
       let name: string;
       let accent = false;
@@ -209,10 +211,10 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       } else if (k === 'g' && !used.has('Thùy Trang')) {
         name = 'Thùy Trang';
         accent = true;
-      } else if (kid) name = take(/[dfghl]/.test(k) ? GIRLS : BOYS, counter);
+      } else if (kid) name = take(/[dfghlnp]/.test(k) ? GIRLS : BOYS, counter);
       else if (k === 'i') name = take(GRANDMAS, counter);
       else if (k === 'j') name = take(GRANDPAS, counter);
-      else name = take(/[dfghl]/.test(k) ? WOMEN : MEN, counter * 3);
+      else name = take(/[dfghlnp]/.test(k) ? WOMEN : MEN, counter * 3);
       used.add(name);
       counter++;
       tags.push({ entity: e, name, height: HEAD_TOP, accent });
@@ -232,6 +234,16 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   const adultsLook = ['a', 'b', 'c', 'd', 'e', 'h', 'i', 'j'].map((k) => look[k]).filter((m): m is number => m !== undefined);
   const kidsLook = ['a', 'b', 'c', 'd', 'h'].map((k) => look[k]).filter((m): m is number => m !== undefined);
   const audience = scene.audience.length ? new Audience(scene.world, scene.c, adultsLook, kidsLook, scene.audience, ground, 1224) : null;
+  // promenade round the square: 8.0 from the tree, swinging out behind the carol crowd (88°–128°)
+  const stageA = (108 * Math.PI) / 180;
+  const promenade = new Promenade(scene.world, scene.c, adultsLook, kidsLook, {
+    radius: (a) => {
+      let d = a - stageA;
+      d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
+      const w = Math.abs(d) < 0.62 ? 0.5 + 0.5 * Math.cos((d / 0.62) * Math.PI) : 0;
+      return 8.0 + 4.3 * w;
+    },
+  }, ground, [2, 3, 1, 2, 3, 2, 1, 3, 2], 4711);
   // ---- pigeons round the town square and the park benches; they come to anyone feeding them
   const pigeonMesh = mesh('pigeon_a');
   const onPlaza = (deg: number, r: number): [number, number] => [Math.cos((deg * Math.PI) / 180) * r, Math.sin((deg * Math.PI) / 180) * r];
@@ -247,6 +259,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   scene.tickers.push((dt, time, reducedMotion) => {
     const nc = vehicles ? vehicles.positions(carXZ, carHeading) : 0;
     audience?.update(dt, time, reducedMotion);
+    promenade.update(dt, time, reducedMotion);
     let n = 0;
     for (const v of everyone) {
       v.setTraffic(carXZ, carHeading, nc);
@@ -288,7 +301,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       }
     }
   });
-  const life: VillageLife = { villagers, islanders, audience, vehicles, santa, bikes, tags };
+  const life: VillageLife = { villagers, islanders, audience, promenade, vehicles, santa, bikes, tags };
   lifeRef.onBikeBell = (x, z) => life.onBikeBell?.(x, z);
   return life;
 }

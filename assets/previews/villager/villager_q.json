@@ -1,0 +1,74 @@
+{
+  "id": "villager_q",
+  "title": "Villager Q",
+  "family": "villager",
+  "triangles": 2476,
+  "bounds_blender_zup": {
+    "min": [
+      -0.313,
+      -0.273,
+      0.0
+    ],
+    "max": [
+      0.313,
+      0.273,
+      1.24
+    ]
+  },
+  "size": [
+    0.626,
+    0.546,
+    1.24
+  ],
+  "sockets": [],
+  "materials": [
+    "rig_arml_sleeve_q",
+    "rig_armr_sleeve_q",
+    "rig_body_bow_q",
+    "rig_body_ruff_q",
+    "rig_body_surplice_q",
+    "rig_forearml_book_q",
+    "rig_forearml_cuff_q",
+    "rig_forearml_hand_q",
+    "rig_forearml_pages_q",
+    "rig_forearml_sleeve_q",
+    "rig_forearmr_cuff_q",
+    "rig_forearmr_hand_q",
+    "rig_forearmr_sleeve_q",
+    "rig_head_cheek_q",
+    "rig_head_eyes_q",
+    "rig_head_glasses_q",
+    "rig_head_hair_q",
+    "rig_head_lensglass_q",
+    "rig_head_mouth_q",
+    "rig_head_shine_q",
+    "rig_head_skin_q",
+    "rig_legl_trousers_q",
+    "rig_legr_trousers_q",
+    "rig_pelvis_lace_q",
+    "rig_pelvis_surplice_q",
+    "rig_shinl_boot_q",
+    "rig_shinl_cuff_q",
+    "rig_shinl_sole_q",
+    "rig_shinl_trousers_q",
+    "rig_shinr_boot_q",
+    "rig_shinr_cuff_q",
+    "rig_shinr_sole_q",
+    "rig_shinr_trousers_q",
+    "rig_skirt_cassock_q",
+    "rig_skirt_cassockhem_q"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    150,
+    3800
+  ],
+  "ground_radius": 0.8,
+  "height": 1.25,
+  "glb_bytes": 96584,
+  "glb_sha256": "01fb4e5c390f19cb4e48fc5af57486ddad3d23a1711ad25bedfb13193376b5d8"
+}

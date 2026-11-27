@@ -1,0 +1,57 @@
+{
+  "id": "carousel_a",
+  "title": "Christmas carousel",
+  "family": "carousel",
+  "triangles": 2652,
+  "bounds_blender_zup": {
+    "min": [
+      -2.755,
+      -2.74,
+      0.0
+    ],
+    "max": [
+      2.755,
+      2.74,
+      4.53
+    ]
+  },
+  "size": [
+    5.51,
+    5.48,
+    4.53
+  ],
+  "sockets": [
+    "socket_light_carousel"
+  ],
+  "materials": [
+    "glass_bulb_amber",
+    "glass_bulb_green",
+    "glass_bulb_red",
+    "glass_carousel_mirror",
+    "glass_star",
+    "metal_carousel_gold",
+    "snow",
+    "stone",
+    "wood_carousel_cream",
+    "wood_carousel_red",
+    "wood_dark",
+    "wood_horse_0",
+    "wood_horse_1",
+    "wood_horse_2",
+    "wood_horse_3",
+    "wood_horse_4",
+    "wood_horse_5"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    5,
+    5
+  ],
+  "tri_budget": [
+    400,
+    6000
+  ],
+  "ground_radius": 2.8,
+  "glb_bytes": 169772,
+  "glb_sha256": "3bb2881fda6a8f4b10624e0f5e713b265e14c21d720d0a06eb5269695588a961"
+}

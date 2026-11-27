@@ -223,7 +223,90 @@ def choirstand(col):
     return parts, sockets, lights, {"footprint": [4, 2], "tri_budget": [400, 5000], "ground_radius": 2.4}
 
 
+def carousel(col):
+    """Christmas-market carousel (owner: the main island needs more vignettes): a round platform with six horses on
+    gold poles, a mirrored centre column, a red-and-cream striped canopy with a scalloped valance of bulbs and a star.
+    Origin at the centre; the game turns the whole thing slowly."""
+    m = mats()
+    sm = dt.std_materials()
+    gold = dt.material("metal_carousel_gold", "#E2B45A", rough=0.35, metallic=0.6)
+    red = dt.material("wood_carousel_red", "#B8323A", rough=0.6)
+    cream = dt.material("wood_carousel_cream", "#F1E6CF", rough=0.6)
+    mirror = dt.material("glass_carousel_mirror", "#C9D6E4", rough=0.15, emission_hex="#FFE2A8", emission_strength=1.2)
+    R = 2.3
+    parts = [dt.cylinder("cr_base", R, 0.25, (0, 0, 0.125), m["wood_dark"], col, sides=18),
+             dt.cylinder("cr_rim", R + 0.03, 0.06, (0, 0, 0.25), gold, col, sides=18),
+             dt.cylinder("cr_step", R + 0.25, 0.1, (0, 0, 0.05), m["stone"], col, sides=18),
+             dt.cylinder("cr_column", 0.42, 2.5, (0, 0, 1.5), mirror, col, sides=10),
+             dt.cylinder("cr_colcap", 0.5, 0.12, (0, 0, 2.75), gold, col, sides=10),
+             dt.cylinder("cr_roof", R + 0.35, 1.2, (0, 0, 3.4), red, col, sides=18, radius_top=0.12),
+             dt.cylinder("cr_roofsnow", 0.85, 0.42, (0, 0, 3.82), m["snow"], col, sides=18, radius_top=0.1, smooth=True),
+             dt.cylinder("cr_valance", R + 0.36, 0.32, (0, 0, 2.66), cream, col, sides=18)]
+    # cream stripes on the canopy
+    for k in range(18):
+        a = math.radians(k * 20)
+        rim = Vector((math.cos(a) * (R + 0.37), math.sin(a) * (R + 0.37), 2.8))
+        apex = Vector((math.cos(a) * 0.14, math.sin(a) * 0.14, 3.98))
+        parts.append(_tapered(f"cr_stripe{k}", 0.09 if k % 2 == 0 else 0.035, 0.02, rim, apex, cream if k % 2 == 0 else gold, col, sides=4))
+    cycle = ["bulb_red", "bulb_amber", "bulb_green", "bulb_amber"]
+    for k in range(30):
+        a = 2 * math.pi * k / 30
+        parts.append(dt.octa(f"cr_bulb{k}", 0.055, (math.cos(a) * (R + 0.4), math.sin(a) * (R + 0.4), 2.52), sm[cycle[k % 4]], col))
+    for k in range(12):
+        a = 2 * math.pi * k / 12
+        parts.append(dt.octa(f"cr_topbulb{k}", 0.05, (math.cos(a) * 1.2, math.sin(a) * 1.2, 3.42), sm[cycle[(k + 1) % 4]], col))
+    star = [(math.cos(math.pi / 2 + i * math.pi / 5) * (0.28 if i % 2 == 0 else 0.12), math.sin(math.pi / 2 + i * math.pi / 5) * (0.28 if i % 2 == 0 else 0.12)) for i in range(10)]
+    parts.append(dt.prism("cr_star", star, 0.06, (0, 0, 4.25), dt.material("glass_star", dt.PALETTE["candle"], rough=0.3, emission_hex=dt.PALETTE["amber"], emission_strength=3.2), col, axis="Y", bev=0.0))
+    # six horses on gold poles
+    coats = ["#F1EDE6", "#8A5A3C", "#B9B2C4", "#F1EDE6", "#5A3A2A", "#D9C29A"]
+    for k in range(6):
+        a = 2 * math.pi * k / 6 + 0.26
+        x, y = math.cos(a) * 1.55, math.sin(a) * 1.55
+        h = 0.95 + (0.18 if k % 2 else 0.0)
+        parts.append(dt.cylinder(f"cr_pole{k}", 0.03, 2.4, (x, y, 1.45), gold, col, sides=6))
+        coat = dt.material(f"wood_horse_{k}", coats[k], rough=0.6)
+        body = dt.blob(f"cr_horse{k}", (0.13, 0.34, 0.14), (x, y, h), coat, col, subdiv=2)
+        body.rotation_euler = (0, 0, a)
+        parts.append(body)
+        hx, hy = x + math.cos(a + math.pi / 2) * 0.3, y + math.sin(a + math.pi / 2) * 0.3
+        parts.append(dt.blob(f"cr_head{k}", (0.08, 0.15, 0.1), (hx, hy, h + 0.22), coat, col, subdiv=2))
+        parts.append(dt.blob(f"cr_saddle{k}", (0.14, 0.12, 0.04), (x, y, h + 0.13), red, col, subdiv=1))
+        for s1 in (-1, 1):
+            for s2 in (-1, 1):
+                lx = x + math.cos(a + math.pi / 2) * 0.2 * s1 + math.cos(a) * 0.06 * s2
+                ly = y + math.sin(a + math.pi / 2) * 0.2 * s1 + math.sin(a) * 0.06 * s2
+                parts.append(dt.cylinder(f"cr_leg{k}{s1}{s2}", 0.025, 0.36, (lx, ly, h - 0.2), coat, col, sides=5))
+    sockets = [dt.empty("socket_light_carousel", (0, 0, 2.2), col)]
+    return parts, sockets, [((0, 0, 2.2), 40, 0.4)], {"footprint": [5, 5], "tri_budget": [400, 6000], "ground_radius": 2.8}
+
+
+def cafetable(col):
+    """Outdoor cocoa table for two: round top on a pedestal, two chairs facing each other (seats at x = ±0.62,
+    height 0.45, facing the table), a candle lantern and two mugs."""
+    m = mats()
+    sm = dt.std_materials()
+    iron = dt.material("metal_iron", "#2C3340", rough=0.6, metallic=0.5)
+    wood = dt.material("wood_cafe", "#8A5A3C", rough=0.7)
+    parts = [dt.cylinder("ct_top", 0.42, 0.05, (0, 0, 0.72), wood, col, sides=14),
+             dt.cylinder("ct_topsnow", 0.36, 0.03, (0, 0, 0.76), m["snow"], col, sides=14, smooth=True),
+             dt.cylinder("ct_post", 0.04, 0.7, (0, 0, 0.36), iron, col, sides=6),
+             dt.cylinder("ct_foot", 0.22, 0.04, (0, 0, 0.02), iron, col, sides=10),
+             dt.box("ct_lantern", (0.09, 0.09, 0.14), (0.05, 0.12, 0.84), m["lamp"], col),
+             dt.box("ct_lanterncap", (0.11, 0.11, 0.03), (0.05, 0.12, 0.925), iron, col)]
+    for k, (x, y) in enumerate(((-0.14, -0.08), (0.16, -0.12))):
+        parts.append(dt.cylinder(f"ct_mug{k}", 0.04, 0.08, (x, y, 0.79), sm["fabric_red"], col, sides=8))
+    for sx in (-1, 1):
+        x = sx * 0.62
+        parts.append(dt.box(f"ct_seat{sx}", (0.36, 0.36, 0.05), (x, 0, 0.45), wood, col, bev=0.01))
+        parts.append(dt.box(f"ct_back{sx}", (0.05, 0.36, 0.42), (x + sx * 0.17, 0, 0.68), wood, col, bev=0.01))
+        for a in (-1, 1):
+            for b in (-1, 1):
+                parts.append(dt.cylinder(f"ct_cleg{sx}{a}{b}", 0.018, 0.45, (x + a * 0.14, b * 0.14, 0.22), iron, col, sides=5))
+    return parts, [dt.empty("socket_light_cafe", (0.05, 0.12, 0.84), col)], [((0.05, 0.12, 0.84), 8, 0.15)], {"footprint": [2, 1], "tri_budget": [100, 1500], "ground_radius": 1.0}
+
+
 FAMILIES = {"swingframe": {"a": ("Swing frame", swingframe)}, "swingseat": {"a": ("Swing seat", swingseat)},
             "choirstand": {"a": ("Carol choir stand", choirstand)},
+            "carousel": {"a": ("Christmas carousel", carousel)}, "cafetable": {"a": ("Cocoa table for two", cafetable)},
             "pigeon": {"a": ("Pigeon", pigeon)},
             "bicycle": {"a": ("Bicycle (red)", _bicycle("#B8423A")), "b": ("Bicycle (teal)", _bicycle("#3E8A80"))}}

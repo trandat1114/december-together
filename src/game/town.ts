@@ -53,10 +53,11 @@ export function buildTowns(scene: FirstSnowScene): { main: Town; east: Town; wes
     seats: scene.seats,
     spots: [
       ...(S.busStop ? [{ id: 'bus_stop', at: offset(S.busStop, 1.6), dwell: [6, 12] as [number, number], face: [0, 0] as [number, number] }] : []),
+      ...(S.reindeerPen ? [{ id: 'reindeer_pen', at: S.reindeerPen, dwell: [6, 12] as [number, number], face: [S.reindeerPen[0] - 2.9, S.reindeerPen[1]] as [number, number], social: true }] : []),
       ...scene.shops.map((s) => ({ id: `shop_${s.id}`, at: [s.x, s.z] as [number, number], face: s.face, dwell: [5, 10] as [number, number] })),
     ],
     // walkway round the big square, between the benches and the stalls, open where the carol stage and its crowd are
-    plazaRing: { cx: 0, cz: 0, r: 8.7, from: 78, to: 352 },
+    plazaRing: { cx: 0, cz: 0, r: 8.7, from: 138, to: 428 },
     duel: S.duelA && S.duelB ? { a: S.duelA, b: S.duelB } : undefined,
   });
   const m = I.market ?? {};
@@ -297,6 +298,10 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
     crossing: (a, b) => crossings.has(`${a}|${b}`),
     blocked: (x, z) => !scene.walkable(x, z),
     swings: extra.swings,
+    snowmen: scene.snowmanSites.filter((s) => cfg.islands.includes(s.island)).flatMap((s) => {
+      const st = [scene.meshId('snowman_d'), scene.meshId('snowman_e'), scene.meshId(s.full)];
+      return st.every((m) => m !== undefined) ? [{ x: s.x, z: s.z, entity: s.entity, stages: st as [number, number, number], progress: 0, builders: 0, hold: 0, melt: 0 }] : [];
+    }),
     duel: cfg.duel,
     shovel: extra.shovel,
     doors,

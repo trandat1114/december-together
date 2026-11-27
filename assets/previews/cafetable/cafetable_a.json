@@ -1,0 +1,45 @@
+{
+  "id": "cafetable_a",
+  "title": "Cocoa table for two",
+  "family": "cafetable",
+  "triangles": 416,
+  "bounds_blender_zup": {
+    "min": [
+      -0.815,
+      -0.409,
+      -0.005
+    ],
+    "max": [
+      0.815,
+      0.409,
+      0.94
+    ]
+  },
+  "size": [
+    1.63,
+    0.819,
+    0.945
+  ],
+  "sockets": [
+    "socket_light_cafe"
+  ],
+  "materials": [
+    "fabric_cranberry",
+    "glass_lamp",
+    "metal_iron",
+    "snow",
+    "wood_cafe"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    1
+  ],
+  "tri_budget": [
+    100,
+    1500
+  ],
+  "ground_radius": 1.0,
+  "glb_bytes": 32276,
+  "glb_sha256": "e6ee6b1d93ef03fcfa2e6b8560fffb10e562630276d7c818c1d0d644ae458792"
+}

@@ -1,0 +1,40 @@
+{
+  "id": "snowman_e",
+  "title": "Snowman build stage 2 (two balls)",
+  "family": "snowman",
+  "triangles": 196,
+  "bounds_blender_zup": {
+    "min": [
+      -0.75,
+      -0.75,
+      -0.046
+    ],
+    "max": [
+      0.75,
+      0.75,
+      1.334
+    ]
+  },
+  "size": [
+    1.5,
+    1.5,
+    1.381
+  ],
+  "sockets": [],
+  "materials": [
+    "snow",
+    "snow_trodden"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    60,
+    900
+  ],
+  "ground_radius": 0.9,
+  "glb_bytes": 5816,
+  "glb_sha256": "bf2eba7135a46dee9613898fc9b0ae4d0ca9ac3742eb3934ef6b25cd0287e835"
+}
