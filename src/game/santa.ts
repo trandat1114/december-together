@@ -311,8 +311,26 @@ export class SantaFlight {
       const proj = (px - ax) * fx + (pz - az) * fz;
       const climb = y0 + (cruise - y0) * smooth(travelled / 6);
       const lateral = Math.abs(-(px - ax) * fz + (pz - az) * fx);
-      const glide = lateral < 3 ? smooth(proj / approach) : 0;
+      // continuous blend onto the approach line (no switch at a lateral threshold: that made the team jump)
+      const tail = smooth((travelled - (k * ds - approach - 2.5)) / 2.5); // only the final stretch of the leg
+      // the whole team is level with the rim by the time the sleigh reaches its stop (SLEIGH_BACK before E)
+      const glide = smooth(proj / Math.max(1, approach - SLEIGH_BACK - 0.5)) * (1 - smooth((lateral - 1.5) / 2.5)) * tail;
       this.path[i * 3 + 1] = climb + (hy - climb) * glide;
+    }
+    // limit the climb/descent rate between path points (≤ 0.09 per 0.25 travelled) so heights never step:
+    // pin the end to the hover height first, then smooth backwards from it and forwards from the lead
+    if (k > 0) this.path[(k - 1) * 3 + 1] = hy;
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = k - 2; i >= 0; i--) {
+        const next = this.path[(i + 1) * 3 + 1]!;
+        const cur = this.path[i * 3 + 1]!;
+        if (Math.abs(cur - next) > 0.09) this.path[i * 3 + 1] = next + Math.sign(cur - next) * 0.09;
+      }
+      for (let i = 0; i < k; i++) {
+        const prev = i === 0 ? this.ly : this.path[(i - 1) * 3 + 1]!;
+        const cur = this.path[i * 3 + 1]!;
+        if (Math.abs(cur - prev) > 0.09) this.path[i * 3 + 1] = prev + Math.sign(cur - prev) * 0.09;
+      }
     }
     this.pathCount = k;
     this.pathIndex = 0;
@@ -472,8 +490,8 @@ export class SantaFlight {
         this.santaZ = cz;
         this.santaY = cy - 1.45 * smooth(t);
         // arms up to squeeze into the flue (CHEER with a fixed phase: no hops)
-        this.santaMode = t < 0.15 ? RIG.HOLD : RIG.CHEER;
-        this.santaValue = t < 0.15 ? 0 : Math.min(0.6, (t - 0.15) * 3);
+        this.santaMode = t < 0.1 ? RIG.HOLD : RIG.CHEER;
+        this.santaValue = t < 0.1 ? 0 : Math.min(1, (t - 0.1) * 6);
         this.santaPhase = 0;
         this.currentState = 'delivering';
         if (this.timer <= 0) {
@@ -498,7 +516,7 @@ export class SantaFlight {
         this.santaZ = cz;
         this.santaY = cy - 1.45 + 0.95 * smooth(pulls);
         this.santaMode = RIG.CHEER;
-        this.santaValue = 0.55;
+        this.santaValue = 1;
         this.santaPhase = 0;
         this.santaRot = Math.atan2(stand[0] - cx, stand[2] - cz);
         this.currentState = 'ascending';

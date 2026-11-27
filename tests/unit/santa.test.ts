@@ -28,6 +28,8 @@ describe('SantaFlight v2 (house tour, trail-following team, reins)', () => {
     let maxJump = 0;
     let maxTurn = 0;
     let prevRot = c.Transform.rotY[sleigh]!;
+    let prevY = c.Transform.y[sleigh]!;
+    let maxDy = 0;
     for (let step = 0; step < 60 * 150; step++) {
       flight.update(dt, step * dt, false);
       const x = c.Transform.x[sleigh]!;
@@ -38,6 +40,8 @@ describe('SantaFlight v2 (house tour, trail-following team, reins)', () => {
       dr -= Math.round(dr / (Math.PI * 2)) * Math.PI * 2;
       maxTurn = Math.max(maxTurn, Math.abs(dr));
       prevRot = c.Transform.rotY[sleigh]!;
+      maxDy = Math.max(maxDy, Math.abs(c.Transform.y[sleigh]! - prevY));
+      prevY = c.Transform.y[sleigh]!;
       px = x;
       pz = z;
       const hidden = c.Renderable.flags[santa] === 0;
@@ -53,6 +57,8 @@ describe('SantaFlight v2 (house tour, trail-following team, reins)', () => {
     }
     expect(maxJump).toBeLessThan(4.2 * dt * 1.6);
     expect(maxTurn).toBeLessThan(0.12);
+    // no vertical jumps: climbs and glides are rate-limited (owner: reindeer jerked up and down)
+    expect(maxDy).toBeLessThan(0.05);
     expect(visits).toBeGreaterThanOrEqual(3);
   });
 
