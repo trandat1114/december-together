@@ -5,7 +5,7 @@ import { LaneGraph } from './traffic/laneGraph';
 import { Traffic, type TrafficSpec } from './traffic/traffic';
 import { spurLoopLane } from './roads';
 import { RailSystem } from './rail/rail';
-import { RAIL_ROUTE, RAIL_ROUTE_INNER, RAIL_STATION_DISTANCE } from './rail/railMesh';
+import { RAIL_ROUTE, RAIL_ROUTE_INNER, RAIL_STATION_DISTANCE, RAIL_STATION_DISTANCE_INNER } from './rail/railMesh';
 import type { NameTag } from './nameTags';
 import { Bicycles } from './bicycles';
 import { Pigeons } from './pigeons';
@@ -160,15 +160,19 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   }
   const vehicles = trafficSpecs.length ? new Traffic(scene.world, scene.c, ground, trafficGraph, trafficSpecs) : null;
   const trainMesh = scene.meshId('train_red');
+  // two red trains: a locomotive and three cars each (Blender train_a / train_b), each on its own track
+  const loco = scene.meshId('train_a');
+  const coach = scene.meshId('train_b');
+  const consist = loco !== undefined && coach !== undefined ? [{ mesh: loco, length: 3.4 }, { mesh: coach, length: 3.6 }, { mesh: coach, length: 3.6 }, { mesh: coach, length: 3.6 }] : undefined;
   const rail = trainMesh === undefined ? null : new RailSystem(scene.world, scene.c, ground, [
     { id: 'town-loop-outer', points: RAIL_ROUTE, closed: true, blocks: 12 },
     { id: 'town-loop-inner', points: RAIL_ROUTE_INNER, closed: true, blocks: 12 },
   ], [
     { id: 'main-station-outer', track: 'town-loop-outer', distance: RAIL_STATION_DISTANCE, dwell: 7 },
-    { id: 'main-station-inner', track: 'town-loop-inner', distance: RAIL_STATION_DISTANCE, dwell: 7 },
+    { id: 'main-station-inner', track: 'town-loop-inner', distance: RAIL_STATION_DISTANCE_INNER, dwell: 7 },
   ], [
-    { mesh: trainMesh, speed: 3.2, seed: 901, track: 'town-loop-outer', startT: 0.1 },
-    { mesh: trainMesh, speed: 3.0, seed: 907, track: 'town-loop-inner', startT: 0.58 },
+    { mesh: trainMesh, speed: 3.2, seed: 901, track: 'town-loop-outer', startT: 0.1, cars: consist, gap: 0.35 },
+    { mesh: trainMesh, speed: 3.0, seed: 907, track: 'town-loop-inner', startT: 0.58, cars: consist, gap: 0.35 },
   ]);
 
   // ---- Santa, eight reindeer (Rudolph leads) and the sleigh; visits chimneys all over the archipelago
@@ -309,8 +313,19 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       positions.set(scratch.subarray(0, nb * 2), n * 2);
       n += nb;
     }
-    vehicles?.update(dt, time, positions, n);
     rail?.update(dt, time);
+    if (rail) {
+      // cars keep clear of the level crossings: the trains and the track just ahead of them count as people on the road
+      const nr = rail.carPositions(scratch);
+      const take = Math.min(nr, (positions.length >> 1) - n);
+      positions.set(scratch.subarray(0, take * 2), n * 2);
+      n += take;
+      const na = rail.aheadPoints(scratch, 4, 3);
+      const take2 = Math.min(na, (positions.length >> 1) - n);
+      positions.set(scratch.subarray(0, take2 * 2), n * 2);
+      n += take2;
+    }
+    vehicles?.update(dt, time, positions, n);
     if (pigeons) {
       let f = 0;
       for (const e of everyoneEntities) {

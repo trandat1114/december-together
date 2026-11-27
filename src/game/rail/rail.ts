@@ -20,7 +20,14 @@ export interface TrainSpec {
   seed: number;
   track?: string;
   startT?: number;
+  /** a consist: the locomotive first, then the cars (owner: real red trains, not a single box) */
+  cars?: { mesh: number; length: number }[];
+  /** gap between cars */
+  gap?: number;
 }
+
+/** Height of the rail head above the ground (railMesh.ts builds the track to this). */
+export const RAIL_TOP = 0.16;
 
 interface TrackState {
   readonly spec: RailTrackSpec;
@@ -33,6 +40,8 @@ interface TrackState {
 interface TrainState {
   readonly spec: TrainSpec;
   readonly entity: Entity;
+  /** every car (the first is the locomotive = entity), its length and its centre's distance behind the front car */
+  readonly cars: { entity: Entity; length: number; back: number }[];
   readonly track: TrackState;
   distance: number;
   speed: number;
@@ -67,7 +76,7 @@ export class RailSystem {
     this.tracks = trackSpecs.map((spec) => this.makeTrack(spec));
     this.stations = [...stations];
     this.trains = trainSpecs.map((spec, index) => this.createTrain(spec, index, trainSpecs.length));
-    this.entityList = this.trains.map((train) => train.entity);
+    this.entityList = this.trains.flatMap((train) => train.cars.map((car) => car.entity));
     this.entities = this.entityList;
     for (const train of this.trains) this.writeTransform(train);
   }
@@ -124,11 +133,50 @@ export class RailSystem {
 
   private createTrain(spec: TrainSpec, index: number, trainCount: number): TrainState {
     const track = this.tracks.find((candidate) => candidate.spec.id === spec.track) ?? this.tracks[index % Math.max(1, this.tracks.length)]!;
-    const entity = this.world.create();
-    addComponent(this.c.Transform, entity, { x: 0, y: 0, z: 0, rotY: 0, scale: 1 });
-    addComponent(this.c.Renderable, entity, { mesh: spec.mesh, flags: 0b11, tint: 0xff3030ff });
+    const consist = spec.cars?.length ? spec.cars : [{ mesh: spec.mesh, length: 2.9 }];
+    const gap = spec.gap ?? 0.35;
+    const cars: { entity: Entity; length: number; back: number }[] = [];
+    let back = 0;
+    consist.forEach((car, k) => {
+      const entity = this.world.create();
+      addComponent(this.c.Transform, entity, { x: 0, y: 0, z: 0, rotY: 0, scale: 1 });
+      addComponent(this.c.Renderable, entity, { mesh: car.mesh, flags: 0b11, tint: 0xffffffff });
+      if (k > 0) back += consist[k - 1]!.length / 2 + gap + car.length / 2;
+      cars.push({ entity, length: car.length, back });
+    });
     const start = spec.startT ?? ((index + 0.5) / Math.max(1, trainCount));
-    return { spec, entity, track, distance: wrap(start * track.length, track.length), speed: 0, dwell: 0, waiting: 0 };
+    return { spec, entity: cars[0]!.entity, cars, track, distance: wrap(start * track.length, track.length), speed: 0, dwell: 0, waiting: 0 };
+  }
+
+  /** Every car's x, z (for road traffic to keep clear of level crossings); returns the count written. */
+  carPositions(out: Float32Array): number {
+    let n = 0;
+    for (const train of this.trains) {
+      for (const car of train.cars) {
+        if ((n + 1) * 2 > out.length) return n;
+        const i = entityIndex(car.entity);
+        out[n * 2] = this.c.Transform.x[i]!;
+        out[n * 2 + 1] = this.c.Transform.z[i]!;
+        n += 1;
+      }
+    }
+    return n;
+  }
+
+  /** Points on each train's track just ahead of its front (where it will be in the next few seconds). */
+  aheadPoints(out: Float32Array, seconds = 4, step = 3): number {
+    let n = 0;
+    for (const train of this.trains) {
+      const reach = Math.max(6, train.speed * seconds);
+      for (let d = step; d <= reach; d += step) {
+        if ((n + 1) * 2 > out.length) return n;
+        const p = this.pointAt(train.track, train.distance + d);
+        out[n * 2] = p.x;
+        out[n * 2 + 1] = p.z;
+        n += 1;
+      }
+    }
+    return n;
   }
 
   private reserveBlocks(): void {
@@ -205,12 +253,20 @@ export class RailSystem {
     return { x: a[0] + dx * t, z: a[1] + dz * t, tx: dx / length, tz: dz / length };
   }
 
+  /** Each car sits on two bogies on the rails, so cars follow the curve and never cut across it. */
   private writeTransform(train: TrainState): void {
-    const p = this.pointAt(train.track, train.distance);
-    const index = entityIndex(train.entity);
-    this.c.Transform.x[index] = p.x;
-    this.c.Transform.z[index] = p.z;
-    this.c.Transform.y[index] = this.ground(p.x, p.z) + 0.22;
-    this.c.Transform.rotY[index] = Math.atan2(p.tx, p.tz);
+    for (const car of train.cars) {
+      const centre = train.distance - car.back;
+      const bogie = car.length * 0.31;
+      const f = this.pointAt(train.track, centre + bogie);
+      const r = this.pointAt(train.track, centre - bogie);
+      const x = (f.x + r.x) / 2;
+      const z = (f.z + r.z) / 2;
+      const index = entityIndex(car.entity);
+      this.c.Transform.x[index] = x;
+      this.c.Transform.z[index] = z;
+      this.c.Transform.y[index] = this.ground(x, z) + RAIL_TOP;
+      this.c.Transform.rotY[index] = Math.atan2(f.x - r.x, f.z - r.z);
+    }
   }
 }

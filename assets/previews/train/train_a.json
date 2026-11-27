@@ -1,0 +1,50 @@
+{
+  "id": "train_a",
+  "title": "Red locomotive",
+  "family": "train",
+  "triangles": 1344,
+  "bounds_blender_zup": {
+    "min": [
+      -0.705,
+      -2.151,
+      -0.0
+    ],
+    "max": [
+      0.705,
+      1.7,
+      1.66
+    ]
+  },
+  "size": [
+    1.41,
+    3.851,
+    1.66
+  ],
+  "sockets": [
+    "socket_light_headlight"
+  ],
+  "materials": [
+    "fabric_cranberry",
+    "glass_train_headlight",
+    "glass_train_window",
+    "metal_train_cream",
+    "metal_train_gold",
+    "metal_train_iron",
+    "metal_train_red",
+    "metal_train_roof",
+    "pine_dark",
+    "snow"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    4
+  ],
+  "tri_budget": [
+    300,
+    6000
+  ],
+  "ground_radius": 2.0,
+  "glb_bytes": 78080,
+  "glb_sha256": "10e383b8f5cd609b98ed0140aa153cfeb9acc3e779c7a768843bd7847f92bd57"
+}

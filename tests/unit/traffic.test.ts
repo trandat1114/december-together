@@ -21,6 +21,16 @@ describe('LaneGraph', () => {
     expect(route[route.length - 1]).toBe(goal);
   });
 
+  it('routes between any two lanes of the real town network (no one-way traps at junctions)', async () => {
+    const { NET } = await import('../../src/game/firstSnow');
+    const graph = new LaneGraph(NET, 0.85);
+    // only the short stubs inside a main carriageway are left out
+    expect(graph.routableSize / graph.size).toBeGreaterThan(0.95);
+    const roads = new Set(graph.nodes.filter((node) => graph.routableNode(node.id)).map((node) => node.road));
+    expect(roads.size).toBe(NET.roads.length);
+    for (let k = 0; k < 40; k += 1) expect(graph.route(graph.destination(700 + k * 19), graph.destination(831 + k * 23)).length).toBeGreaterThan(1);
+  });
+
   it('exposes junction connectors as conflict edges', () => {
     const graph = new LaneGraph(net);
     const conflictEdges = graph.nodes.flatMap((node) => graph.outgoing(node.id)).filter((edge) => edge.conflictZone >= 0);

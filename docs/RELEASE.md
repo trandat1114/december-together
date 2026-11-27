@@ -18,3 +18,25 @@ Branch from main; use worktrees for concurrent agent tasks. `git worktree add ..
 2. Copy `config/github-pages.example.yml` into `.github/workflows/pages.yml`, review action versions from official docs; use current supported Node LTS and pinned actions/lockfile. Enable Pages source GitHub Actions in repo Settings → Pages. Ensure no secrets/asset licensing problems and CI build tested locally.
 3. Push owner-approved commit, check Actions logs and Pages deployment URL, test HTTPS and GPU feature detection. Do not treat green CI as GPU benchmark. Check Chrome/Edge and other supported browsers on hardware; test 404, unsupported GPU, audio, storage, resize, touch, reload. Rollback by reverting faulty commit/redeploying last known good build.
 4. Publish release notes, actual screenshots, measured metrics and known limitations; add asset credits, license decisions and accessibility note. No fabricated badges or metrics. Tag `v0.1.0` only when approved. GitHub Pages is static; shared backend requires independent implementation. Check current [official Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits), applicable terms and Actions allowances; no paid upgrades. Avoid deploying large source .blend and unneeded previews/audio in web dist. No custom domain purchase.
+
+## Manual release flow
+
+`.github/workflows/release.yml` verifies a pushed semantic-version tag, runs the typecheck, unit tests and production build, packages `dist/`, then creates or updates the matching GitHub Release. It does not commit, tag or push anything on your behalf.
+
+Before publishing, review owner approval, asset licences, screenshots and the known limitations in `planning/REPORT-2026-11-27.md`. Then run these commands from the approved commit:
+
+```powershell
+npm ci
+npm run typecheck
+npm test
+npm run build
+
+git status
+git add .
+git commit -m "release: v0.1.0"
+git tag -a v0.1.0 -m "December Together v0.1.0"
+git push origin HEAD
+git push origin v0.1.0
+```
+
+Pushing `v0.1.0` starts the release workflow. Alternatively, open GitHub Actions → `Release` → `Run workflow` and enter an already pushed tag. The workflow needs the repository's default `GITHUB_TOKEN`; no personal token or secret is written to the repository. GitHub Pages deployment remains handled separately by `pages.yml` when the approved commit reaches `main`.

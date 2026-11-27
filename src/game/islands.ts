@@ -39,9 +39,10 @@ export const ISLANDS: IslandSpec[] = [
   { id: 'forest', name: 'Rừng Thông', ...at(185, 101), radius: 20.5, seed: 51, depth: 21 },
   { id: 'lake', name: 'Hồ Băng', ...at(158, 108), radius: 14.5, seed: 41, depth: 14 },
   { id: 'farm', name: 'Nông Trại', ...at(133, 101), radius: 21, seed: 81, depth: 17 },
-  { id: 'mall', name: 'Trung tâm mua sắm', ...at(27, 105), radius: 18, seed: 111, depth: 17 },
-  { id: 'eco', name: 'Khu bảo tồn sinh thái', ...at(153, 119), radius: 23, seed: 131, depth: 23 },
-  { id: 'tropical', name: 'Đảo Nhiệt đới', ...at(77, 114), radius: 21, seed: 151, depth: 18 },
+  // world v3: the new islands sit in the open gaps of the ring of islands (front-right, front, back), never overlapping
+  { id: 'mall', name: 'Trung tâm mua sắm', ...at(22, 101), radius: 18, seed: 111, depth: 17 },
+  { id: 'eco', name: 'Khu bảo tồn sinh thái', ...at(245, 101), radius: 23, seed: 131, depth: 23 },
+  { id: 'tropical', name: 'Đảo Nhiệt đới', ...at(78, 104), radius: 21, seed: 151, depth: 18 },
 ];
 
 export const BRIDGES: [IslandKind, IslandKind][] = [
@@ -239,6 +240,50 @@ const avenue = (id: string, a: number): RoadSpec => ({
   width: 3.4,
   walk: 1.0,
 });
+/**
+ * A new island's link (world v3): a straight radial road leaving the boulevard at a right angle, over the bridge, into a
+ * small roundabout on the island (pulled towards the bridge so the rest of the island stays free for its content).
+ */
+function islandLink(target: IslandKind, ringR: number): RoadSpec[] {
+  const M0i = islandById('main');
+  const X = islandById(target);
+  const a = toward(M0i, X);
+  const ux = Math.cos((a * Math.PI) / 180);
+  const uz = Math.sin((a * Math.PI) / 180);
+  const [ox, oz] = rimToward(M0i, X);
+  const [ix, iz] = rimToward(X, M0i);
+  const pull = X.radius * 0.28;
+  const rc: [number, number] = [X.cx - ux * pull, X.cz - uz * pull];
+  const ring: RoadSpec = {
+    id: `ring_${target}`,
+    pts: Array.from({ length: 16 }, (_, k) => polar(k * 22.5, ringR, rc[0], rc[1])),
+    closed: true,
+    width: ROAD_WIDTH,
+    walk: ROAD_WALK,
+  };
+  const link: RoadSpec = {
+    id: `link_${target}`,
+    pts: [
+      polar(a, boulevardR(a)), polar(a, boulevardR(a) + 3), polar(a, boulevardR(a) + 6),
+      [ox - ux * 3.5, oz - uz * 3.5], [ox, oz], [ix, iz], [ix + ux * 3.5, iz + uz * 3.5],
+      [rc[0] - ux * (ringR + 3.5), rc[1] - uz * (ringR + 3.5)], [rc[0] - ux * ringR, rc[1] - uz * ringR],
+    ],
+    closed: false,
+    width: ROAD_WIDTH,
+    walk: ROAD_WALK,
+    dashed: true,
+  };
+  return [link, ring];
+}
+/** centre of each new island's roundabout (layouts keep clear of it) */
+export function islandRingCentre(target: IslandKind): [number, number] {
+  const X = islandById(target);
+  const a = toward(islandById('main'), X);
+  const pull = X.radius * 0.28;
+  return [X.cx - Math.cos((a * Math.PI) / 180) * pull, X.cz - Math.sin((a * Math.PI) / 180) * pull];
+}
+export const ISLAND_RING_R = 6;
+
 /** where the satellite loops leave and rejoin the boulevard (for crossings, houses, lanes) */
 export const SPURS = { R1: [R1_OUT, R1_IN] as [number, number], R2: [R2_OUT, R2_IN] as [number, number] };
 
@@ -251,6 +296,10 @@ export const ROADS: RoadSpec[] = [
   // three avenues at uneven angles, each with its own bend (the church closes the view at 225°)
   avenue('avenueWest', 141),
   avenue('avenueEast', 316),
+  // world v3 links to the mall, the tropical island and the eco reserve
+  ...islandLink('mall', ISLAND_RING_R),
+  ...islandLink('tropical', ISLAND_RING_R),
+  ...islandLink('eco', ISLAND_RING_R),
 ];
 
 /** Terrain layouts (local coordinates): gentle snow, flattened road corridors, floating rock base. */

@@ -44,7 +44,7 @@ import {
 } from './islands';
 import { RIG, rigAmplitude, rigTint } from './rig';
 import { ROAD_Y, RoadNet, WALK_Y } from './roads';
-import { buildRailStation, buildRailTrack, buildTrainMesh, RAIL_ROUTE, RAIL_ROUTE_INNER, RAIL_STATION } from './rail/railMesh';
+import { buildCrossingSigns, buildRailStation, buildRailTrack, buildTrainMesh, RAIL_ROUTE, RAIL_ROUTE_INNER, RAIL_STATION } from './rail/railMesh';
 import { buildEcoReserveMesh, buildMallMesh, buildTropicalBiome, buildWildlifeMesh } from './worldV3';
 import { Terrain, type TerrainLayout } from './terrain';
 
@@ -66,7 +66,7 @@ export const SCENE_ASSETS = [
   'herotree_b', 'choirstand_a', 'church_b', 'villager_n', 'villager_o', 'villager_p', 'villager_q',
   'snowman_b', 'snowman_c', 'snowman_d', 'snowman_e', 'carousel_a', 'cafetable_a',
   'slide_a', 'seesaw_a', 'springrider_a', 'springrider_b', 'candycart_a', 'carouselhorse_a', 'campfire_a', 'logbench_a',
-  'stall_b', 'stall_c', 'stall_d', 'cornrow_a', 'pumpkins_a',
+  'stall_b', 'stall_c', 'stall_d', 'cornrow_a', 'pumpkins_a', 'train_a', 'train_b',
 ] as const;
 
 /** rotY that makes a model's +Z front face the point (tx, tz) from (x, z). */
@@ -170,7 +170,8 @@ export interface SwingSeatSpot {
 }
 
 /** Fields: [degrees, radius, width, depth] around the island centre (flattened ground under each). */
-const MAIN_FIELDS: [number, number, number, number][] = [[9, 55, 9.5, 5], [33, 60, 6, 4], [61, 55, 7, 5.5], [92, 61, 8.5, 4.2], [76, 64, 4.5, 3.5]];
+// (the field at 76° made way for the road to the tropical island)
+const MAIN_FIELDS: [number, number, number, number][] = [[9, 55, 9.5, 5], [33, 60, 6, 4], [61, 55, 7, 5.5], [92, 61, 8.5, 4.2]];
 const FARM_FIELDS: [number, number, number, number][] = [[40, 6.5, 6.4, 4.2], [95, 8.5, 5.6, 4.0], [150, 7.6, 5.0, 3.6]];
 /** Local polar on a satellite with its layout rotation, relative to the island centre (for terrain layouts). */
 const localRot = (id: IslandKind, deg: number, r: number): [number, number] => {
@@ -206,7 +207,60 @@ const EXTRA: Partial<Record<IslandKind, Partial<TerrainLayout>>> = {
   },
 };
 
-export const TERRAINS = Object.fromEntries(ISLANDS.map((spec) => [spec.id, new Terrain(islandLayout(spec, linesNear(spec), EXTRA[spec.id] ?? {}))])) as Record<IslandKind, Terrain>;
+export const TERRAINS = Object.fromEntries(ISLANDS.map((spec) => [spec.id, new Terrain(islandLayout(spec, spec.id === 'main' ? [...linesNear(spec), [...RAIL_ROUTE], [...RAIL_ROUTE_INNER]] : linesNear(spec), EXTRA[spec.id] ?? {}))])) as Record<IslandKind, Terrain>;
+
+/** Distance from (x, z) to the nearer railway track centre line is under 1.1 + margin (keep things off the tracks). */
+export function nearRail(x: number, z: number, margin: number): boolean {
+  const reach = 1.1 + margin;
+  const r = Math.hypot(x, z);
+  if (r < 40) return false;
+  for (const route of [RAIL_ROUTE, RAIL_ROUTE_INNER]) {
+    for (let i = 0; i < route.length; i += 1) {
+      const a = route[i]!;
+      const b = route[(i + 1) % route.length]!;
+      if (Math.abs(a[0] - x) > reach + 3 && Math.abs(b[0] - x) > reach + 3) continue;
+      if (segDistance(x, z, a[0], a[1], b[0], b[1]) < reach) return true;
+    }
+  }
+  return false;
+}
+
+function segDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const l2 = dx * dx + dz * dz || 1;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
+  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+}
+
+/** Where roads cross the railway: centre of the two tracks, road tangent and half width (for crossing signs). */
+export function railCrossings(): [number, number, number, number, number][] {
+  const out: [number, number, number, number, number][] = [];
+  for (const road of NET.roads) {
+    const S = road.samples;
+    for (let i = 0; i + 1 < S.length; i += 1) {
+      const p = S[i]!;
+      const q = S[i + 1]!;
+      const mx = (p.x + q.x) / 2;
+      const mz = (p.z + q.z) / 2;
+      if (!nearRail(mx, mz, -0.9)) continue;
+      if (out.some(([x, z]) => Math.hypot(x - mx, z - mz) < 4.5)) continue;
+      // the middle of the double track along this road
+      let sx = 0;
+      let sz = 0;
+      let n = 0;
+      for (let k = Math.max(0, i - 12); k < Math.min(S.length, i + 12); k += 1) {
+        if (nearRail(S[k]!.x, S[k]!.z, -0.6)) {
+          sx += S[k]!.x;
+          sz += S[k]!.z;
+          n += 1;
+        }
+      }
+      if (n) out.push([sx / n, sz / n, p.tx, p.tz, road.half + road.spec.walk]);
+    }
+  }
+  return out;
+}
 export const SATELLITES: { spec: IslandSpec; terrain: Terrain }[] = ISLANDS.filter((i) => i.id !== 'main').map((spec) => ({ spec, terrain: TERRAINS[spec.id] }));
 
 const LIGHT_HEX = '#F6B85D';
@@ -346,9 +400,14 @@ export class FirstSnowScene {
     SPANS.forEach((e, i) => lanterns.push(...buildBridge(bb, e, 700 + i)));
     this.spawn(renderer.addMesh(bb.build(), 'bridges'), 0, 0, 0);
     this.spawn(renderer.addMesh(NET.build((x, z) => this.onSpan(x, z)), 'roads'), 0, 0, 0);
-    this.spawn(renderer.addMesh(buildRailTrack(RAIL_ROUTE), 'rail-track'), 0, 0, 0);
-    this.spawn(renderer.addMesh(buildRailTrack(RAIL_ROUTE_INNER), 'rail-track-inner'), 0, 0, 0);
-    this.spawn(renderer.addMesh(buildRailStation(), 'rail-station'), RAIL_STATION.x, 0, RAIL_STATION.z, RAIL_STATION.rot);
+    // the railway: two tracks near the rim (rails flush where roads cross), the station, crossing signs
+    const onRoad = (x: number, z: number): boolean => NET.onRoad(x, z, 0.35);
+    this.spawn(renderer.addMesh(buildRailTrack(RAIL_ROUTE, true, onRoad), 'rail-track'), 0, 0, 0);
+    this.spawn(renderer.addMesh(buildRailTrack(RAIL_ROUTE_INNER, true, onRoad), 'rail-track-inner'), 0, 0, 0);
+    this.spawn(renderer.addMesh(buildRailStation(), 'rail-station'), RAIL_STATION.x, this.walkHeight(RAIL_STATION.x, RAIL_STATION.z), RAIL_STATION.z, RAIL_STATION.rot);
+    this.footprints.push({ x: RAIL_STATION.x, z: RAIL_STATION.z, rot: RAIL_STATION.rot, minX: -7.6, maxX: 7.6, minZ: -2.3, maxZ: 2.5 });
+    this.keepouts.push({ x: RAIL_STATION.x, z: RAIL_STATION.z, r: 8.5 });
+    this.spawn(renderer.addMesh(buildCrossingSigns(railCrossings()), 'rail-crossings'), 0, 0, 0);
     for (const [x, y, z] of lanterns) {
       const id = this.meshIds.get('lantern_a');
       if (id === undefined) continue;
@@ -1470,7 +1529,7 @@ export class FirstSnowScene {
         const [ox, oz] = rotate(lx, lz, rot);
         const wx = x + ox;
         const wz = z + oz;
-        if (!this.islandAt(wx, wz, 1.6) || NET.paved(wx, wz, 0.2) || this.onSpan(wx, wz, 1)) return false;
+        if (!this.islandAt(wx, wz, 1.6) || NET.paved(wx, wz, 0.2) || this.onSpan(wx, wz, 1) || nearRail(wx, wz, 0.5)) return false;
         if (Math.hypot(wx, wz) < PLAZA_R + 0.5) return false;
         if (this.keepouts.some((k) => Math.hypot(wx - k.x, wz - k.z) < k.r * 0.85)) return false;
         if (this.footprints.some((f) => inBox(f, wx, wz, 0.4))) return false;
@@ -1587,6 +1646,7 @@ export class FirstSnowScene {
   // ------------------------------------------------------------------------------------------ helpers
   private blocked(x: number, z: number, margin: number, spec: IslandSpec = this.isl): boolean {
     if (this.onSpan(x, z, 1.2)) return true;
+    if (nearRail(x, z, margin + 0.4)) return true;
     if (NET.paved(x, z, margin + 0.3)) return true;
     if (Math.hypot(x, z) < PLAZA_R + 0.4) return true;
     const T = TERRAINS[spec.id];
@@ -1630,7 +1690,7 @@ export class FirstSnowScene {
   private lamp(x: number, z: number): void {
     if (this.lamps.some(([lx, lz]) => Math.hypot(lx - x, lz - z) < LAMP_SPACING)) return;
     if (this.audience.some((a) => Math.hypot(a.x - x, a.z - z) < 1.4)) return;
-    if (this.inDoorZone(x, z)) return;
+    if (this.inDoorZone(x, z) || nearRail(x, z, 0.4)) return;
     // never on top of a fire, a stall, a bench or a tree trunk (owner: a lamp stood on the brazier)
     if (this.colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 0.6) || this.footprints.some((f) => inBox(f, x, z, 0.4))) return;
     this.lamps.push([x, z]);
@@ -1714,7 +1774,7 @@ export class FirstSnowScene {
       for (let u = b.min[0] * scale; u <= b.max[0] * scale + 1e-6; u += Math.max(0.3, (b.max[0] - b.min[0]) * scale / 6)) {
         for (let v = b.min[2] * scale; v <= b.max[2] * scale + 1e-6; v += Math.max(0.3, (b.max[2] - b.min[2]) * scale / 6)) {
           const [ox, oz] = rotate(u, v, rot);
-          if (NET.paved(cx + ox, cz + oz, 0.12) || this.onSpan(cx + ox, cz + oz, 0.4)) return true;
+          if (NET.paved(cx + ox, cz + oz, 0.12) || this.onSpan(cx + ox, cz + oz, 0.4) || nearRail(cx + ox, cz + oz, 0.3)) return true;
         }
       }
       return false;
@@ -1797,7 +1857,7 @@ export class FirstSnowScene {
     const scale = TREE_KINDS.test(id) ? scale0 * TREE_SCALE : scale0;
     if (/^(birch|roundtree|poplar)_/.test(id)) this.leafTrees.push([x0, this.walkHeight(x0, z0) + (this.meshes[id]?.bounds.max[1] ?? 2) * scale * 0.85, z0]);
     // greenery and rocks never grow into a bench, a fence, a stall or a building (owner: bench and rock stuck together)
-    if ((TREE_KINDS.test(id) || id.startsWith('rock')) && (this.footprints.some((f) => inBox(f, x0, z0, 0.45)) || this.benchSpots.some(([bx, bz]) => Math.hypot(bx - x0, bz - z0) < 1.15))) return null;
+    if ((TREE_KINDS.test(id) || id.startsWith('rock')) && (this.footprints.some((f) => inBox(f, x0, z0, 0.45)) || this.benchSpots.some(([bx, bz]) => Math.hypot(bx - x0, bz - z0) < 1.15) || nearRail(x0, z0, 0.6))) return null;
     let x = x0;
     let z = z0;
     if (ROAD_SHY.has(id)) {
