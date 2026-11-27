@@ -159,6 +159,71 @@ def _bicycle(paint_hex):
     return fn
 
 
+def choirstand(col):
+    """Carol stage for the town square (owner: replace the brazier with a carol-singing choir vignette): a curved
+    painted shell with a fir garland and festive bulbs, a gold star, four music stands for the singers (who stand at
+    x = -0.93, -0.31, 0.31, 0.93, y = -0.75, facing -Y = game +Z) and two lantern posts. Front is -Y."""
+    m = mats()
+    sm = dt.std_materials()
+    shell = dt.material("wood_choir_shell", "#7E2F2B", rough=0.7)
+    trim = dt.material("wood_choir_trim", "#E2B45A", rough=0.35, metallic=0.5)
+    fir = dt.material("pine_garland", "#2F5E4A", rough=0.9)
+    iron = dt.material("metal_iron", "#2C3340", rough=0.6, metallic=0.5)
+    sheet = dt.material("paper_sheet", "#F3EEDC", rough=0.9)
+    parts, sockets, lights = [], [], []
+    R, H = 1.9, 2.3
+    # low platform the shell stands on, and the curved shell of vertical boards (an arc behind the singers)
+    parts.append(dt.box("cs_plinth", (3.9, 1.1, 0.1), (0, 0.45, 0.05), m["wood_dark"], col, bev=0.02))
+    n = 13
+    for i in range(n):
+        a = math.radians(-62 + 124 * i / (n - 1))
+        # the shell wraps round the singers: centre at the back, wings forward
+        x, y = math.sin(a) * R, math.cos(a) * R - R + 1.0
+        h = H * (0.78 + 0.22 * math.cos(a * 1.4))
+        b = dt.box(f"cs_board{i}", (0.33, 0.07, h), (x, y, h / 2 + 0.1), shell, col, bev=0.01)
+        b.rotation_euler = (0, 0, -a)
+        parts.append(b)
+        t = dt.box(f"cs_cap{i}", (0.34, 0.1, 0.06), (x, y, h + 0.13), trim, col, bev=0.0)
+        t.rotation_euler = (0, 0, -a)
+        parts.append(t)
+    # garland swags and bulbs along the shell top, a star over the centre
+    cycle = ["bulb_red", "bulb_amber", "bulb_green", "bulb_amber"]
+    for i in range(25):
+        a = math.radians(-60 + 120 * i / 24)
+        x, y = math.sin(a) * (R - 0.08), math.cos(a) * (R - 0.08) - R + 1.0
+        z = H * (0.78 + 0.22 * math.cos(a * 1.4)) + 0.04 - 0.12 * abs(math.sin(i * math.pi / 4))
+        parts.append(dt.blob(f"cs_gar{i}", (0.1, 0.08, 0.08), (x, y - 0.06, z), fir, col, subdiv=1))
+        parts.append(dt.octa(f"cs_bulb{i}", 0.045, (x, y - 0.14, z - 0.05), sm[cycle[i % 4]], col))
+    star = [(math.cos(math.pi / 2 + i * math.pi / 5) * (0.26 if i % 2 == 0 else 0.11), math.sin(math.pi / 2 + i * math.pi / 5) * (0.26 if i % 2 == 0 else 0.11)) for i in range(10)]
+    st = dt.prism("cs_star", star, 0.06, (0, 0.95, H + 0.55), dt.material("glass_star", dt.PALETTE["candle"], rough=0.3, emission_hex=dt.PALETTE["amber"], emission_strength=3.2), col, axis="Y", bev=0.0)
+    parts.append(st)
+    # four music stands in front of the singers, sheets tilted towards them
+    for i, x in enumerate((-0.93, -0.31, 0.31, 0.93)):
+        y = -1.25
+        parts.append(dt.cylinder(f"cs_ms_pole{i}", 0.018, 0.95, (x, y, 0.5), iron, col, sides=6))
+        for k in range(3):
+            a = math.radians(90 + k * 120)
+            foot = Vector((x + math.cos(a) * 0.2, y + math.sin(a) * 0.2, 0.0))
+            parts.append(_tapered(f"cs_ms_leg{i}{k}", 0.012, 0.012, foot, Vector((x, y, 0.2)), iron, col, sides=4))
+        desk = dt.box(f"cs_ms_desk{i}", (0.42, 0.03, 0.3), (x, y + 0.02, 1.02), iron, col, bev=0.0)
+        desk.rotation_euler = (math.radians(-25), 0, 0)
+        parts.append(desk)
+        page = dt.box(f"cs_ms_sheet{i}", (0.36, 0.01, 0.26), (x, y + 0.04, 1.03), sheet, col, bev=0.0)
+        page.rotation_euler = (math.radians(-25), 0, 0)
+        parts.append(page)
+    # lantern posts at both ends
+    for sx in (-1, 1):
+        x, y = sx * 2.05, -0.2
+        parts.append(dt.cylinder(f"cs_lp{sx}", 0.04, 1.7, (x, y, 0.85), iron, col, sides=6))
+        parts.append(dt.box(f"cs_lglass{sx}", (0.18, 0.18, 0.24), (x, y, 1.82), m["lamp"], col))
+        parts.append(dt.prism(f"cs_lroof{sx}", [(-0.14, 0), (0.14, 0), (0, 0.12)], 0.3, (x, y, 1.94), iron, col, axis="Y", bev=0.0))
+        sockets.append(dt.empty(f"socket_light_choir{sx}", (x, y, 1.82), col))
+        lights.append(((x, y, 1.82), 20, 0.25))
+    parts.append(dt.mound("cs_trodden", (2.2, 1.2, 0.02), (0, -0.7, 0), dt.material("snow_trodden", "#C9D6E4"), col, segments=12))
+    return parts, sockets, lights, {"footprint": [4, 2], "tri_budget": [400, 5000], "ground_radius": 2.4}
+
+
 FAMILIES = {"swingframe": {"a": ("Swing frame", swingframe)}, "swingseat": {"a": ("Swing seat", swingseat)},
+            "choirstand": {"a": ("Carol choir stand", choirstand)},
             "pigeon": {"a": ("Pigeon", pigeon)},
             "bicycle": {"a": ("Bicycle (red)", _bicycle("#B8423A")), "b": ("Bicycle (teal)", _bicycle("#3E8A80"))}}

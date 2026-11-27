@@ -1,0 +1,53 @@
+{
+  "id": "choirstand_a",
+  "title": "Carol choir stand",
+  "family": "choirstand",
+  "triangles": 1560,
+  "bounds_blender_zup": {
+    "min": [
+      -2.2,
+      -1.9,
+      -0.008
+    ],
+    "max": [
+      2.2,
+      1.05,
+      3.11
+    ]
+  },
+  "size": [
+    4.4,
+    2.95,
+    3.118
+  ],
+  "sockets": [
+    "socket_light_choir-1",
+    "socket_light_choir1"
+  ],
+  "materials": [
+    "glass_bulb_amber",
+    "glass_bulb_green",
+    "glass_bulb_red",
+    "glass_lamp",
+    "glass_star",
+    "metal_iron",
+    "paper_sheet",
+    "pine_garland",
+    "snow_trodden",
+    "wood_choir_shell",
+    "wood_choir_trim",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    4,
+    2
+  ],
+  "tri_budget": [
+    400,
+    5000
+  ],
+  "ground_radius": 2.4,
+  "glb_bytes": 136292,
+  "glb_sha256": "a521cd3bbe5acab871b61d9fe3ee061f048787eb2eff0427e055013d8a6301dd"
+}

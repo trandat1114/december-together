@@ -1,0 +1,54 @@
+{
+  "id": "herotree_b",
+  "title": "Town-square tree (grand lights)",
+  "family": "herotree",
+  "triangles": 3868,
+  "bounds_blender_zup": {
+    "min": [
+      -2.084,
+      -2.111,
+      0.0
+    ],
+    "max": [
+      2.056,
+      2.019,
+      7.12
+    ]
+  },
+  "size": [
+    4.14,
+    4.13,
+    7.12
+  ],
+  "sockets": [
+    "socket_light_tree_low",
+    "socket_light_tree_mid",
+    "socket_light_tree_top"
+  ],
+  "materials": [
+    "fabric_cranberry",
+    "fabric_ribbon_red",
+    "glass_bulb_amber",
+    "glass_bulb_green",
+    "glass_bulb_red",
+    "glass_star",
+    "metal_brass",
+    "pine_base",
+    "pine_dark",
+    "snow",
+    "wood_base",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    4,
+    4
+  ],
+  "tri_budget": [
+    1500,
+    4000
+  ],
+  "ground_radius": 3.0,
+  "glb_bytes": 415400,
+  "glb_sha256": "7c5c643ecc1e2f118da9b0629f32007264dee32e8ea6c1a64a3fbd7e43528f15"
+}

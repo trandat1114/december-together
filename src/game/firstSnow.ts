@@ -57,6 +57,7 @@ export const SCENE_ASSETS = [
   'villager_a', 'villager_b', 'villager_c', 'villager_d', 'villager_e', 'villager_f', 'villager_g', 'villager_h',
   'villager_i', 'villager_j', 'santa_a', 'sleigh_a', 'reindeer_a', 'reindeer_b', 'sparkle_a', 'lantern_a',
   'barn_a', 'haybale_a', 'greenhouse_a', 'scarecrow_a', 'villager_k', 'swingframe_a', 'swingseat_a', 'pigeon_a', 'bicycle_a', 'bicycle_b', 'villager_l', 'villager_m',
+  'herotree_b', 'choirstand_a',
 ] as const;
 
 /** rotY that makes a model's +Z front face the point (tx, tz) from (x, z). */
@@ -104,8 +105,9 @@ function linesNear(spec: IslandSpec): [number, number][][] {
 export const LAYOUT = {
   pond: { cx: polar(82, 28)[0], cz: polar(82, 28)[1], rx: 6.5, rz: 4.2 },
   snowball: { a: polar(8, 25), b: polar(24, 31) },
-  stalls: [30, 75, 120, 165, 210, 255, 300, 345] as number[],
-  braziers: [45, 225] as number[],
+  /** a small market corner of three stalls (owner: too many stalls), and the carol stage facing the tree */
+  stalls: [300, 321, 342] as number[],
+  choir: 196,
   church: { deg: 225 },
   busStop: 90,
   /** playground: two swing frames [degrees, radius] facing out towards the camera side */
@@ -117,6 +119,13 @@ export const LAYOUT = {
 } as const;
 
 const ROAD_HALF_WALK = RING_WIDTH / 2 + RING_WALK;
+/** the town-square tree and the church at the head of the square, twice their old size (owner request) */
+const PLAZA_TREE_SCALE = 2.6;
+const CHURCH_SCALE = 2.2;
+/** no two street lamps closer than this (one lamp lights one place) */
+const LAMP_SPACING = 4.2;
+/** props that must never sit on a road or sidewalk (slid off, or skipped) */
+const ROAD_SHY = new Set(['stall_a', 'woodpile_a', 'snowman_a', 'haybale_a', 'scarecrow_a', 'brazier_a', 'sled_a', 'stump_a', 'rock_c', 'herotree_a', 'lightpoles_a', 'gardenbed_a']);
 
 /** Swing bar height and seat offsets (tools/asset-factory/playground.py). */
 const SWING_BAR = 2.0;
@@ -216,6 +225,7 @@ export class FirstSnowScene {
   /** Snow-angel spots and duel / shovel areas per island (world coordinates). */
   readonly angels: { x: number; z: number; rotY: number; island: IslandKind }[] = [];
   readonly shovelPaths: { island: IslandKind; pts: [number, number][] }[] = [];
+  private readonly lamps: [number, number][] = [];
   /** Hooks for the living village (villagers, vehicles) installed after layout. */
   readonly tickers: ((dt: number, time: number, reducedMotion: boolean) => void)[] = [];
   /** Per-island points of interest for the living village (world coordinates). */
@@ -432,16 +442,26 @@ export class FirstSnowScene {
   /** Big round town square (r 14): the tree, a ring of market stalls, two braziers, benches, lamps, gifts. */
   private layoutPlaza(): void {
     this.spawn(this.renderer.addMesh(buildRoundPlaza(PLAZA_R, 77), 'plaza'), 0, 0, 0);
-    this.placeWithSockets('herotree_a', 0, 0, 0.2, 1.35, { lightRadius: 3.6, lightIntensity: 1.4 }, 3.0);
+    // the town-square tree, twice its old size and dressed in multicolour lights (owner request)
+    this.placeWithSockets('herotree_b', 0, 0, 0.2, PLAZA_TREE_SCALE, { lightRadius: 5.5, lightIntensity: 1.9 }, 6.4);
     const rnd = mulberry32(1225);
     const ids = ['gift_a', 'gift_b', 'gift_c'];
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + rnd() * 0.3;
-      const r = 2.2 + rnd() * 0.6;
-      this.place(ids[i % 3]!, Math.cos(a) * r, Math.sin(a) * r, rnd() * 6.28, 0.8 + rnd() * 0.35);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + rnd() * 0.25;
+      const r = 5.55 + rnd() * 0.7;
+      this.place(ids[i % 3]!, Math.cos(a) * r, Math.sin(a) * r, rnd() * 6.28, 0.95 + rnd() * 0.45);
+    }
+    // carol stage: singers stand in front of the shell, facing the tree
+    {
+      const [x, z] = polar(LAYOUT.choir, 9.4);
+      const rot = facing(x, z, 0, 0);
+      this.placeWithSockets('choirstand_a', x, z, rot, 1, { lightRadius: 2.6, lightIntensity: 1.3 }, 0);
+      this.footprints.push({ x, z, rot, minX: -2.0, maxX: 2.0, minZ: -1.05, maxZ: -0.05 });
+      const [sx, sz] = rotate(0, 0.72, rot);
+      this.spots.carol = [x + sx, z + sz];
     }
     LAYOUT.stalls.forEach((deg, i) => {
-      const [x, z] = polar(deg, 9.6);
+      const [x, z] = polar(deg, 10.4);
       const rot = facing(x, z, x + 10, z + 10);
       this.placeWithSockets('stall_a', x, z, rot, 1, { lightRadius: 2.5, lightIntensity: 1.4 }, 1.3);
       if (i === 0) {
@@ -452,21 +472,17 @@ export class FirstSnowScene {
         this.spots.stallFace = [x, z];
       }
     });
-    LAYOUT.braziers.forEach((deg, i) => {
-      const [bx, bz] = polar(deg, 6.2);
-      this.placeWithSockets('brazier_a', bx, bz, 0, 1, { lightRadius: 3.2, lightIntensity: 2.0, hex: FIRE_HEX, flicker: 0.22 }, 1.0);
-      if (i === 0) this.spots.fire = [bx, bz];
-    });
-    for (const deg of [10, 70, 130, 190, 250, 310]) {
-      const [x, z] = polar(deg, 5.0);
+    // benches looking at the tree, at uneven spacing; lamps only where the benches and paths need them
+    for (const deg of [18, 64, 117, 152, 251, 279]) {
+      const [x, z] = polar(deg, 7.7);
       this.bench(x, z, facing(x, z, 0, 0));
     }
-    for (const deg of [52, 142, 232, 322]) {
-      const [x, z] = polar(deg, 12.2);
+    for (const deg of [88, 236]) {
+      const [x, z] = polar(deg, 12.4);
       this.bench(x, z, facing(x, z, 0, 0));
     }
-    for (let deg = 15; deg < 360; deg += 30) {
-      const [x, z] = polar(deg, 13.3);
+    for (const deg of [40, 132, 215, 286, 358]) {
+      const [x, z] = polar(deg, 13.1);
       this.lamp(x, z);
     }
   }
@@ -475,9 +491,9 @@ export class FirstSnowScene {
   private layoutTownCircle(): void {
     // uneven spacing, setbacks and a slight turn per building: a street that grew, not a stamped ring
     const inner: [string, number, number, number, number][] = [
-      ['tudor_a', 151, 1, 0.6, 0.05], ['bakery_a', 164, 1, 0, -0.04], ['postoffice_a', 181, 1, 1.4, 0.03], ['toyshop_a', 197, 0.95, 0.3, 0.07],
-      ['cottage_golden', 210, 1.1, 2.2, -0.06], ['church_a', LAYOUT.church.deg, 1.1, 1.0, 0], ['bluecottage_a', 243, 1, 0.2, 0.05],
-      ['cottage_b', 256, 1.05, 1.7, -0.08], ['bakery_a', 272, 1, 0.4, 0.02], ['tudor_a', 289, 1, 2.6, -0.05],
+      ['tudor_a', 149, 1, 0.6, 0.05], ['bakery_a', 162, 1, 0, -0.04], ['postoffice_a', 177, 1, 1.4, 0.03], ['toyshop_a', 190, 0.95, 0.3, 0.07],
+      ['cottage_golden', 203, 1.1, 1.6, -0.06], ['church_a', LAYOUT.church.deg, CHURCH_SCALE, 0, 0], ['bluecottage_a', 247, 1, 0.2, 0.05],
+      ['cottage_b', 260, 1.05, 1.7, -0.08], ['bakery_a', 274, 1, 0.4, 0.02], ['tudor_a', 290, 1, 2.6, -0.05],
     ];
     const frontLine = RING_R + ROAD_HALF_WALK + 1.4;
     for (const [id, deg, s, setback, turn] of inner) {
@@ -495,7 +511,7 @@ export class FirstSnowScene {
       }
       if (id === 'church_a') {
         const [ox, oz] = rotate(0, front + 0.6, rot);
-        this.spots.carol = [cx + ox, cz + oz];
+        this.spots.churchDoor = [cx + ox, cz + oz];
       }
     }
   }
@@ -516,6 +532,16 @@ export class FirstSnowScene {
       const x = p.cx + Math.cos(a) * p.rx * 1.5;
       const z = p.cz + Math.sin(a) * p.rz * 1.65;
       if (!this.blocked(x, z, 0.1)) this.lamp(x, z);
+    }
+    // a warming fire for the skaters at the pond side (the square's braziers made way for the carol stage)
+    for (const deg of [228, 205, 250, 180, 275]) {
+      const a = (deg * Math.PI) / 180;
+      const fx = p.cx + Math.cos(a) * p.rx * 1.62;
+      const fz = p.cz + Math.sin(a) * p.rz * 1.78;
+      if (this.blocked(fx, fz, 0.5)) continue;
+      this.placeWithSockets('brazier_a', fx, fz, 0, 1, { lightRadius: 3.0, lightIntensity: 1.9, hex: FIRE_HEX, flicker: 0.22 }, 1.0);
+      this.spots.fire = [fx, fz];
+      break;
     }
     const [ax, az] = LAYOUT.snowball.a;
     const [bx, bz] = LAYOUT.snowball.b;
@@ -1030,7 +1056,10 @@ export class FirstSnowScene {
     this.footprint('snowfort_a', x, z, rot, 1, 0.05);
   }
 
+  /** A street lamp, unless another lamp already lights this spot (owner: one lamp per place, like real lighting). */
   private lamp(x: number, z: number): void {
+    if (this.lamps.some(([lx, lz]) => Math.hypot(lx - x, lz - z) < LAMP_SPACING)) return;
+    this.lamps.push([x, z]);
     if (this.place('streetlamp_a', x, z, Math.PI / 4)) this.light(x, this.walkHeight(x, z) + 2.0, z, 2.8, 1.25, 0.05);
     this.keepouts.push({ x, z, r: 0.45 });
   }
@@ -1073,10 +1102,55 @@ export class FirstSnowScene {
     this.keepouts.push({ x, z, r: Math.max(rows, cols) * 0.85 + 0.6 });
   }
 
+  /**
+   * Keep a placed thing off every carriageway and sidewalk: if its footprint touches one, slide it straight away
+   * from the nearest road (up to 8 units, staying on the island); null when there is no room (skip it).
+   */
+  private offRoad(id: string, x: number, z: number, rot: number, scale: number): [number, number] | null {
+    const m = this.meshes[id];
+    if (!m) return [x, z];
+    const b = m.bounds;
+    const hits = (cx: number, cz: number): boolean => {
+      for (let u = b.min[0] * scale; u <= b.max[0] * scale + 1e-6; u += Math.max(0.3, (b.max[0] - b.min[0]) * scale / 6)) {
+        for (let v = b.min[2] * scale; v <= b.max[2] * scale + 1e-6; v += Math.max(0.3, (b.max[2] - b.min[2]) * scale / 6)) {
+          const [ox, oz] = rotate(u, v, rot);
+          if (NET.paved(cx + ox, cz + oz, 0.12) || this.onSpan(cx + ox, cz + oz, 0.4)) return true;
+        }
+      }
+      return false;
+    };
+    if (!hits(x, z)) return [x, z];
+    const near = NET.nearest(x, z);
+    if (!near) return null;
+    const p = near.road.samples[near.i]!;
+    let dx = x - p.x;
+    let dz = z - p.z;
+    const l = Math.hypot(dx, dz);
+    if (l < 1e-3) {
+      dx = -p.tz;
+      dz = p.tx;
+    } else {
+      dx /= l;
+      dz /= l;
+    }
+    for (const sgn of [1, -1]) {
+      for (let t = 0.25; t <= 8; t += 0.25) {
+        const nx = x + dx * t * sgn;
+        const nz = z + dz * t * sgn;
+        if (!this.islandAt(nx, nz, 1.0)) break;
+        if (!hits(nx, nz)) return [nx, nz];
+      }
+    }
+    return null;
+  }
+
   /** A building: sockets (window lights, chimney), footprint, keepout, door spot. */
-  private house(id: string, x: number, z: number, rot: number, scale = 1): void {
+  private house(id: string, x0: number, z0: number, rot: number, scale = 1): void {
     const mesh = this.meshes[id];
     if (!mesh) return;
+    const at = this.offRoad(id, x0, z0, rot, scale);
+    if (!at) return;
+    const [x, z] = at;
     const firstChimney = this.chimneys.length;
     this.placeWithSockets(id, x, z, rot, scale, { lightRadius: 2.5, lightIntensity: 1.3 }, 0);
     const y0 = this.walkHeight(x, z);
@@ -1116,9 +1190,16 @@ export class FirstSnowScene {
     return e;
   }
 
-  private place(id: string, x: number, z: number, rot = 0, scale = 1, sway = 0, seed = 0, tint = 0xffffffff): Entity | null {
+  private place(id: string, x0: number, z0: number, rot = 0, scale = 1, sway = 0, seed = 0, tint = 0xffffffff): Entity | null {
     const mesh = this.meshIds.get(id);
     if (mesh === undefined) return null;
+    let x = x0;
+    let z = z0;
+    if (ROAD_SHY.has(id)) {
+      const at = this.offRoad(id, x0, z0, rot, scale);
+      if (!at) return null;
+      [x, z] = at;
+    }
     this.obstacleFor(id, x, z, rot, scale);
     return this.spawn(mesh, x, this.walkHeight(x, z), z, rot, scale, sway, seed, tint);
   }
@@ -1130,7 +1211,7 @@ export class FirstSnowScene {
       roundtree_a: 0.2, roundtree_b: 0.2, birch_a: 0.14, poplar_a: 0.2, shrub_a: 0.3, shrub_b: 0.32,
       streetlamp_a: 0.16, lantern_a: 0.14, signpost_a: 0.12, snowman_a: 0.55, brazier_a: 0.5, rock_a: 0.4, rock_b: 0.35,
       rock_c: 0.5, stump_a: 0.3, sled_a: 0.35, gift_a: 0.22, gift_b: 0.2, gift_c: 0.2, haybale_a: 0.5, scarecrow_a: 0.14,
-      herotree_a: 1.7, reindeer_a: 0.35,
+      herotree_a: 1.7, herotree_b: 1.75, reindeer_a: 0.35,
     };
     const r = round[id];
     if (r !== undefined) {
@@ -1156,13 +1237,18 @@ export class FirstSnowScene {
     light: { lightRadius: number; lightIntensity: number; hex?: string; flicker?: number },
     keepout: number,
   ): void {
+    if (ROAD_SHY.has(id)) {
+      const at = this.offRoad(id, x, z, rot, scale);
+      if (!at) return;
+      [x, z] = at;
+    }
     if (keepout > 0) this.keepouts.push({ x, z, r: keepout });
     const mesh = this.meshIds.get(id);
     if (mesh === undefined) return;
     const y0 = this.walkHeight(x, z);
     this.spawn(mesh, x, y0, z, rot, scale);
     if (!this.meshes[id]?.sockets.some((sk) => sk.name === 'socket_smoke') || id === 'brazier_a') this.obstacleFor(id, x, z, rot, scale);
-    if (id === 'herotree_a') this.tall.push({ x, z, top: y0 + (this.meshes[id]?.bounds.max[1] ?? 7) * scale, r: 2.2 * scale });
+    if (id.startsWith('herotree')) this.tall.push({ x, z, top: y0 + (this.meshes[id]?.bounds.max[1] ?? 7) * scale, r: 2.2 * scale });
     for (const sk of this.meshes[id]?.sockets ?? []) {
       const [sx, sy, sz] = sk.position;
       const [ox, oz] = rotate(sx * scale, sz * scale, rot);

@@ -272,12 +272,13 @@ export class RoadNet {
     const umz = sideDot >= 0 ? m.tz : -m.tz;
     const cosPhi = Math.max(-1, Math.min(1, ubx * umx + ubz * umz));
     const phi = Math.acos(cosPhi);
-    if (phi < 0.6 || phi > Math.PI - 0.2) return null;
+    if (phi < 0.35 || phi > Math.PI - 0.15) return null;
     const walk = Math.max(B.spec.walk, M.spec.walk);
     if (walk <= 0) return null;
-    const r = walk + 0.75;
+    // acute corners of an oblique junction get a tighter fillet so the return stays short
+    const r = Math.max(walk * 0.6, Math.min(walk + 0.75, 3.2 * Math.tan(phi / 2)));
     const tl = r / Math.tan(phi / 2);
-    if (tl > 4.5) return null;
+    if (tl > 5) return null;
     let bx = ubx + umx;
     let bz = ubz + umz;
     const bl = Math.hypot(bx, bz) || 1;
@@ -387,14 +388,22 @@ export class RoadNet {
       // the end of an arriving road that lies inside the main carriageway is left to the main road's asphalt
       const trimmed = new Uint8Array(n);
       // plain asphalt (no snow-dusted edges) where the curb returns take over the edges
-      const plain = new Uint8Array(n);
+      const plain = new Uint8Array(n * 2); // per sample and side (0 = -1, 1 = +1)
+      // the main road's edges stay plain across a junction mouth and its corners as well
+      for (const j of this.junctions) {
+        if (j.main !== r.index) continue;
+        for (const c of j.corners) {
+          const reach = c.tl + 0.8;
+          for (let i = 0; i < n; i++) if (Math.hypot(S[i]!.x - c.cx, S[i]!.z - c.cz) < reach + hw) plain[i * 2 + c.mSide] = 1;
+        }
+      }
       for (const j of this.junctions) {
         if (j.arriving !== r.index) continue;
         const [a0, a1] = j.inside;
         for (let i = a0; i <= a1; i++) if (i !== j.mouth) trimmed[i] = 1;
         const reach = Math.max(0, ...j.corners.map((c) => c.tl)) + 0.7;
         const sm = S[j.mouth]!.s;
-        for (let i = 0; i < n; i++) if (Math.abs(S[i]!.s - sm) < reach) plain[i] = 1;
+        for (let i = 0; i < n; i++) if (Math.abs(S[i]!.s - sm) < reach) plain[i * 2] = plain[i * 2 + 1] = 1;
       }
       // no centre dashes over zebra crossings
       const zebra = new Uint8Array(n);
@@ -417,7 +426,7 @@ export class RoadNet {
           const [x, z] = P(i, lat[j]!);
           const edge = j === 0 || j === lat.length - 1;
           // no snow-dusted edge where this edge runs across another carriageway (junction mouths)
-          const open = (edge || j === 1 || j === lat.length - 2) && (plain[i] === 1 || this.onRoad(x, z, -0.05, r.index));
+          const open = (edge || j === 1 || j === lat.length - 2) && (plain[i * 2 + (j < lat.length / 2 ? 0 : 1)] === 1 || this.onRoad(x, z, -0.05, r.index));
           const k = open ? rnd() * 0.06 : edge ? 0.55 + rnd() * 0.3 : j === 1 || j === lat.length - 2 ? 0.12 + rnd() * 0.15 : rnd() * 0.08;
           b.vertex([x, yR, z], up, mix(tone, SNOW, k), MATERIAL.stone);
         }

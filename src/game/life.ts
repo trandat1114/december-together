@@ -201,7 +201,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   // ---- pigeons round the town square and the park benches; they come to anyone feeding them
   const pigeonMesh = mesh('pigeon_a');
   const onPlaza = (deg: number, r: number): [number, number] => [Math.cos((deg * Math.PI) / 180) * r, Math.sin((deg * Math.PI) / 180) * r];
-  const homes = [...[[40, 7], [160, 7], [280, 7], [100, 10.5]].map(([d, r]) => onPlaza(d!, r!)).map(([x, z]) => ({ x, z, r: 1.3 })), ...['market', 'hamlet'].map((id) => scene.islandSpots[id]?.hub).filter((h): h is [number, number] => !!h).map(([x, z]) => ({ x: x + 1.5, z: z + 1.5, r: 1.2 }))];
+  const homes = [...[[40, 8.6], [110, 8.4], [275, 8.6], [345, 7.9]].map(([d, r]) => onPlaza(d!, r!)).map(([x, z]) => ({ x, z, r: 1.3 })), ...['market', 'hamlet'].map((id) => scene.islandSpots[id]?.hub).filter((h): h is [number, number] => !!h).map(([x, z]) => ({ x: x + 1.5, z: z + 1.5, r: 1.2 }))];
   const pigeons = pigeonMesh !== undefined ? new Pigeons(scene.world, scene.c, pigeonMesh, homes, 22, ground, 31) : null;
   const everyoneEntities = everyone.flatMap((v) => [...v.entities]);
   const feedXZ = new Float32Array(16);

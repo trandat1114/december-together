@@ -105,10 +105,10 @@ def _pine(variant):
 
 
 # ------------------------------------------------------------------------------------------- hero tree
-def hero_tree(col):
+def hero_tree(col, grand=False):
     m = dt.std_materials()
     parts, env = evergreen("hero", col, m, height=6.0, base_r=2.0, tiers=7, sides=12, seed=77, trunk_h=0.55,
-                           snow_frac=0.62, top_r=0.32)
+                           snow_frac=0.48 if grand else 0.62, top_r=0.32)
     sockets, lights = [], []
     rng = random.Random(2512)
     # warm garland: a spiral of small bulbs following the tier envelope
@@ -125,11 +125,40 @@ def hero_tree(col):
         a = t * turns * 2 * math.pi + 0.6
         p = Vector((math.cos(a) * (r + 0.04), math.sin(a) * (r + 0.04), z))
         parts.append(dt.octa(f"hero_bulb{i}", 0.06, p, m["bulb_amber"], col))
+    if grand:
+        # the town square tree (owner: "lộng lẫy, có đèn trang trí"): a second, multicolour garland wound the other
+        # way, a red ribbon spiral, a ring of bulbs round every tier skirt
+        cycle = ["bulb_red", "bulb_green", "bulb_amber", "bulb_red", "bulb_amber"]
+        ribbon = dt.material("fabric_ribbon_red", "#C0392B", rough=0.5)
+        for i in range(84):
+            t = i / 83
+            z = z_lo + (z_hi - z_lo) * t
+            r = 0.3
+            for (z0, rr, h, off) in env:
+                if z0 - 0.1 <= z <= z0 + h:
+                    r = max(r, rr * (1 - (z - z0) / h))
+            a = -t * 4.2 * 2 * math.pi + 2.2
+            parts.append(dt.octa(f"hero_mbulb{i}", 0.065, Vector((math.cos(a) * (r + 0.05), math.sin(a) * (r + 0.05), z)), m[cycle[i % len(cycle)]], col))
+        for i in range(70):
+            t = i / 69
+            z = z_lo + 0.3 + (z_hi - z_lo - 0.3) * t
+            r = 0.3
+            for (z0, rr, h, off) in env:
+                if z0 - 0.1 <= z <= z0 + h:
+                    r = max(r, rr * (1 - (z - z0) / h))
+            a = t * 2.4 * 2 * math.pi + 4.0
+            parts.append(dt.box(f"hero_ribbon{i}", (0.16, 0.05, 0.1), (math.cos(a) * (r + 0.03), math.sin(a) * (r + 0.03), z), ribbon, col, bev=0.0))
+        for ti, (z0, rr, h, off) in enumerate(env[:-1]):
+            n = max(8, int(rr * 9))
+            for j in range(n):
+                a = j / n * 2 * math.pi + ti * 0.4
+                p = (off[0] + math.cos(a) * (rr + 0.02), off[1] + math.sin(a) * (rr + 0.02), z0 - 0.02)
+                parts.append(dt.octa(f"hero_skirtbulb{ti}_{j}", 0.05, p, m[cycle[(j + ti) % len(cycle)]], col))
     # baubles on the tier skirts
     palette = ["fabric_red", "brass", "bulb_red", "fabric_red", "brass", "bulb_green"]
     k = 0
     for ti, (z0, rr, h, off) in enumerate(env[:-1]):
-        count = max(2, int(rr * 3.2))
+        count = max(2, int(rr * (5.5 if grand else 3.2)))
         for j in range(count):
             a = rng.uniform(0, 2 * math.pi)
             fz = rng.uniform(0.05, 0.4)
@@ -144,9 +173,9 @@ def hero_tree(col):
     pts = []
     for i in range(10):
         a = math.pi / 2 + i * math.pi / 5
-        r = 0.5 if i % 2 == 0 else 0.22
+        r = (0.62 if grand else 0.5) if i % 2 == 0 else (0.27 if grand else 0.22)
         pts.append((math.cos(a) * r, math.sin(a) * r))
-    star = dt.prism("hero_star", pts, 0.12, (0, 0, top + 0.4), star_mat, col, axis="Y", bev=0.0)
+    star = dt.prism("hero_star", pts, 0.12, (0, 0, top + (0.5 if grand else 0.4)), star_mat, col, axis="Y", bev=0.0)
     star.rotation_euler = (0, 0, math.radians(45))  # face normal -> (+X, -Y): towards the isometric camera
     parts.append(star)
     # wooden planter + snow skirt
@@ -253,7 +282,7 @@ def snowman(col):
 
 FAMILIES = {
     "pine": {"a": ("Pine A", _pine("a")), "b": ("Pine B (small)", _pine("b")), "c": ("Pine C (tall)", _pine("c"))},
-    "herotree": {"a": ("Hero tree", hero_tree)},
+    "herotree": {"a": ("Hero tree", hero_tree), "b": ("Town-square tree (grand lights)", lambda col: hero_tree(col, grand=True))},
     "lantern": {"a": ("Lantern post", lantern)},
     "fence": {"a": ("Rail fence", fence)},
     "gift": {"a": ("Gift A", _gift("a")), "b": ("Gift B", _gift("b")), "c": ("Gift C", _gift("c"))},

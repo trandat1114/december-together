@@ -304,11 +304,43 @@ def church(col):
         parts.append(dt.box(f"ch_step{i}", (1.4 - i * 0.2, 0.3, 0.12), (0, fy - 0.55 + i * 0.15, 0.06 + i * 0.12), m["stone"], col, bev=0.02))
     parts.append(dt.cylinder("ch_rose", 0.32, 0.06, (0, fy - 0.02, 2.4), m["stain_gold"], col, sides=12, rot=(90, 0, 0)))
     parts.append(dt.cylinder("ch_roseframe", 0.38, 0.05, (0, fy - 0.005, 2.4), m["stone"], col, sides=12, rot=(90, 0, 0)))
+    # festive lights (owner: "trang hoàng lộng lẫy có đèn trang trí"): scalloped strings under both eaves and up
+    # the back gable, strings down the tower corners, a spiral up the spire, a lit garland arch over the door
+    p52 = math.radians(52)
+    eave_z = H + 0.2
+    ex = W / 2 + 0.25 * math.cos(p52) + 0.04
+    ez = eave_z - 0.25 * math.sin(p52) - 0.05
+    ridge = eave_z + (W / 2) * math.tan(p52)
+    y0, y1 = ty + TW / 2 + 0.05, L / 2 + 0.6 + 0.2
+    for sx in (-1, 1):
+        for k in range(4):
+            a = Vector((sx * ex, y0 + (y1 - y0) * k / 4, ez))
+            b = Vector((sx * ex, y0 + (y1 - y0) * (k + 1) / 4, ez))
+            parts += dt.string_lights(f"ch_eave{sx}_{k}", a, b, 7, 0.14, m, col)
+        parts += dt.string_lights(f"ch_rake{sx}", Vector((sx * ex, y1 + 0.03, ez)), Vector((0, y1 + 0.03, ridge + 0.08)), 10, 0.02, m, col)
+    for cxs in (-1, 1):
+        for cys in (-1, 1):
+            parts += dt.string_lights(f"ch_tc{cxs}{cys}", Vector((cxs * (TW / 2 + 0.03), ty + cys * (TW / 2 + 0.03), TH - 1.2)),
+                                      Vector((cxs * (TW / 2 + 0.03), ty + cys * (TW / 2 + 0.03), 0.45)), 11, 0.0, m, col)
+    cycle = ["bulb_red", "bulb_amber", "bulb_green", "bulb_amber"]
+    sz0 = TH + 0.4
+    for i in range(36):
+        t = i / 35
+        rr = TW * 0.6 * (1 - t) + 0.06
+        a = t * 3.5 * 2 * math.pi
+        parts.append(dt.octa(f"ch_spirebulb{i}", 0.045, (math.cos(a) * rr, ty + math.sin(a) * rr, sz0 + t * 2.3), m[cycle[i % 4]], col))
+    fir = dt.material("pine_garland", "#2F5E4A", rough=0.9)
+    for i in range(15):
+        a = math.pi * i / 14
+        p = (math.cos(a) * 0.62, fy - 0.12, 1.08 + math.sin(a) * 0.72)
+        parts.append(dt.blob(f"ch_garland{i}", (0.085, 0.06, 0.085), p, fir, col, subdiv=1))
+        if i % 2 == 0:
+            parts.append(dt.octa(f"ch_garbulb{i}", 0.04, (p[0], p[1] - 0.07, p[2]), m[cycle[i % 4]], col))
     parts += ground_snow("ch", W, L, m, col)
     for n, p in (("socket_light_door", (0, fy - 0.9, 1.0)), ("socket_light_side", (W / 2 + 0.6, 0.6, 1.4))):
         sockets.append(dt.empty(n, p, col))
         lights.append((p, 30, 0.3))
-    return parts, sockets, lights, {"footprint": [4, 6], "tri_budget": [400, 6000], "ground_radius": 4.4}
+    return parts, sockets, lights, {"footprint": [4, 6], "tri_budget": [400, 9000], "ground_radius": 4.4}
 
 
 def postoffice(col):

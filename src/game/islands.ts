@@ -89,7 +89,9 @@ export const SPANS: BridgeSpan[] = BRIDGES.map(([a, b]) => bridgeSpan(a, b));
 export const BOULEVARD_R = 42;
 export function boulevardR(deg: number): number {
   const t = (deg * Math.PI) / 180;
-  return BOULEVARD_R + 3.5 * Math.sin(t + 0.4) + 2.2 * Math.sin(2 * t + 2.6) + 1.0 * Math.sin(3 * t + 1.1);
+  // + a bulge behind the (double-size) church at 225° so its apse clears the boulevard
+  const dc = ((deg - 225 + 540) % 360) - 180;
+  return BOULEVARD_R + 3.5 * Math.sin(t + 0.4) + 2.2 * Math.sin(2 * t + 2.6) + 1.0 * Math.sin(3 * t + 1.1) + 6 * Math.exp(-((dc / 32) ** 2));
 }
 const onBoulevard = (deg: number, extra = 0): [number, number] => [deg, boulevardR(deg) + extra];
 
@@ -197,9 +199,10 @@ export const ROADS: RoadSpec[] = [
   loopRoad('R1', LOOPS.R1),
   loopRoad('R2', LOOPS.R2),
   { id: 'ring', pts: Array.from({ length: 36 }, (_, k) => polar(k * 10, RING_R)), closed: true, width: RING_WIDTH, walk: RING_WALK, dashed: true },
-  // the organic boulevard: the loops run two of its stretches; these two roads close it front and back
-  { id: 'boulevardFront', pts: boulevardArc(R1_OUT, R2_IN + 360), closed: false, width: ROAD_WIDTH, walk: ROAD_WALK, dashed: true },
-  { id: 'boulevardBack', pts: boulevardArc(R2_OUT, R1_IN), closed: false, width: ROAD_WIDTH, walk: ROAD_WALK, dashed: true },
+  // the organic boulevard: the loops run two of its stretches; these two roads close it front and back, starting
+  // where each loop is still on the boulevard (6° inside its bridge turn-off) so they fork off it, never stop short
+  { id: 'boulevardFront', pts: boulevardArc(R1_OUT - 6, R2_IN + 6 + 360), closed: false, width: ROAD_WIDTH, walk: ROAD_WALK, dashed: true },
+  { id: 'boulevardBack', pts: boulevardArc(R2_OUT - 6, R1_IN + 6), closed: false, width: ROAD_WIDTH, walk: ROAD_WALK, dashed: true },
   // three avenues at uneven angles, each with its own bend (the church closes the view at 225°)
   avenue('avenueFront', 38, 49, 44),
   avenue('avenueWest', 129, 138, 144),
