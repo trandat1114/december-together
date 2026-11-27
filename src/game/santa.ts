@@ -256,7 +256,8 @@ export class SantaFlight {
     // the lead stops SLEIGH_BACK ahead of the sleigh along the street direction
     const ex = sx + fx * SLEIGH_BACK;
     const ez = sz + fz * SLEIGH_BACK;
-    const approach = SLEIGH_BACK + 3;
+    // straight final approach longer than the team so the sleigh's stop lies on it
+    const approach = SLEIGH_BACK + 4.5;
     const ax = ex - fx * approach;
     const az = ez - fz * approach;
     let cruise = Math.max(hy + 2.6, 6.2);
@@ -265,41 +266,71 @@ export class SantaFlight {
     }
     const hx = Math.sin(this.heading);
     const hz = Math.cos(this.heading);
-    // steer a virtual team with a bounded turn rate (radius ≥ 3.2) by pure pursuit: far away it heads for a carrot
-    // before the approach line, then follows the line A→E with a look-ahead, so every leg is smooth and ends
-    // lined up over the street
+    // 1) steer a virtual team with a bounded turn rate (radius ≥ 3.2) towards a point before the approach line,
+    //    sliding onto the line as it closes in; stop once roughly lined up near the line's start A
     const R_MIN = 3.2;
     const ds = 0.25;
     let x = this.lx;
     let z = this.lz;
     let h = this.heading;
     let k = 0;
-    for (let guard = 0; guard < PATH_MAX - 2; guard++) {
+    const dirH = Math.atan2(fx, fz);
+    for (let guard = 0; guard < PATH_MAX - 120; guard++) {
       const proj = (x - ax) * fx + (z - az) * fz;
-      let tx: number;
-      let tz: number;
-      const lateral = Math.abs(-(x - ax) * fz + (z - az) * fx);
-      if (proj < -1 || lateral > 3) {
-        const toA = Math.hypot(ax - x, az - z);
-        const lead = Math.max(0, Math.min(toA * 0.6, 6));
-        tx = ax - fx * lead;
-        tz = az - fz * lead;
-      } else {
-        const sc = Math.min(approach, Math.max(0, proj) + 2.2);
-        tx = ax + fx * sc;
-        tz = az + fz * sc;
-      }
+      const lateral = -(x - ax) * fz + (z - az) * fx;
+      let align = h - dirH;
+      align -= Math.round(align / (Math.PI * 2)) * Math.PI * 2;
+      if (proj > -3.5 && proj < 0.5 && Math.abs(lateral) < 2 && Math.abs(align) < 0.6) break;
+      const back = Math.max(3, Math.min(8, Math.hypot(ax - x, az - z) * 0.6));
+      // carrot: before A on the line, moving onto the line as we get close
+      const tx = ax - fx * back;
+      const tz = az - fz * back;
       let want = Math.atan2(tx - x, tz - z) - h;
+      if (Math.hypot(tx - x, tz - z) < 1.5) want = dirH - h;
       want -= Math.round(want / (Math.PI * 2)) * Math.PI * 2;
       const maxTurn = ds / R_MIN;
       h += Math.max(-maxTurn, Math.min(maxTurn, want));
-      const step = Math.min(ds, Math.hypot(ex - x, ez - z));
-      x += Math.sin(h) * step;
-      z += Math.cos(h) * step;
+      x += Math.sin(h) * ds;
+      z += Math.cos(h) * ds;
       this.path[k * 3] = x;
       this.path[k * 3 + 2] = z;
       k++;
-      if (Math.hypot(ex - x, ez - z) < 0.2 || (proj > approach - 0.3 && lateral < 1)) break;
+    }
+    // 2) Hermite blend from the current point/heading onto the line, landing on it 2 units after A
+    {
+      const bx = ax + fx * 2;
+      const bz = az + fz * 2;
+      const d = Math.hypot(bx - x, bz - z);
+      const m0x = Math.sin(h) * d * 0.5;
+      const m0z = Math.cos(h) * d * 0.5;
+      const m1x = fx * d * 0.5;
+      const m1z = fz * d * 0.5;
+      const n = Math.max(2, Math.ceil(d / ds));
+      for (let i = 1; i <= n && k < PATH_MAX - 60; i++) {
+        const t = i / n;
+        const t2 = t * t;
+        const t3 = t2 * t;
+        const h00 = 2 * t3 - 3 * t2 + 1;
+        const h10 = t3 - 2 * t2 + t;
+        const h01 = -2 * t3 + 3 * t2;
+        const h11 = t3 - t2;
+        this.path[k * 3] = h00 * x + h10 * m0x + h01 * bx + h11 * m1x;
+        this.path[k * 3 + 2] = h00 * z + h10 * m0z + h01 * bz + h11 * m1z;
+        k++;
+      }
+      x = bx;
+      z = bz;
+    }
+    // 3) exact straight run to E: the sleigh stops SLEIGH_BACK behind the lead, right beside the chimney
+    {
+      const d = Math.hypot(ex - x, ez - z);
+      const n = Math.max(1, Math.ceil(d / ds));
+      for (let i = 1; i <= n && k < PATH_MAX; i++) {
+        const t = i / n;
+        this.path[k * 3] = x + (ex - x) * t;
+        this.path[k * 3 + 2] = z + (ez - z) * t;
+        k++;
+      }
     }
     // altitude: climb to cruise over the first stretch, glide down along the approach line onto the hover height
     const y0 = this.ly;

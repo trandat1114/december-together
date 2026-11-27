@@ -46,6 +46,11 @@ describe('SantaFlight v2 (house tour, trail-following team, reins)', () => {
       pz = z;
       const hidden = c.Renderable.flags[santa] === 0;
       if (hidden) expect(flight.state).toBe('delivering');
+      // while Santa is down a chimney the sleigh waits right beside it (owner: "too far from the chimney")
+      if (flight.state === 'delivering') {
+        const near = Math.min(...roofs.map((r) => Math.hypot(r.chimney[0] - x, r.chimney[2] - z)));
+        expect(near).toBeLessThan(1.0);
+      }
       if (flight.state === 'flying') {
         expect(Math.hypot(c.Transform.x[santa]! - x, c.Transform.z[santa]! - z)).toBeLessThan(0.4);
         const dy = c.Transform.y[santa]! - c.Transform.y[sleigh]!;
