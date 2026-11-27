@@ -335,6 +335,98 @@ def stall(col):
     return parts, sockets, [((-0.6, -0.9, 1.5), 30, 0.2)], {"footprint": [2, 1], "tri_budget": [24, 2000], "ground_radius": 1.6}
 
 
+
+def _stall_frame(col, m, canopy_a, canopy_b, sign_hex, key):
+    """The shared market-stall frame: counter with plank front, posts, striped scalloped canopy, snow, sign."""
+    cream = dt.material(f"fabric_{key}_b", canopy_b, rough=0.9)
+    stripe = dt.material(f"fabric_{key}_a", canopy_a, rough=0.85)
+    sign = dt.material(f"wood_sign_{key}", sign_hex)
+    parts = [dt.box("st_counter", (1.7, 0.6, 0.9), (0, 0, 0.45), m["wood"], col, bev=0.03),
+             dt.box("st_top", (1.85, 0.7, 0.06), (0, -0.02, 0.92), m["wood_dark"], col, bev=0.015)]
+    for i in range(6):
+        parts.append(dt.box(f"st_plank{i}", (0.26, 0.02, 0.8), (-0.68 + i * 0.27, -0.305, 0.45), m["wood"] if i % 2 else m["wood_dark"], col, bev=0.0))
+    for sx in (-0.85, 0.85):
+        parts.append(dt.box(f"st_post{sx}", (0.08, 0.08, 1.4), (sx, 0.25, 1.6), m["wood_dark"], col))
+        parts.append(dt.box(f"st_postf{sx}", (0.07, 0.07, 0.95), (sx, -0.28, 1.4), m["wood_dark"], col))
+    for i in range(7):
+        mat = stripe if i % 2 == 0 else cream
+        parts.append(dt.box(f"st_canopy{i}", (0.285, 0.95, 0.05), (-0.855 + i * 0.285, -0.12, 1.98), mat, col, rot=(-18, 0, 0), bev=0.0))
+        parts.append(dt.blob(f"st_scallop{i}", (0.14, 0.03, 0.08), (-0.855 + i * 0.285, -0.58, 1.78), mat, col, subdiv=1))
+    parts.append(dt.snow_slab("st_snow", 2.0, 0.9, 0.1, (0, -0.1, 2.06), (-18, 0, 0), m["snow"], col))
+    parts.append(dt.box("st_sign", (0.9, 0.05, 0.24), (0, -0.62, 2.18), sign, col, bev=0.015))
+    parts.append(dt.box("st_lantern", (0.14, 0.14, 0.2), (-0.6, -0.5, 1.62), m["lamp"], col))
+    parts.append(dt.box("st_lantern_cap", (0.18, 0.18, 0.04), (-0.6, -0.5, 1.74), m["brass"], col, bev=0.0))
+    return parts
+
+
+def stall_ornaments(col):
+    """Ornament stall: glass baubles hanging from the canopy edge, a rack of baubles, star garlands, a little tree."""
+    m = dt.std_materials()
+    parts = _stall_frame(col, m, "#2F5E8A", "#F1E6CF", "#E2B45A", "orn")
+    glass = [dt.material(f"glass_bauble_{k}", h, rough=0.15, metallic=0.6, emission_hex=h, emission_strength=0.6)
+             for k, h in enumerate(("#C8323C", "#E2B45A", "#3E8A80", "#8E7CB8", "#F4F0EA"))]
+    for i in range(9):
+        x = -0.8 + i * 0.2
+        drop = 0.12 + (i % 3) * 0.07
+        parts.append(dt.box(f"or_string{i}", (0.006, 0.006, drop), (x, -0.55, 1.78 - drop / 2), m["brass"], col, bev=0.0))
+        parts.append(dt.blob(f"or_ball{i}", (0.05, 0.05, 0.05), (x, -0.55, 1.75 - drop), glass[i % 5], col, subdiv=2))
+    for r in range(2):
+        for k in range(7):
+            parts.append(dt.blob(f"or_rack{r}{k}", (0.055, 0.055, 0.055), (-0.65 + k * 0.17, -0.12 + r * 0.16, 1.0 + r * 0.04), glass[(k + r) % 5], col, subdiv=2))
+    star = dt.material("glass_star", dt.PALETTE["candle"], rough=0.3, emission_hex=dt.PALETTE["amber"], emission_strength=2.6)
+    for k in range(5):
+        pts = [(math.cos(math.pi / 2 + i * math.pi / 5) * (0.06 if i % 2 == 0 else 0.026), math.sin(math.pi / 2 + i * math.pi / 5) * (0.06 if i % 2 == 0 else 0.026)) for i in range(10)]
+        parts.append(dt.prism(f"or_star{k}", pts, 0.015, (-0.6 + k * 0.3, -0.58, 2.36), star, col, axis="Y", bev=0.0))
+    parts.append(dt.cylinder("or_tree", 0.16, 0.42, (0.72, 0.1, 1.16), dt.material("pine_stall_tree", "#2F5E4A", rough=0.9), col, sides=8, radius_top=0.02))
+    return parts, [dt.empty("socket_light_stall", (-0.6, -0.65, 1.55), col)], [((-0.6, -0.9, 1.5), 30, 0.2)], {"footprint": [2, 1], "tri_budget": [24, 3200], "ground_radius": 1.6}
+
+
+def stall_knit(col):
+    """Knitwear stall: striped scarves hanging along the front, bobble hats on stands, mittens on a line."""
+    m = dt.std_materials()
+    parts = _stall_frame(col, m, "#8E5AA8", "#F1E6CF", "#5A3E7A", "knit")
+    wools = [dt.material(f"fabric_wool_{k}", h, rough=1.0) for k, h in enumerate(("#C8323C", "#2F6B4F", "#E2B45A", "#3F5A7E", "#F4F0EA"))]
+    for i in range(6):
+        x = -0.75 + i * 0.3
+        parts.append(dt.box(f"kn_scarf{i}", (0.12, 0.02, 0.62), (x, -0.56, 1.4), wools[i % 5], col, bev=0.01))
+        for k in range(3):
+            parts.append(dt.box(f"kn_stripe{i}{k}", (0.122, 0.024, 0.04), (x, -0.56, 1.2 + k * 0.17), wools[(i + 2) % 5], col, bev=0.0))
+    for k in range(3):
+        x = -0.5 + k * 0.5
+        parts.append(dt.cylinder(f"kn_stand{k}", 0.015, 0.24, (x, 0.05, 1.07), m["wood_dark"], col, sides=5))
+        parts.append(dt.blob(f"kn_hat{k}", (0.11, 0.11, 0.1), (x, 0.05, 1.24), wools[(k + 1) % 5], col, subdiv=2))
+        parts.append(dt.blob(f"kn_bobble{k}", (0.045, 0.045, 0.045), (x, 0.05, 1.36), wools[4], col, subdiv=1))
+    for k in range(4):
+        parts.append(dt.blob(f"kn_mitten{k}", (0.05, 0.025, 0.07), (-0.45 + k * 0.3, 0.22, 1.62), wools[k % 5], col, subdiv=1))
+    return parts, [dt.empty("socket_light_stall", (-0.6, -0.65, 1.55), col)], [((-0.6, -0.9, 1.5), 30, 0.2)], {"footprint": [2, 1], "tri_budget": [24, 3200], "ground_radius": 1.6}
+
+
+def stall_toys(col):
+    """Wooden toys and candles: nutcracker soldiers, a rocking horse, toy trains, a row of lit candles."""
+    m = dt.std_materials()
+    parts = _stall_frame(col, m, "#3E7A4A", "#F1E6CF", "#C8323C", "toy")
+    red = dt.material("wood_toy_red", "#C8323C", rough=0.5)
+    blue = dt.material("wood_toy_blue", "#2F4F8A", rough=0.5)
+    gold = m["brass"]
+    for k in range(3):
+        x = -0.65 + k * 0.22
+        parts.append(dt.box(f"ty_nut_body{k}", (0.09, 0.07, 0.2), (x, -0.05, 1.05), red, col, bev=0.01))
+        parts.append(dt.box(f"ty_nut_legs{k}", (0.08, 0.06, 0.12), (x, -0.05, 0.99), blue, col, bev=0.01))
+        parts.append(dt.blob(f"ty_nut_head{k}", (0.045, 0.045, 0.05), (x, -0.05, 1.2), dt.material("wood_toy_skin", "#F0C9A8", rough=0.6), col, subdiv=1))
+        parts.append(dt.cylinder(f"ty_nut_hat{k}", 0.045, 0.1, (x, -0.05, 1.29), dt.material("wood_toy_black", "#22242C", rough=0.5), col, sides=8))
+    parts.append(dt.blob("ty_horse", (0.18, 0.06, 0.08), (0.2, 0.0, 1.12), dt.material("wood_toy_horse", "#E8D8B8", rough=0.6), col, subdiv=2))
+    parts.append(dt.blob("ty_horsehead", (0.06, 0.05, 0.09), (0.36, 0.0, 1.22), dt.material("wood_toy_horse", "#E8D8B8", rough=0.6), col, subdiv=1))
+    parts.append(dt.box("ty_rocker", (0.42, 0.04, 0.03), (0.22, 0.0, 0.97), red, col, bev=0.01))
+    for k in range(5):
+        x = 0.55 + (k % 3) * 0.1
+        parts.append(dt.cylinder(f"ty_candle{k}", 0.025, 0.12 + (k % 2) * 0.05, (x, -0.15 + (k // 3) * 0.1, 1.02), dt.material("wood_candle", "#F4ECDC", rough=0.6), col, sides=6))
+        parts.append(dt.blob(f"ty_flame{k}", (0.012, 0.012, 0.025), (x, -0.15 + (k // 3) * 0.1, 1.12 + (k % 2) * 0.05), dt.material("flame_candle", "#FFD27A", emission_hex="#FFC266", emission_strength=6.0), col, subdiv=1))
+    parts.append(dt.box("ty_train", (0.36, 0.08, 0.08), (-0.2, 0.18, 1.0), blue, col, bev=0.01))
+    for k in range(3):
+        parts.append(dt.cylinder(f"ty_wheel{k}", 0.03, 0.09, (-0.32 + k * 0.12, 0.18, 0.96), gold, col, sides=8, rot=(90, 0, 0)))
+    return parts, [dt.empty("socket_light_stall", (-0.6, -0.65, 1.55), col)], [((-0.6, -0.9, 1.5), 30, 0.2)], {"footprint": [2, 1], "tri_budget": [24, 3200], "ground_radius": 1.6}
+
+
 def brazier(col):
     m = dt.std_materials()
     iron = dt.material("metal_iron", "#2C3340", rough=0.6, metallic=0.5)
@@ -417,7 +509,7 @@ FAMILIES = {
     "woodpile": {"a": ("Woodpile", woodpile)},
     "sled": {"a": ("Sled", sled)},
     "bench": {"a": ("Bench", bench)},
-    "stall": {"a": ("Cocoa stall", stall)},
+    "stall": {"a": ("Cocoa stall", stall), "b": ("Ornament stall", stall_ornaments), "c": ("Knitwear stall", stall_knit), "d": ("Wooden toys and candles stall", stall_toys)},
     "brazier": {"a": ("Fire brazier", brazier)},
     "lightpoles": {"a": ("String-light poles", lightpoles)},
     "stump": {"a": ("Stump with axe", stump)},

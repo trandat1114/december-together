@@ -1,6 +1,7 @@
 import { addComponent, entityIndex, type Entity } from '../engine/ecs';
 import { hexLinear } from '../engine/renderer/frame';
 import { NET, type FirstSnowScene } from './firstSnow';
+import { spurLoopLane } from './roads';
 import type { NameTag } from './nameTags';
 import { Bicycles } from './bicycles';
 import { Pigeons } from './pigeons';
@@ -47,7 +48,7 @@ const GRANDPAS = ['Ông Ba', 'Ông Bảy', 'Ông Hai', 'Ông Tám', 'Ông Chín'
 const BOYS = ['Tí', 'Bin', 'Cốm', 'Bơ', 'Nấm', 'Su', 'Tũn', 'Bi'];
 const GIRLS = ['Bé Na', 'Bông', 'Mít', 'Kem', 'Thỏ', 'Mây', 'Sóc', 'Na Na'];
 const HEAD_TOP = 1.62;
-const LANE = 0.62;
+const LANE = 0.85;
 /** outer lane of the wide roundabout (bikes ride further out, at half - 0.35) */
 export const RING_LANE = 0.95;
 
@@ -140,6 +141,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   const R1 = NET.road('R1');
   const R2 = NET.road('R2');
   const ring = NET.road('ring');
+  const boulevard = NET.road('boulevard');
   const roads: Road[] = [];
   const cars: CarSpec[] = [];
   const van = mesh('van_a');
@@ -149,11 +151,12 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     roads.push({ loop, crosswalks: [], busStop });
     return roads.length - 1;
   };
-  if (R1 && R2 && ring) {
-    const r1f = addRoad(R1.lane(LANE, 1));
-    const r1b = addRoad(R1.lane(LANE, -1));
-    const r2f = addRoad(R2.lane(LANE, 1));
-    const r2b = addRoad(R2.lane(LANE, -1));
+  if (R1 && R2 && ring && boulevard) {
+    // the satellite loops are spurs off the boulevard: cars close each loop along the boulevard
+    const r1f = addRoad(spurLoopLane(R1, boulevard, LANE, 1));
+    const r1b = addRoad(spurLoopLane(R1, boulevard, LANE, -1));
+    const r2f = addRoad(spurLoopLane(R2, boulevard, LANE, 1));
+    const r2b = addRoad(spurLoopLane(R2, boulevard, LANE, -1));
     const rg = addRoad(ring.lane(RING_LANE, -1), scene.spots.busStop);
     const push = (m: number | undefined, road: number, startT: number, speed: number, s: number, isBus = false): void => {
       if (m !== undefined) cars.push({ mesh: m, speed, seed: s, startT, road, bus: isBus });
@@ -191,7 +194,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     const road = NET.road(cy.road);
     const bm = mesh(cy.bike);
     if (!road || bm === undefined) return [];
-    return [{ bike: bm, rider: { mesh: pick(cy.rider[1]), scale: 0.8 }, passenger: cy.passenger ? { mesh: pick(cy.passenger[1]), scale: 0.78 } : undefined, lane: road.lane(road.spec.id === 'ring' ? road.half - 0.35 : 0.98, cy.dir), speed: cy.speed, startT: cy.startT }];
+    return [{ bike: bm, rider: { mesh: pick(cy.rider[1]), scale: 0.8 }, passenger: cy.passenger ? { mesh: pick(cy.passenger[1]), scale: 0.78 } : undefined, lane: road.spec.id === 'ring' ? road.lane(road.half - 0.35, cy.dir) : boulevard && !road.spec.closed ? spurLoopLane(road, boulevard, 1.3, cy.dir) : road.lane(0.98, cy.dir), speed: cy.speed, startT: cy.startT }];
   });
   const bikes = bikeSpecs.length ? new Bicycles(scene.world, scene.c, ground, bikeSpecs, (x, z) => lifeRef.onBikeBell?.(x, z)) : null;
 

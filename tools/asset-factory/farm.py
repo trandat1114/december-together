@@ -220,9 +220,74 @@ def scarecrow(col):
     return parts, [], [], {"footprint": [1, 1], "tri_budget": [80, 1200], "ground_radius": 0.8}
 
 
+
+def cornrow(col):
+    """A row of dried winter corn stalks (4 m along X): tan stalks, drooping blades, a few husked ears, snow on the
+    leaves and a little drift along the row."""
+    import random
+    m = mats()
+    rng = random.Random(11)
+    stalk = dt.material("wood_cornstalk", "#C9A35A", rough=0.9)
+    leaf = dt.material("fabric_cornleaf", "#B8945A", rough=0.95)
+    ear = dt.material("fabric_cornear", "#E8C35A", rough=0.7)
+    parts = [dt.mound("cr_drift", (2.1, 0.35, 0.08), (0, 0, 0), m["snow"], col, segments=12)]
+    for k in range(10):
+        x = -1.85 + k * 0.41 + rng.uniform(-0.06, 0.06)
+        h = 1.05 + rng.uniform(0, 0.35)
+        lean = rng.uniform(-0.06, 0.06)
+        parts.append(_tapered(f"cr_stalk{k}", 0.028, 0.012, Vector((x, 0, 0)), Vector((x + lean, rng.uniform(-0.05, 0.05), h)), stalk, col, sides=5))
+        for j in range(3):
+            z = 0.35 + j * 0.28 + rng.uniform(-0.04, 0.04)
+            side = 1 if (j + k) % 2 else -1
+            blade = dt.box(f"cr_leaf{k}{j}", (0.035, 0.34, 0.012), (x, side * 0.14, z - 0.05), leaf, col, rot=(side * 35, 0, rng.uniform(-30, 30)), bev=0.0)
+            parts.append(blade)
+            if j == 2 and k % 2 == 0:
+                parts.append(dt.box(f"cr_leafsnow{k}", (0.04, 0.2, 0.02), (x, side * 0.12, z + 0.02), m["snow"], col, rot=(side * 35, 0, 0), bev=0.008, smooth=True))
+        if k % 3 == 1:
+            parts.append(dt.blob(f"cr_ear{k}", (0.04, 0.04, 0.1), (x + 0.05, -0.04, 0.62), ear, col, subdiv=1))
+            parts.append(dt.blob(f"cr_husk{k}", (0.045, 0.03, 0.08), (x + 0.07, -0.05, 0.58), leaf, col, subdiv=1))
+    return parts, [], [], {"footprint": [4, 1], "tri_budget": [100, 2400], "ground_radius": 2.2}
+
+
+def pumpkins(col):
+    """A pumpkin patch corner (3 x 1.6): ribbed pumpkins on curling vines, two carved ones glowing with candles."""
+    import random
+    m = mats()
+    rng = random.Random(7)
+    orange = dt.material("fabric_pumpkin", "#D9772E", rough=0.6)
+    deep = dt.material("fabric_pumpkin_deep", "#B85A22", rough=0.6)
+    vine = dt.material("pine_vine", "#4E6B3A", rough=0.9)
+    stem = dt.material("wood_pumpkin_stem", "#6A5A3A", rough=0.8)
+    glow = dt.material("flame_pumpkin", "#FFB04A", emission_hex="#FF9A2E", emission_strength=5.0)
+    parts = [dt.mound("pk_snow", (1.6, 0.9, 0.05), (0, 0, 0), m["snow"], col, segments=12)]
+    spots = [(-1.1, -0.3, 0.24), (-0.5, 0.35, 0.18), (0.1, -0.2, 0.3), (0.7, 0.3, 0.2), (1.2, -0.25, 0.26), (-0.2, 0.55, 0.14)]
+    for k, (x, y, r) in enumerate(spots):
+        mat = orange if k % 2 == 0 else deep
+        for j in range(6):
+            a = j / 6 * math.tau
+            parts.append(dt.blob(f"pk_rib{k}{j}", (r * 0.55, r * 0.55, r * 0.75), (x + math.cos(a) * r * 0.42, y + math.sin(a) * r * 0.42, r * 0.7), mat, col, subdiv=1))
+        parts.append(dt.cylinder(f"pk_stem{k}", 0.03, 0.12, (x, y, r * 1.45), stem, col, sides=5))
+        parts.append(dt.blob(f"pk_cap{k}", (r * 0.5, r * 0.5, 0.05), (x, y, r * 1.38), m["snow"], col, subdiv=1))
+        if k in (2, 4):
+            # a carved face lit from inside, facing -Y (the camera side)
+            for (fx, fz, w, h) in ((-0.33, 0.85, 0.09, 0.07), (0.33, 0.85, 0.09, 0.07), (0.0, 0.5, 0.26, 0.07)):
+                parts.append(dt.box(f"pk_face{k}{fx}{fz}", (r * w * 3, 0.02, r * h * 3), (x + fx * r, y - r * 0.92, fz * r), glow, col, bev=0.0))
+    for k in range(5):
+        a = Vector((spots[k][0], spots[k][1], 0.05))
+        b = Vector((spots[k + 1][0], spots[k + 1][1], 0.05))
+        mid = (a + b) / 2 + Vector((rng.uniform(-0.2, 0.2), rng.uniform(-0.2, 0.2), 0))
+        parts.append(_tapered(f"pk_vine{k}a", 0.018, 0.015, a, mid, vine, col, sides=4))
+        parts.append(_tapered(f"pk_vine{k}b", 0.015, 0.012, mid, b, vine, col, sides=4))
+        parts.append(dt.blob(f"pk_leaf{k}", (0.12, 0.1, 0.02), (mid.x, mid.y, 0.06), vine, col, subdiv=1))
+    sockets = [dt.empty("socket_light_pumpkin", (0.1, -0.5, 0.3), col)]
+    return parts, sockets, [((0.1, -0.5, 0.3), 10, 0.3)], {"footprint": [3, 2], "tri_budget": [100, 3000], "ground_radius": 1.7}
+
+
 FAMILIES = {
     "barn": {"a": ("Red barn", barn)},
     "haybale": {"a": ("Hay bale", haybale)},
     "greenhouse": {"a": ("Greenhouse", greenhouse)},
     "scarecrow": {"a": ("Scarecrow", scarecrow)},
+    "cornrow": {"a": ("Winter corn row", cornrow)},
+    "pumpkins": {"a": ("Pumpkin patch", pumpkins)},
 }

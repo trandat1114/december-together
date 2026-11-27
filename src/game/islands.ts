@@ -36,9 +36,9 @@ export const ISLANDS: IslandSpec[] = [
   { id: 'market', name: 'Chợ Giáng Sinh', ...at(339, 94), radius: 15, seed: 31, depth: 16 },
   { id: 'hamlet', name: 'Làng Đồi', ...at(316, 114), radius: 13, seed: 71, depth: 12 },
   { id: 'workshop', name: 'Xưởng Ông Già Noel', ...at(293, 97), radius: 16.5, seed: 61, depth: 18 },
-  { id: 'forest', name: 'Rừng Thông', ...at(184, 98), radius: 17.5, seed: 51, depth: 19 },
+  { id: 'forest', name: 'Rừng Thông', ...at(185, 101), radius: 20.5, seed: 51, depth: 21 },
   { id: 'lake', name: 'Hồ Băng', ...at(158, 108), radius: 14.5, seed: 41, depth: 14 },
-  { id: 'farm', name: 'Nông Trại', ...at(134, 97), radius: 17, seed: 81, depth: 15 },
+  { id: 'farm', name: 'Nông Trại', ...at(133, 101), radius: 21, seed: 81, depth: 17 },
 ];
 
 export const BRIDGES: [IslandKind, IslandKind][] = [
@@ -48,8 +48,8 @@ export const BRIDGES: [IslandKind, IslandKind][] = [
 
 export const DECK_Y = 0;
 export const SHELF = 1.7;
-export const ROAD_WIDTH = 2.6;
-export const ROAD_WALK = 0.8;
+export const ROAD_WIDTH = 3.2;
+export const ROAD_WALK = 1.0;
 export const BRIDGE_HALF = ROAD_WIDTH / 2 + ROAD_WALK + 0.2;
 
 export const islandById = (id: IslandKind): IslandSpec => ISLANDS.find((i) => i.id === id)!;
@@ -143,6 +143,43 @@ export function islandPolar(id: IslandKind, deg: number, r: number): [number, nu
   return polar(deg + (ISLAND_ROT[id] ?? 0), r, I.cx, I.cz);
 }
 
+/**
+ * A loop out to the satellites that leaves the boulevard at a right angle and comes back to it at a right angle (owner:
+ * junctions natural and big enough, like a planned interchange): straight radial spurs on the main island, then rim →
+ * bridge → each island → bridge → rim. Open road: both ends are T-junctions on the boulevard; cars close the loop
+ * along the boulevard (life.ts).
+ */
+function spurLoop(id: 'R1' | 'R2', seq: IslandKind[]): RoadSpec {
+  const M = islandById('main');
+  const next = islandById(seq[1]!);
+  const prev = islandById(seq[seq.length - 1]!);
+  const aOut = toward(M, next);
+  const aIn = toward(M, prev);
+  const pts: [number, number][] = [polar(aOut, boulevardR(aOut)), polar(aOut, boulevardR(aOut) + 3), polar(aOut, boulevardR(aOut) + 6)];
+  {
+    const [ox, oz] = rimToward(M, next);
+    pts.push([ox - Math.cos((aOut * Math.PI) / 180) * 3.5, oz - Math.sin((aOut * Math.PI) / 180) * 3.5], [ox, oz]);
+  }
+  for (let k = 1; k < seq.length; k++) {
+    const X = islandById(seq[k]!);
+    const p = islandById(seq[k - 1]!);
+    const n = islandById(seq[(k + 1) % seq.length]!);
+    const [ex, ez] = rimToward(X, p);
+    const inL = Math.hypot(X.cx - p.cx, X.cz - p.cz);
+    pts.push([ex, ez], [ex + ((X.cx - p.cx) / inL) * 3.5, ez + ((X.cz - p.cz) / inL) * 3.5]);
+    for (const [deg, r] of SAT_VIA[`${id}:${X.id}`]!) pts.push(polar(deg, r, X.cx, X.cz));
+    const [ox, oz] = rimToward(X, n);
+    const outL = Math.hypot(n.cx - X.cx, n.cz - X.cz);
+    pts.push([ox - ((n.cx - X.cx) / outL) * 3.5, oz - ((n.cz - X.cz) / outL) * 3.5], [ox, oz]);
+  }
+  {
+    const [ex, ez] = rimToward(M, prev);
+    pts.push([ex, ez], [ex - Math.cos((aIn * Math.PI) / 180) * 3.5, ez - Math.sin((aIn * Math.PI) / 180) * 3.5]);
+  }
+  pts.push(polar(aIn, boulevardR(aIn) + 6), polar(aIn, boulevardR(aIn) + 3), polar(aIn, boulevardR(aIn)));
+  return { id, pts, closed: false, width: ROAD_WIDTH, walk: ROAD_WALK, dashed: true };
+}
+
 function loopRoad(id: 'R1' | 'R2', seq: IslandKind[]): RoadSpec {
   const pts: [number, number][] = [];
   for (let k = 0; k < seq.length; k++) {
@@ -186,27 +223,30 @@ const R1_IN = toward(M0, islandById('workshop'));
 const R1_OUT = toward(M0, islandById('market'));
 const R2_IN = toward(M0, islandById('farm'));
 const R2_OUT = toward(M0, islandById('forest'));
-/** a curved avenue from the roundabout to the boulevard: leaves at a0, bends through mid, lands at a1 */
-const avenue = (id: string, a0: number, mid: number, a1: number): RoadSpec => ({
+/**
+ * An avenue from the roundabout to the boulevard: wide (room for a splitter island), leaving the ring and landing on the
+ * boulevard straight and at right angles (6 m of straight road at each end), with its bend in the middle.
+ */
+const avenue = (id: string, a: number): RoadSpec => ({
   id,
-  pts: [polar(a0, RING_R), polar(a0 + (mid - a0) * 0.35, RING_R + 5), polar(mid, (RING_R + boulevardR(a1)) / 2 + 1), polar(a1, boulevardR(a1))],
+  // owner: the S-bent avenue looked crooked; avenues run dead straight from the ring to the boulevard
+  pts: [polar(a, RING_R), polar(a, RING_R + 3.5), polar(a, (RING_R + boulevardR(a)) / 2), polar(a, boulevardR(a) - 3.5), polar(a, boulevardR(a))],
   closed: false,
-  width: 2.6,
-  walk: 0.9,
+  width: 3.4,
+  walk: 1.0,
 });
+/** where the satellite loops leave and rejoin the boulevard (for crossings, houses, lanes) */
+export const SPURS = { R1: [R1_OUT, R1_IN] as [number, number], R2: [R2_OUT, R2_IN] as [number, number] };
 
 export const ROADS: RoadSpec[] = [
-  loopRoad('R1', LOOPS.R1),
-  loopRoad('R2', LOOPS.R2),
+  spurLoop('R1', LOOPS.R1),
+  spurLoop('R2', LOOPS.R2),
   { id: 'ring', pts: Array.from({ length: 36 }, (_, k) => polar(k * 10, RING_R)), closed: true, width: RING_WIDTH, walk: RING_WALK, dashed: true },
-  // the organic boulevard: the loops run two of its stretches; these two roads close it front and back, starting
-  // where each loop is still on the boulevard (6° inside its bridge turn-off) so they fork off it, never stop short
-  { id: 'boulevardFront', pts: boulevardArc(R1_OUT - 6, R2_IN + 6 + 360), closed: false, width: ROAD_WIDTH, walk: ROAD_WALK, dashed: true },
-  { id: 'boulevardBack', pts: boulevardArc(R2_OUT - 6, R1_IN + 6), closed: false, width: ROAD_WIDTH, walk: ROAD_WALK, dashed: true },
+  // the organic boulevard: one closed loop; the satellite loops meet it at right-angle T-junctions
+  { id: 'boulevard', pts: boulevardArc(0, 354), closed: true, width: 3.0, walk: 1.0, dashed: true },
   // three avenues at uneven angles, each with its own bend (the church closes the view at 225°)
-  avenue('avenueFront', 38, 49, 44),
-  avenue('avenueWest', 129, 138, 144),
-  avenue('avenueEast', 323, 313, 316),
+  avenue('avenueWest', 141),
+  avenue('avenueEast', 316),
 ];
 
 /** Terrain layouts (local coordinates): gentle snow, flattened road corridors, floating rock base. */
@@ -483,6 +523,26 @@ const ANGEL_RIM = hexToRgb8('#E8EFF6');
  * Snow-angel imprint (local, lying figure along −Z with the head at −0.45, feet at +0.4): pressed body, fanned
  * wings and legs, a soft raised rim. Flat, a hair above the snow.
  */
+/** Flat stepping stones (world positions x, y, z, radius), for gravel paths laid after the terrain. */
+export function buildStones(stones: [number, number, number, number][], seed: number): MeshData {
+  const b = new MeshBuilder();
+  const rnd = mulberry32(seed);
+  const cols = [hexToRgb8('#8C88A3'), hexToRgb8('#9792AB'), hexToRgb8('#7E7A92'), hexToRgb8('#A39DB0')];
+  for (const [x, y, z, r] of stones) {
+    const c = cols[Math.floor(rnd() * cols.length)]!;
+    const n = 6;
+    const a0 = rnd() * Math.PI;
+    const ring = Array.from({ length: n }, (_, k) => {
+      const a = a0 + (k / n) * Math.PI * 2;
+      const rr = r * (0.85 + rnd() * 0.3);
+      return [x + Math.cos(a) * rr, y + 0.02, z + Math.sin(a) * rr * 0.85];
+    });
+    const top = [x, y + 0.03, z];
+    for (let k = 0; k < n; k++) b.flatTri(top, ring[(k + 1) % n]!, ring[k]!, c, MATERIAL.stone);
+  }
+  return b.build();
+}
+
 /** Picnic lawn: a cleared patch of winter grass with snow left in drifts towards a ragged edge (centred, y = 0). */
 export function buildLawn(radius: number, seed: number): MeshData {
   const b = new MeshBuilder();

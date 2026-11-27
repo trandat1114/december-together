@@ -1,0 +1,46 @@
+{
+  "id": "pumpkins_a",
+  "title": "Pumpkin patch",
+  "family": "pumpkins",
+  "triangles": 1264,
+  "bounds_blender_zup": {
+    "min": [
+      -1.6,
+      -0.9,
+      -0.015
+    ],
+    "max": [
+      1.6,
+      0.9,
+      0.495
+    ]
+  },
+  "size": [
+    3.2,
+    1.8,
+    0.51
+  ],
+  "sockets": [
+    "socket_light_pumpkin"
+  ],
+  "materials": [
+    "fabric_pumpkin",
+    "fabric_pumpkin_deep",
+    "flame_pumpkin",
+    "pine_vine",
+    "snow",
+    "wood_pumpkin_stem"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    3,
+    2
+  ],
+  "tri_budget": [
+    100,
+    3000
+  ],
+  "ground_radius": 1.7,
+  "glb_bytes": 74000,
+  "glb_sha256": "930f527a5bcc63785f34bc2a3c9bec00edf24ace98951989b8b9f427bef0e309"
+}

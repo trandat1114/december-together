@@ -104,6 +104,9 @@ LOD1 target 35–60% triangles when visible size requires it; LOD2 simplified me
 UI feels like a small illustrated winter journal: dark navy panels, cream text, warm brass separators, muted cranberry primary action. No glass dashboard dominating screen. Header minimal; build toolbar bottom, details panel only on selection, optional minimap. Ambient Mode hides UI except a subtle recoverable control. Pointer/keyboard focus visible; color not sole status cue. Main labels readable at 14–16 CSS px equivalent, titles 20–32, click/tap targets roughly 44 CSS px. MSDF text on GPU; nonvisual DOM bridge for accessibility, text input, Vietnamese IME and clipboard. Test font atlas with Latin Extended/Vietnamese, diacritics and fallback. Proposed fonts: Fraunces display, Nunito body (OFL). Keep font notices.
 
 ## 11. Golden art production and review
+Every asset (bpy or procedural) must pass [MODEL_CHECKLIST.md](MODEL_CHECKLIST.md) before review.
+Every layout of houses, vignettes and decorations must follow [DECOR_RULES.md](DECOR_RULES.md).
+
 
 Three visually distinct cottage blockouts, same camera/lighting; select and refine based on actual renders, not triangle counts. Art quality before quantity. No generic cube/cone prototypes as final assets; use handcrafted silhouette, deliberate asymmetry, roof overhang and restrained bevels. Terrain and village composition are authored, with bounded procedural variation. Use [ASSETS.md](ASSETS.md) for production. Golden Scene and cottage require owner approval.
 

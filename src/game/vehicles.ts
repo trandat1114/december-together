@@ -99,7 +99,7 @@ export class Vehicles {
   private updateCar(i: number, dt: number, pedestrians: Float32Array, pedestrianCount: number): void {
     const spec = this.cars[i]!; const loop = this.loops[this.roadIndex[i]!]!; const current = this.distances[i]!; const hardStop = this.pedestrianAhead(i, 0, 1.2, pedestrians, pedestrianCount); const pedestrianBlock = this.pedestrianAhead(i, 0.4, 3, pedestrians, pedestrianCount)
     const aheadGap = this.distanceToCarAhead(i); const gapLimit = this.waiting[i]! > 6 ? DEADLOCK_GAP : CAR_GAP; const carBlock = aheadGap < gapLimit; const dwell = this.busDwell[i]! > 0
-    const blocked = hardStop || pedestrianBlock || carBlock || dwell; const nominal = Math.max(0, finite(spec.speed, 1.2)); const corner = this.cornerFactor(loop, current); this.targetSpeed[i] = blocked ? 0 : nominal * corner
+    const blocked = hardStop || pedestrianBlock || carBlock || dwell; const nominal = Math.max(0, finite(spec.speed, 1.2)); const corner = this.cornerFactor(loop, current); const creep = !hardStop && !carBlock && !dwell && pedestrianBlock && this.waiting[i]! > 8; this.targetSpeed[i] = creep ? 0.3 : blocked ? 0 : nominal * corner
     if (hardStop) this.speed[i] = 0
     else this.speed[i] = approach(this.speed[i]!, this.targetSpeed[i]!, (blocked ? 3.2 : 1.25) * dt)
     if (blocked && this.speed[i]! < 0.03) this.waiting[i] = this.waiting[i]! + dt

@@ -1,0 +1,53 @@
+{
+  "id": "stall_c",
+  "title": "Knitwear stall",
+  "family": "stall",
+  "triangles": 1340,
+  "bounds_blender_zup": {
+    "min": [
+      -1.0,
+      -0.645,
+      0.0
+    ],
+    "max": [
+      1.0,
+      0.343,
+      2.3
+    ]
+  },
+  "size": [
+    2.0,
+    0.988,
+    2.3
+  ],
+  "sockets": [
+    "socket_light_stall"
+  ],
+  "materials": [
+    "fabric_knit_a",
+    "fabric_knit_b",
+    "fabric_wool_0",
+    "fabric_wool_1",
+    "fabric_wool_2",
+    "fabric_wool_3",
+    "fabric_wool_4",
+    "glass_lamp",
+    "metal_brass",
+    "snow",
+    "wood_base",
+    "wood_dark",
+    "wood_sign_knit"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    1
+  ],
+  "tri_budget": [
+    24,
+    3200
+  ],
+  "ground_radius": 1.6,
+  "glb_bytes": 86732,
+  "glb_sha256": "de3593c442ac67a0ca262150c63be2917a971920ba34799d0a67a75dc86d6768"
+}

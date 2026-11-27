@@ -94,7 +94,7 @@ const SIGN_BLUE = hexToRgb8('#2F5FAF');
 const POLE = hexToRgb8('#8C8A96');
 /** splitter island (owner reference: roundabout interchange): nose radius, length behind the nose */
 const SPLIT_R = 0.36;
-const SPLIT_LEN = 3.3;
+const SPLIT_LEN = 4.2;
 
 const mix = (a: Rgb8, b: Rgb8, k: number): Rgb8 => [0, 1, 2].map((i) => Math.round(a[i]! + (b[i]! - a[i]!) * k)) as unknown as Rgb8;
 
@@ -171,11 +171,62 @@ export class Road {
     return best;
   }
 
+  /** Arc length of the sample nearest (x, z). */
+  nearestS(x: number, z: number): number {
+    let best = this.samples[0]!;
+    let bd = Infinity;
+    for (const p of this.samples) {
+      const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best.s;
+  }
+
+  /** Lane points from arc length s0 to s1 travelling `dir` (wraps on closed roads). */
+  laneRange(offset: number, dir: 1 | -1, s0: number, s1: number): [number, number][] {
+    const n = this.samples.length;
+    const idx = (s: number): number => {
+      let bi = 0;
+      for (let i = 0; i < n; i++) if (Math.abs(this.samples[i]!.s - s) < Math.abs(this.samples[bi]!.s - s)) bi = i;
+      return bi;
+    };
+    const i1 = idx(s1);
+    const out: [number, number][] = [];
+    for (let i = idx(s0), guard = 0; guard <= n; i = (i + dir + n) % n, guard++) {
+      const p = this.samples[i]!;
+      out.push([p.x - p.tz * offset * dir, p.z + p.tx * offset * dir]);
+      if (i === i1) break;
+    }
+    return out;
+  }
+
   /** Lane centre line: offset to the right of travel; dir -1 drives the road backwards. */
   lane(offset: number, dir: 1 | -1): [number, number][] {
     const out = this.samples.map((p): [number, number] => [p.x - p.tz * offset * dir, p.z + p.tx * offset * dir]);
     return dir === 1 ? out : out.reverse();
   }
+}
+
+/**
+ * A closed lane for traffic on an open spur road whose two ends sit on a closed host road (a satellite loop and the
+ * boulevard): out along the spur, then back along the host between the two T-junctions; the right-angle turns are
+ * rounded by resampling through a Catmull-Rom spline.
+ */
+export function spurLoopLane(spur: Road, host: Road, offset: number, dir: 1 | -1): [number, number][] {
+  const a = spur.samples[0]!;
+  const b = spur.samples[spur.samples.length - 1]!;
+  const sA = host.nearestS(a.x, a.z);
+  const sB = host.nearestS(b.x, b.z);
+  const from = dir === 1 ? sB : sA;
+  const to = dir === 1 ? sA : sB;
+  const L = host.length;
+  const hostDir: 1 | -1 = (((to - from) % L) + L) % L < L / 2 ? 1 : -1;
+  const pts = [...spur.lane(offset, dir), ...host.laneRange(offset, hostDir, from, to)];
+  const sparse = pts.filter((_, i) => i % 3 === 0);
+  return splineSamples(sparse, true, STEP);
 }
 
 export class RoadNet {
@@ -337,9 +388,9 @@ export class RoadNet {
     const walk = Math.max(B.spec.walk, M.spec.walk);
     if (walk <= 0) return null;
     // acute corners of an oblique junction get a tighter fillet so the return stays short
-    const r = Math.max(walk * 0.6, Math.min(walk + 1.5, 3.4 * Math.tan(phi / 2)));
+    const r = Math.max(walk * 0.6, Math.min(walk + 2.0, 3.8 * Math.tan(phi / 2)));
     const tl = r / Math.tan(phi / 2);
-    if (tl > 5.5) return null;
+    if (tl > 6.5) return null;
     let bx = ubx + umx;
     let bz = ubz + umz;
     const bl = Math.hypot(bx, bz) || 1;
@@ -403,6 +454,19 @@ export class RoadNet {
   onRoad(x: number, z: number, margin = 0, except = -1): boolean {
     const d = this.distances(x, z);
     for (let i = 0; i < d.length; i++) if (i !== except && d[i]! <= this.roads[i]!.half + margin) return true;
+    return false;
+  }
+
+  /** On the filleted asphalt of a junction corner (between the sharp corner and the curb return): road, not footpath. */
+  onJunctionAsphalt(x: number, z: number): boolean {
+    for (const j of this.junctions) {
+      for (const c of j.corners) {
+        const a = (x - c.cx) * c.ubx + (z - c.cz) * c.ubz;
+        const b = (x - c.cx) * c.umx + (z - c.cz) * c.umz;
+        if (a < -0.05 || b < -0.05 || a > c.tl + 0.2 || b > c.tl + 0.2) continue;
+        if (Math.hypot(x - c.ox, z - c.oz) > c.r - 0.05) return true;
+      }
+    }
     return false;
   }
 
@@ -566,7 +630,8 @@ export class RoadNet {
       const bz = q.z - j.dz * 0.45;
       const P = (o: number, l: number): number[] => [bx + nx * o - j.dx * l, y, bz + nz * o - j.dz * l];
       const split = A.half >= 1.2;
-      const inner = split ? SPLIT_R + 0.12 : 0.06;
+      const sr = Math.min(0.55, A.half * 0.28);
+      const inner = split ? sr + 0.12 : 0.06;
       upTri(b, P(inner, -0.08), P(inner, 0.08), P(A.half - 0.15, 0.08), STRIPE, MATERIAL.snow);
       upTri(b, P(inner, -0.08), P(A.half - 0.15, 0.08), P(A.half - 0.15, -0.08), STRIPE, MATERIAL.snow);
       // give-way triangles painted before it
@@ -579,7 +644,7 @@ export class RoadNet {
         upTri(b, P(lo - 0.045, a0 + 0.55), P(lo + 0.045, a0), P(lo - 0.045, a0), STRIPE, MATERIAL.snow);
         upTri(b, P(lo - 0.17, a0), P(lo + 0.17, a0), P(lo, a0 - 0.3), STRIPE, MATERIAL.snow);
       }
-      if (split) this.buildSplitter(b, q.x, q.z, j.dx, j.dz, ROAD_Y + Math.max(j.arriving, j.main) * 0.002);
+      if (split) this.buildSplitter(b, q.x, q.z, j.dx, j.dz, ROAD_Y + Math.max(j.arriving, j.main) * 0.002, sr);
     }
 
     // ---- zebra crossings
@@ -698,7 +763,7 @@ export class RoadNet {
    * Splitter island on an arriving road: a raised teardrop between the way in and the way out, nose 0.35 back from the
    * main road's edge, snow-dusted grass on top, a kerb all round, a painted outline and a blue keep-right sign at the nose.
    */
-  private buildSplitter(b: MeshBuilder, qx: number, qz: number, dx: number, dz: number, yR: number): void {
+  private buildSplitter(b: MeshBuilder, qx: number, qz: number, dx: number, dz: number, yR: number, SPLIT_R: number): void {
     const nx = -dz;
     const nz = dx;
     const nose = 0.35;

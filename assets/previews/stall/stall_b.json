@@ -1,0 +1,55 @@
+{
+  "id": "stall_b",
+  "title": "Ornament stall",
+  "family": "stall",
+  "triangles": 2780,
+  "bounds_blender_zup": {
+    "min": [
+      -1.0,
+      -0.645,
+      0.0
+    ],
+    "max": [
+      1.0,
+      0.343,
+      2.42
+    ]
+  },
+  "size": [
+    2.0,
+    0.988,
+    2.42
+  ],
+  "sockets": [
+    "socket_light_stall"
+  ],
+  "materials": [
+    "fabric_orn_a",
+    "fabric_orn_b",
+    "glass_bauble_0",
+    "glass_bauble_1",
+    "glass_bauble_2",
+    "glass_bauble_3",
+    "glass_bauble_4",
+    "glass_lamp",
+    "glass_star",
+    "metal_brass",
+    "pine_stall_tree",
+    "snow",
+    "wood_base",
+    "wood_dark",
+    "wood_sign_orn"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    1
+  ],
+  "tri_budget": [
+    24,
+    3200
+  ],
+  "ground_radius": 1.6,
+  "glb_bytes": 104640,
+  "glb_sha256": "9a3f1e9387b37707e12c9e56d80b63418badc65c69b9a331924bcc0f33f13287"
+}

@@ -1,0 +1,55 @@
+{
+  "id": "stall_d",
+  "title": "Wooden toys and candles stall",
+  "family": "stall",
+  "triangles": 1248,
+  "bounds_blender_zup": {
+    "min": [
+      -1.0,
+      -0.645,
+      0.0
+    ],
+    "max": [
+      1.0,
+      0.343,
+      2.3
+    ]
+  },
+  "size": [
+    2.0,
+    0.988,
+    2.3
+  ],
+  "sockets": [
+    "socket_light_stall"
+  ],
+  "materials": [
+    "fabric_toy_a",
+    "fabric_toy_b",
+    "flame_candle",
+    "glass_lamp",
+    "metal_brass",
+    "snow",
+    "wood_base",
+    "wood_candle",
+    "wood_dark",
+    "wood_sign_toy",
+    "wood_toy_black",
+    "wood_toy_blue",
+    "wood_toy_horse",
+    "wood_toy_red",
+    "wood_toy_skin"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    1
+  ],
+  "tri_budget": [
+    24,
+    3200
+  ],
+  "ground_radius": 1.6,
+  "glb_bytes": 81488,
+  "glb_sha256": "a7f7f6763e79a144990491d4060d1bf8ddcda1eb6282dfa4970ea7f59eb1f25f"
+}

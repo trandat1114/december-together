@@ -17,6 +17,7 @@ import { MAX_LIGHTS, hexLinear } from '../engine/renderer/frame';
 import { MeshBuilder, type MeshData } from '../engine/renderer/meshBuilder';
 import type { DrawRange, Renderer } from '../engine/renderer/renderer';
 import {
+  SPURS,
   boulevardR,
   ISLANDS,
   RING_WALK,
@@ -32,6 +33,7 @@ import {
   buildRoundPlaza,
   buildSnowAngel,
   buildLawn,
+  buildStones,
   buildBlanket,
   islandById,
   islandLayout,
@@ -62,6 +64,7 @@ export const SCENE_ASSETS = [
   'herotree_b', 'choirstand_a', 'church_b', 'villager_n', 'villager_o', 'villager_p', 'villager_q',
   'snowman_b', 'snowman_c', 'snowman_d', 'snowman_e', 'carousel_a', 'cafetable_a',
   'slide_a', 'seesaw_a', 'springrider_a', 'springrider_b', 'candycart_a', 'carouselhorse_a', 'campfire_a', 'logbench_a',
+  'stall_b', 'stall_c', 'stall_d', 'cornrow_a', 'pumpkins_a',
 ] as const;
 
 /** rotY that makes a model's +Z front face the point (tx, tz) from (x, z). */
@@ -74,9 +77,10 @@ export const NET = new RoadNet(ROADS);
 /** Zebra crossings: [road, island, degrees, radius] (polar around the island centre). */
 const CROSSINGS: [string, IslandKind, number, number][] = [
   ...[27, 52, 96, 118, 143, 196, 228, 271, 309, 336].map((d): [string, IslandKind, number, number] => ['ring', 'main', d, RING_R]),
-  ...([['boulevardFront', 12], ['boulevardFront', 71], ['boulevardFront', 92], ['boulevardBack', 186], ['boulevardBack', 229], ['boulevardBack', 263],
-    ['R1', 307], ['R1', 328], ['R2', 124], ['R2', 151]] as [string, number][]).map(([id, d]): [string, IslandKind, number, number] => [id, 'main', d, boulevardR(d)]),
-  ['avenueFront', 'main', 47, 30], ['avenueWest', 'main', 137, 31], ['avenueEast', 'main', 314, 30],
+  ...([12, 71, 92, 160, 203, 236, 263, 352] as number[]).map((d): [string, IslandKind, number, number] => ['boulevard', 'main', d, boulevardR(d)]),
+  // zebras on the satellite spurs a few metres out from the boulevard
+  ...(['R1', 'R2'] as const).flatMap((id) => SPURS[id].map((d): [string, IslandKind, number, number] => [id, 'main', d, boulevardR(d) + 5.5])),
+  ['avenueWest', 'main', 141, 31], ['avenueEast', 'main', 316, 30],
 ];
 for (const [road, isl, deg, r] of CROSSINGS) {
   const I = islandById(isl);
@@ -147,7 +151,7 @@ const HOUSE_SCALE = 1.1;
 const TREE_SCALE = 1.15;
 const TREE_KINDS = /^(pine|fir|spruce|birch|roundtree|poplar|holly|topiary|shrub)_/;
 /** props that must never sit on a road or sidewalk (slid off, or skipped) */
-const ROAD_SHY = new Set(['stall_a', 'woodpile_a', 'snowman_a', 'haybale_a', 'scarecrow_a', 'brazier_a', 'sled_a', 'stump_a', 'rock_c', 'herotree_a', 'lightpoles_a', 'gardenbed_a']);
+const ROAD_SHY = new Set(['stall_a', 'stall_b', 'stall_c', 'stall_d', 'woodpile_a', 'snowman_a', 'haybale_a', 'scarecrow_a', 'brazier_a', 'sled_a', 'stump_a', 'rock_c', 'herotree_a', 'lightpoles_a', 'gardenbed_a']);
 
 /** Swing bar height and seat offsets (tools/asset-factory/playground.py). */
 const SWING_BAR = 2.0;
@@ -188,7 +192,8 @@ const EXTRA: Partial<Record<IslandKind, Partial<TerrainLayout>>> = {
       [polar(47, 45.6), polar(48.5, 48.5), polar(47, 50.8)],
     ],
   },
-  farm: { flats: [{ x: 0, z: 0, r: 5 }, ...fieldFlats(FARM_FIELDS, 'farm')] },
+  // the farm island is farmland: flat all over so the plots, rows and greenhouses sit level
+  farm: { flats: [{ x: 0, z: 0, r: 19 }] },
   lake: { pond: { cx: localRot('lake', 150, 4)[0], cz: localRot('lake', 150, 4)[1], rx: 6.6, rz: 4.4, rot: -0.5, depth: 0.45 } },
   forest: {
     mesas: [{ cx: localRot('forest', 232, 6.2)[0], cz: localRot('forest', 232, 6.2)[1], r: 3.6, h: 1.8, seed: 9 }],
@@ -356,13 +361,13 @@ export class FirstSnowScene {
       layouts[sat.spec.id]?.();
     }
     this.isl = islandById('main');
-    // street furniture and houses along every road, then avenue trees and island forests
-    this.streetLamps();
+    // houses along every road first (their doors decide where nothing tall may stand), then lamps, trees, forests
     this.houseLots();
+    this.streetLamps();
     this.avenueTrees();
     for (const spec of ISLANDS) {
       this.isl = spec;
-      this.rimForest(spec.id === 'main' ? 320 : spec.id === 'forest' ? 46 : 26, spec.seed * 7 + 3);
+      this.rimForest(spec.id === 'main' ? 320 : spec.id === 'forest' ? 95 : spec.id === 'farm' ? 14 : 26, spec.seed * 7 + 3);
     }
     this.isl = islandById('main');
     weather.setSmokeEmitters(this.pickSmoke());
@@ -429,7 +434,7 @@ export class FirstSnowScene {
 
   /** Where people may stand: sidewalks, plazas, island land; never a carriageway or inside a building. */
   walkable(x: number, z: number): boolean {
-    if (NET.onRoad(x, z)) return false;
+    if (NET.onRoad(x, z) || NET.onJunctionAsphalt(x, z)) return false;
     if (!NET.paved(x, z) && !this.islandAt(x, z, 0.7)) return false;
     // props people walk round: tree trunks, lamps, stalls, the fire, snowmen, fences, bench backs, houses…
     const cell = this.colliderGrid.get(gridKey(Math.floor(x / COLLIDER_CELL), Math.floor(z / COLLIDER_CELL)));
@@ -548,7 +553,8 @@ export class FirstSnowScene {
     LAYOUT.stalls.forEach((deg, i) => {
       const [x, z] = polar(deg, 10.4);
       const rot = facing(x, z, x + 10, z + 10);
-      this.placeWithSockets('stall_a', x, z, rot, 1, { lightRadius: 2.5, lightIntensity: 1.4 }, 1.3);
+      // one cocoa stall; the others sell ornaments and knitwear (owner: fewer food stalls)
+      this.placeWithSockets(['stall_a', 'stall_b', 'stall_c'][i] ?? 'stall_a', x, z, rot, 1, { lightRadius: 2.5, lightIntensity: 1.4 }, 1.3);
       if (i === 0) {
         const [qx, qz] = rotate(0, 1.15, rot);
         const [vx, vz] = rotate(0, -0.55, rot);
@@ -987,14 +993,13 @@ export class FirstSnowScene {
     this.plaza(px, pz, 3.4, 3101);
     S.hub = [px, pz];
     S.tree = [px, pz];
-    this.placeWithSockets('herotree_a', px, pz, 0.9, 0.6, { lightRadius: 2.6, lightIntensity: 1.1 }, 1.4);
-    this.giftsAround(px, pz, 1.2, 4, 31);
+    this.treeWithGifts(px, pz, 0.9, 0.6, { lightRadius: 2.6, lightIntensity: 1.1 }, 1.4, 1.2, 4, 31);
     const stalls: [number, number][] = [[-2.4, -2.4], [2.6, -2.2], [-2.6, 2.0]];
     stalls.forEach(([dx, dz], i) => {
       const x = px + dx;
       const z = pz + dz;
       const rot = facing(x, z, px + 8, pz + 8);
-      this.placeWithSockets('stall_a', x, z, rot, 1, { lightRadius: 2.4, lightIntensity: 1.4 }, 1.2);
+      this.placeWithSockets(['stall_a', 'stall_d', 'stall_b'][i] ?? 'stall_a', x, z, rot, 1, { lightRadius: 2.4, lightIntensity: 1.4 }, 1.2);
       const [qx, qz] = rotate(0, 1.15, rot);
       const [vx, vz] = rotate(0, -0.55, rot);
       S[`stallQueue${i}`] = [x + qx, z + qz];
@@ -1030,8 +1035,7 @@ export class FirstSnowScene {
     this.plaza(px, pz, 2.4, 7101);
     S.hub = [px, pz];
     S.square = [px, pz];
-    this.placeWithSockets('herotree_a', px, pz, 1.7, 0.42, { lightRadius: 2.2, lightIntensity: 1.0 }, 1.0);
-    this.giftsAround(px, pz, 0.9, 2, 71);
+    this.treeWithGifts(px, pz, 1.7, 0.42, { lightRadius: 2.2, lightIntensity: 1.0 }, 1.0, 0.9, 2, 71);
     this.pBench(px + 1.7, pz - 1.6, px, pz);
     this.pBench(px - 1.7, pz + 1.7, px, pz);
     for (const [dx, dz] of [[-2.9, -2.9], [2.9, 2.9]] as [number, number][]) this.lamp(px + dx, pz + dz);
@@ -1090,8 +1094,23 @@ export class FirstSnowScene {
     const T = TERRAINS.forest;
     const [lx, lz] = this.L(150, 8.6);
     this.house('tudor_a', lx, lz, facing(lx, lz, lx + 8, lz + 3), 0.9);
-    this.place('woodpile_a', ...this.L(128, 7.2), -Math.PI / 4);
-    this.place('stump_a', ...this.L(118, 5.6), 0.4);
+    // the woodcutting corner sits to the right of the house as seen from the camera, not in front of its door (owner)
+    const right: [number, number] = [Math.SQRT1_2, -Math.SQRT1_2];
+    let wood: [number, number] | null = null;
+    for (const d of [4.4, 5.2, 6.0, 3.8]) {
+      const wx = lx + right[0] * d;
+      const wz = lz + right[1] * d;
+      if (!this.blocked(wx, wz, 1.0) && this.islandAt(wx, wz, 2)) {
+        wood = [wx, wz];
+        break;
+      }
+    }
+    if (wood) {
+      this.place('woodpile_a', wood[0], wood[1], Math.PI / 4);
+      this.place('stump_a', wood[0] + 0.9, wood[1] + 0.9, 0.4);
+      this.place('stump_a', wood[0] + 1.5, wood[1] + 0.2, 1.7, 0.8);
+      this.keepouts.push({ x: wood[0], z: wood[1], r: 1.8 });
+    }
     const [fx, fz] = this.L(330, 6.4);
     S.hub = [fx, fz];
     S.fire = [fx, fz];
@@ -1105,7 +1124,27 @@ export class FirstSnowScene {
       S.hillTop = [this.isl.cx + f.ax - f.dx * 1.2, this.isl.cz + f.az - f.dz * 1.2];
       this.place('sled_a', S.stairsFoot[0] + 0.8, S.stairsFoot[1] - 0.5, 0.9);
     }
+    // gravel paths from the road to the door, the woodcutting corner, the fire and the stairs
+    const roadside = (x: number, z: number): [number, number] => {
+      const n = NET.nearest(x, z);
+      if (!n) return [x, z];
+      const p = n.road.samples[n.i]!;
+      const d = Math.hypot(x - p.x, z - p.z) || 1;
+      const off = n.road.half + n.road.spec.walk + 0.15;
+      return [p.x + ((x - p.x) / d) * off, p.z + ((z - p.z) / d) * off];
+    };
+    const door = this.doors.length ? ([this.doors[this.doors.length - 1]!.x, this.doors[this.doors.length - 1]!.z] as [number, number]) : ([lx, lz] as [number, number]);
+    this.stonePath([roadside(...door), door], 51);
+    if (wood) this.stonePath([door, [wood[0] + 0.6, wood[1] + 1.2]], 52);
+    this.stonePath([roadside(fx, fz), [fx, fz]], 53);
+    if (S.stairsFoot) this.stonePath([[fx, fz], S.stairsFoot], 54);
+    // a deeper forest behind (the island is bigger now)
     this.plantClusters([
+      { x: -13, z: -9, r: 3.6, n: 14, kinds: ['fir_a', 'fir_b', 'spruce_a', 'pine_c', 'pine_a'], s: [0.9, 1.35] },
+      { x: -6, z: -15, r: 3.4, n: 12, kinds: ['spruce_a', 'fir_a', 'pine_c', 'birch_a'], s: [0.9, 1.3] },
+      { x: 4, z: -15, r: 3.0, n: 10, kinds: ['fir_b', 'spruce_a', 'pine_a'], s: [0.85, 1.25] },
+      { x: -15, z: 2, r: 3.0, n: 10, kinds: ['fir_a', 'pine_c', 'birch_a', 'spruce_a'], s: [0.85, 1.25] },
+      { x: 12, z: -11, r: 2.8, n: 8, kinds: ['spruce_a', 'fir_b', 'birch_a'], s: [0.85, 1.2] },
       { x: -5, z: -10, r: 3.0, n: 10, kinds: ['fir_a', 'fir_b', 'spruce_a', 'pine_c'], s: [0.9, 1.25] },
       { x: -10.5, z: -2, r: 3.0, n: 9, kinds: ['fir_a', 'spruce_a', 'pine_c', 'pine_a'], s: [0.85, 1.2] },
       { x: 3, z: -10, r: 2.6, n: 7, kinds: ['fir_b', 'spruce_a', 'fir_a'], s: [0.85, 1.2] },
@@ -1159,27 +1198,116 @@ export class FirstSnowScene {
     this.keepouts.push({ x: (S.snowballA[0] + S.snowballB[0]) / 2, z: (S.snowballA[1] + S.snowballB[1]) / 2, r: 2.2 });
   }
 
+  /**
+   * The farm island, planned (owner: houses sat on the fields; corn and pumpkin fields lit up, a few greenhouses).
+   * A local frame from the road: u points at the road's bend near the centre, v runs along it. The farmstead
+   * (house, barn, yard, hay) sits inside the bend by the road; across the island a 3 × 2 grid of plots (corn,
+   * pumpkins, ploughed beds) with gravel paths between them strung with lights; three greenhouses in a row between
+   * the road and the plots.
+   */
   private layoutFarm(): void {
     const S = this.islandSpots.farm!;
-    const [hx, hz] = this.L(300, 6.5);
-    this.house('cottage_b', hx, hz, facing(hx, hz, hx + 6, hz + 6), 1.0);
-    const [bx, bz] = this.L(200, 7.5);
-    this.house('barn_a', bx, bz, facing(bx, bz, bx + 6, bz + 3), 1.0);
-    const [gx, gz] = this.L(350, 10.5);
-    this.house('greenhouse_a', gx, gz, facing(gx, gz, gx - 1, gz + 6), 1.0);
-    const [yx, yz] = this.L(250, 2.4);
+    const I = this.isl;
+    const road = NET.road('R2');
+    let ux = 1;
+    let uz = 0;
+    if (road) {
+      let best = road.samples[0]!;
+      for (const p of road.samples) if (Math.hypot(p.x - I.cx, p.z - I.cz) < Math.hypot(best.x - I.cx, best.z - I.cz)) best = p;
+      const d = Math.hypot(best.x - I.cx, best.z - I.cz) || 1;
+      ux = (best.x - I.cx) / d;
+      uz = (best.z - I.cz) / d;
+    }
+    const vx = -uz;
+    const vz = ux;
+    const P = (a: number, b: number): [number, number] => [I.cx + ux * a + vx * b, I.cz + uz * a + vz * b];
+    const rotU = Math.atan2(ux, uz); // facing +u
+    // ---- farmstead inside the bend, fronts to the road
+    const [hx, hz] = P(12.6, -4.6);
+    this.house('cottage_b', hx, hz, rotU + Math.PI, 1.0);
+    const [bx, bz] = P(13.2, 4.2);
+    this.house('barn_a', bx, bz, rotU + Math.PI, 1.0);
+    const [yx, yz] = P(10.6, 0);
     S.hub = [yx, yz];
     S.yard = [yx, yz];
-    // fields with furrows, a scarecrow in two of them, hay bales at the edges
-    FARM_FIELDS.forEach(([deg, r, w, d], i) => this.field(this.L(deg, r), w, d, deg, 81 + i));
-    for (const [deg, r] of [[40, 6.5], [95, 8.5]] as [number, number][]) {
-      const [x, z] = this.L(deg, r);
-      this.place('scarecrow_a', x + 0.4, z - 0.3, facing(x, z, x + 5, z + 5), 1);
+    for (const [a, b, r] of [[15.6, 1.2, 0.3], [16.1, 2.0, 1.4], [15.2, 7.6, 2.2]] as [number, number, number][]) this.place('haybale_a', ...P(a, b), r, 1);
+    this.place('woodpile_a', ...P(15.2, -8.4), rotU + Math.PI);
+    this.lamp(...P(10.0, -2.2));
+    // ---- three greenhouses in a row, between the road and the plots
+    for (const b of [-6.4, 0, 6.4]) {
+      const [gx, gz] = P(0.6, b);
+      this.house('greenhouse_a', gx, gz, rotU + Math.PI, 1.0);
     }
-    for (const [deg, r, rot] of [[68, 10.5, 0.3], [72, 11.4, 1.4], [125, 11.8, 2.2], [15, 11.2, 0.9], [176, 11.2, 0.2]] as [number, number, number][]) this.place('haybale_a', ...this.L(deg, r), rot, 1);
-    this.orchard(this.L(200, 12.2), 2, 3, 200);
-    this.place('woodpile_a', ...this.L(275, 9.5), 0.3);
-    this.lamp(...this.L(262, 3.6));
+    // ---- the plots: 3 across (v) × 2 deep (u), paths between, lights along the paths
+    const kinds: ('corn' | 'pumpkin' | 'beds')[] = ['pumpkin', 'corn', 'beds', 'corn', 'pumpkin', 'corn'];
+    const plotW = 5.4;
+    const plotD = 4.2;
+    let k = 0;
+    for (const a of [-6.2, -11.4]) {
+      for (const b of [-6.3, 0, 6.3]) {
+        const [cx, cz] = P(a, b);
+        const kind = kinds[k++]!;
+        if (!this.islandAt(cx, cz, 2.5) || NET.paved(cx, cz, 2.2)) continue;
+        const rot = rotU;
+        this.spawn(this.renderer.addMesh(buildField(plotW, plotD, 300 + k), `farm-plot-${k}`), cx, this.walkHeight(cx, cz), cz, rotU);
+        this.footprints.push({ x: cx, z: cz, rot, minX: -plotW / 2, maxX: plotW / 2, minZ: -plotD / 2, maxZ: plotD / 2 });
+        this.keepouts.push({ x: cx, z: cz, r: Math.hypot(plotW, plotD) / 2 + 0.2 });
+        if (kind === 'corn') {
+          for (const da of [-1.4, -0.45, 0.5, 1.45]) {
+            const [rx, rz] = P(a + da, b);
+            this.spawn(this.meshIds.get('cornrow_a')!, rx, this.walkHeight(rx, rz), rz, rotU, 1.15);
+          }
+          if (k % 2 === 0) this.place('scarecrow_a', ...P(a + 0.2, b + 1.9), rotU + Math.PI);
+        } else if (kind === 'pumpkin') {
+          for (const [da, db] of [[-0.9, -1.2], [0.9, 1.1]] as [number, number][]) {
+            const [px, pz] = P(a + da, b + db);
+            this.placeWithSockets('pumpkins_a', px, pz, rotU + Math.PI, 1, { lightRadius: 1.6, lightIntensity: 0.9, hex: FIRE_HEX, flicker: 0.2 }, 0);
+          }
+        }
+      }
+    }
+    // lights all over the fields: string lights along the paths between the plots, lanterns at the crossings
+    for (const b of [-3.15, 3.15]) {
+      for (const a of [-6.2, -11.4]) {
+        const [x, z] = P(a, b);
+        if (this.islandAt(x, z, 1.5)) this.placeWithSockets('lightpoles_a', x, z, Math.atan2(ux, uz), 0.95, { lightRadius: 2.2, lightIntensity: 0.8 }, 0);
+      }
+    }
+    for (const b of [-6.3, 0, 6.3]) {
+      const [x, z] = P(-8.8, b);
+      if (this.islandAt(x, z, 1.5)) this.placeWithSockets('lightpoles_a', x, z, Math.atan2(vx, vz), 0.95, { lightRadius: 2.2, lightIntensity: 0.8 }, 0);
+    }
+    for (const [a, b] of [[-3.4, -9.4], [-3.4, 9.4], [-14.2, -3.15], [-14.2, 3.15]] as [number, number][]) {
+      const [x, z] = P(a, b);
+      if (this.islandAt(x, z, 1.2)) this.lamp(x, z);
+    }
+    // gravel paths: road → farmstead, road → greenhouses → plots
+    this.stonePath([P(7.2, -1.2), P(9.0, -0.4), P(10.6, 0)], 81);
+    this.stonePath([P(3.6, 2.8), P(2.6, 3.2), P(-1.6, 3.15), P(-3.6, 3.15), P(-8.8, 3.15), P(-13.6, 3.15)], 82);
+    this.stonePath([P(-3.6, -3.15), P(-8.8, -3.15), P(-13.6, -3.15)], 83);
+    this.stonePath([P(-8.8, -8.6), P(-8.8, 8.6)], 84);
+    this.orchard(P(12.4, 10.6), 2, 3, (Math.atan2(uz, ux) * 180) / Math.PI);
+  }
+
+  /** A gravel path of flat stepping stones along a polyline (two staggered rows). */
+  private stonePath(pts: [number, number][], seed: number): void {
+    const rnd = mulberry32(seed);
+    const stones: [number, number, number, number][] = [];
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const [ax, az] = pts[k]!;
+      const [bx, bz] = pts[k + 1]!;
+      const L = Math.hypot(bx - ax, bz - az);
+      const nx = -(bz - az) / (L || 1);
+      const nz = (bx - ax) / (L || 1);
+      for (let t = 0; t < L; t += 0.42) {
+        const side = (Math.round(t / 0.42) % 2 === 0 ? 1 : -1) * 0.2;
+        const x = ax + ((bx - ax) * t) / L + nx * (side + (rnd() - 0.5) * 0.08);
+        const z = az + ((bz - az) * t) / L + nz * (side + (rnd() - 0.5) * 0.08);
+        if (NET.paved(x, z, 0.05)) continue;
+        stones.push([x, this.walkHeight(x, z) + 0.015, z, 0.15 + rnd() * 0.06]);
+      }
+    }
+    if (stones.length) this.spawn(this.renderer.addMesh(buildStones(stones, seed), `stones-${seed}`), 0, 0, 0);
   }
 
   // ------------------------------------------------------------------------------------------ roads furniture, lots, trees
@@ -1289,14 +1417,14 @@ export class FirstSnowScene {
   /** Avenue trees on the verges of the loop roads (main, market, hamlet, farm). */
   private avenueTrees(): void {
     const rnd = mulberry32(99);
-    for (const id of ['R1', 'R2', 'boulevardFront', 'boulevardBack', 'avenueFront', 'avenueWest', 'avenueEast']) {
+    for (const id of ['R1', 'R2', 'boulevard', 'avenueWest', 'avenueEast']) {
       const r = NET.road(id);
       if (!r) continue;
       const off = r.half + r.spec.walk + 0.85;
       // each street gets its own mix (owner: identical trees everywhere looked spammed)
       const mixes: Record<string, string[]> = {
         R1: ['birch_a', 'roundtree_b', 'birch_a', 'holly_a'], R2: ['poplar_a', 'roundtree_a', 'pine_b'],
-        boulevardFront: ['roundtree_a', 'birch_a', 'roundtree_b', 'topiary_a'], boulevardBack: ['poplar_a', 'roundtree_b', 'birch_a'],
+        boulevard: ['roundtree_a', 'birch_a', 'roundtree_b', 'topiary_a', 'poplar_a'],
         avenueFront: ['topiary_a', 'roundtree_a'], avenueWest: ['birch_a', 'holly_a'], avenueEast: ['roundtree_b', 'poplar_a'],
       };
       const mix = mixes[id] ?? ['roundtree_a'];
@@ -1436,9 +1564,38 @@ export class FirstSnowScene {
   private lamp(x: number, z: number): void {
     if (this.lamps.some(([lx, lz]) => Math.hypot(lx - x, lz - z) < LAMP_SPACING)) return;
     if (this.audience.some((a) => Math.hypot(a.x - x, a.z - z) < 1.4)) return;
+    if (this.inDoorZone(x, z)) return;
+    // never on top of a fire, a stall, a bench or a tree trunk (owner: a lamp stood on the brazier)
+    if (this.colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 0.6) || this.footprints.some((f) => inBox(f, x, z, 0.4))) return;
     this.lamps.push([x, z]);
     if (this.place('streetlamp_a', x, z, Math.PI / 4)) this.light(x, this.walkHeight(x, z) + 2.0, z, 2.8, 1.25, 0.05);
     this.keepouts.push({ x, z, r: 0.45 });
+  }
+
+  /** A little Christmas tree with presents round its foot, wherever the tree really ended up (or neither). */
+  private treeWithGifts(x: number, z: number, rot: number, scale: number, light: { lightRadius: number; lightIntensity: number }, keepout: number, r: number, n: number, seed: number): void {
+    const e = this.placeWithSockets('herotree_a', x, z, rot, scale, light, keepout);
+    if (!e) return;
+    const i = entityIndex(e);
+    this.giftsAround(this.c.Transform.x[i]!, this.c.Transform.z[i]!, r, n, seed);
+  }
+
+  /**
+   * The strip in front of a door (1.8 wide, 2.8 deep from the step) where nothing tall may stand: no lamp posts, sign
+   * posts or light poles in front of a door (docs/DECOR_RULES.md).
+   */
+  private inDoorZone(x: number, z: number): boolean {
+    for (const d of this.doors) {
+      let fx = d.x - d.face[0];
+      let fz = d.z - d.face[1];
+      const l = Math.hypot(fx, fz) || 1;
+      fx /= l;
+      fz /= l;
+      const along = (x - d.x) * fx + (z - d.z) * fz;
+      const across = Math.abs(-(x - d.x) * fz + (z - d.z) * fx);
+      if (along > -0.4 && along < 2.8 && across < 0.9) return true;
+    }
+    return false;
   }
 
   private giftsAround(x: number, z: number, r: number, n: number, seed: number): void {
@@ -1607,7 +1764,7 @@ export class FirstSnowScene {
         const [ox, oz] = rotate(sx * scale, 0, rot);
         this.collider(x + ox, z + oz, 0.12);
       }
-    } else if (['stall_a', 'busstop_a', 'woodpile_a', 'gardenbed_a', 'picket_a'].includes(id)) this.footprint(id, x, z, rot, scale, 0.05);
+    } else if (['stall_a', 'stall_b', 'stall_c', 'stall_d', 'busstop_a', 'woodpile_a', 'gardenbed_a', 'picket_a', 'cornrow_a', 'pumpkins_a'].includes(id)) this.footprint(id, x, z, rot, scale, 0.05);
   }
 
   private placeWithSockets(
@@ -1619,10 +1776,22 @@ export class FirstSnowScene {
     light: { lightRadius: number; lightIntensity: number; hex?: string; flicker?: number },
     keepout: number,
   ): Entity | null {
+    if ((id === 'lightpoles_a' || id === 'signpost_a') && this.inDoorZone(x, z)) return null;
     if (ROAD_SHY.has(id)) {
       const at = this.offRoad(id, x, z, rot, scale);
       if (!at) return null;
       [x, z] = at;
+    }
+    if (id === 'brazier_a' || id === 'campfire_a') {
+      // a fire never sits under a street lamp (owner): slide it clear of the nearest lamp
+      for (const [lx, lz] of this.lamps) {
+        const d = Math.hypot(x - lx, z - lz);
+        if (d < 1.6) {
+          const k = (1.6 - d) / Math.max(d, 1e-3);
+          x += (x - lx) * k + (d < 1e-3 ? 1.6 : 0);
+          z += (z - lz) * k;
+        }
+      }
     }
     if (keepout > 0) this.keepouts.push({ x, z, r: keepout });
     const mesh = this.meshIds.get(id);

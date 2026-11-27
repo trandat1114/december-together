@@ -1,0 +1,42 @@
+{
+  "id": "cornrow_a",
+  "title": "Winter corn row",
+  "family": "cornrow",
+  "triangles": 736,
+  "bounds_blender_zup": {
+    "min": [
+      -2.1,
+      -0.35,
+      -0.001
+    ],
+    "max": [
+      2.1,
+      0.35,
+      1.332
+    ]
+  },
+  "size": [
+    4.2,
+    0.7,
+    1.333
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_cornear",
+    "fabric_cornleaf",
+    "snow",
+    "wood_cornstalk"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    4,
+    1
+  ],
+  "tri_budget": [
+    100,
+    2400
+  ],
+  "ground_radius": 2.2,
+  "glb_bytes": 65744,
+  "glb_sha256": "af9c6c2b64b9ddff0182200e174e8ef74d73f43f2ff56901c81d528dc655d8df"
+}

@@ -30,6 +30,9 @@ interface Bike {
   bellCooldown: number;
   x: number;
   z: number;
+  /** seconds stopped behind a car; then the bike goes round it for a moment (no car/bike stand-off) */
+  wait: number;
+  ghost: number;
 }
 
 const SADDLE_Y = 0.535;
@@ -70,7 +73,7 @@ export class Bicycles {
       this.riders.push(rider);
       if (passenger) this.passengers.push(passenger);
       const total = cum[n]!;
-      const b: Bike = { spec, bike, rider, passenger, cum, total, s: total * spec.startT, v: spec.speed, heading: 0, crank: 0, bellCooldown: 2, x: 0, z: 0 };
+      const b: Bike = { spec, bike, rider, passenger, cum, total, s: total * spec.startT, v: spec.speed, heading: 0, crank: 0, bellCooldown: 2, x: 0, z: 0, wait: 0, ghost: 0 };
       this.locate(b);
       b.heading = this.tangent(b);
       this.bikes.push(b);
@@ -97,6 +100,7 @@ export class Bicycles {
       // nearest obstacle ahead in the lane corridor (cars, other bikes, people on the road)
       let ahead = Infinity;
       let person = Infinity;
+      let carAhead = Infinity;
       const scan = (xs: Float32Array, count: number, isPerson: boolean): void => {
         for (let i = 0; i < count; i++) {
           const dx = xs[i * 2]! - b.x;
@@ -106,11 +110,20 @@ export class Bicycles {
           if (along > 0.3 && along < 4 && lateral < 0.75) {
             ahead = Math.min(ahead, along);
             if (isPerson) person = Math.min(person, along);
+            else carAhead = Math.min(carAhead, along);
           }
         }
       };
-      scan(cars, carCount, false);
+      if (b.ghost > 0) b.ghost -= dt;
+      else scan(cars, carCount, false);
       scan(people, peopleCount, true);
+      if (b.v < 0.05 && carAhead < 3) {
+        b.wait += dt;
+        if (b.wait > 3) {
+          b.ghost = 3;
+          b.wait = 0;
+        }
+      } else b.wait = 0;
       for (const o of this.bikes) {
         if (o === b) continue;
         const dx = o.x - b.x;
