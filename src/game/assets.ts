@@ -2,7 +2,12 @@ import { parseGlb } from '../engine/assets/glb';
 import { packGlb, type PackedMesh } from '../engine/assets/pack';
 
 /** All runtime GLBs exported by the asset factory (tools/asset-factory), resolved to hashed build URLs. */
-const GLB_URLS = import.meta.glob('../../assets/runtime/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+// Archived blockouts (cottage_a/b/c) stay out of the build.
+const GLB_URLS = import.meta.glob(['../../assets/runtime/*.glb', '!../../assets/runtime/cottage_[abc].glb'], {
+  query: '?url',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
 
 export interface LoadedAssets {
   meshes: Record<string, PackedMesh>;
