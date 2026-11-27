@@ -24,6 +24,18 @@ export interface PassContributor {
   draw(pass: GPURenderPassEncoder): void;
 }
 
+/**
+ * Optional GPU pass timing (implemented by the profiler with 'timestamp-query').
+ * Pass names: 'shadow' | 'main' | 'bloom' | 'composite'. Return undefined when timing is off/unsupported.
+ */
+export interface PassTimer {
+  timestampWrites(pass: string, edge: 'begin' | 'end' | 'both'): GPURenderPassTimestampWrites | undefined;
+  /** Encode query resolution/copies after all passes (before finish). */
+  resolve(encoder: GPUCommandEncoder): void;
+  /** Called right after queue.submit (start async readback here, never block). */
+  submitted(): void;
+}
+
 /** Hook for screen-space overlays drawn after tone mapping (canvas UI). */
 export interface OverlayContributor {
   draw(pass: GPURenderPassEncoder): void;
@@ -60,8 +72,8 @@ export class Renderer {
   readonly frame = new FrameUniforms();
   readonly device: GPUDevice;
   readonly sampleCount = 4;
-  bloomThreshold = 1.0;
-  bloomIntensity = 0.55;
+  bloomThreshold = 1.25;
+  bloomIntensity = 0.42;
   shadowSize = 2048;
   shadowCenter: Vec3 = [0, 0, 0];
   shadowRadius = 17;
@@ -84,6 +96,10 @@ export class Renderer {
   private linearSampler: GPUSampler;
   private targets: Targets | null = null;
   private contributors: PassContributor[] = [];
+  /** Optional GPU timer (profiler). */
+  timer: PassTimer | null = null;
+  /** CPU time spent encoding + submitting the last frame (ms). */
+  lastEncodeMs = 0;
   private overlays: OverlayContributor[] = [];
   private lightView = mat4();
   private lightProj = mat4();
@@ -374,6 +390,8 @@ export class Renderer {
     this.updateShadowMatrix();
     d.queue.writeBuffer(this.frameBuffer, 0, f.data);
 
+    const cpuStart = performance.now();
+    const tw = this.timer;
     const enc = d.createCommandEncoder({ label: 'frame' });
     for (const c of this.contributors) c.compute?.(enc);
 
@@ -382,6 +400,7 @@ export class Renderer {
       label: 'shadow',
       colorAttachments: [],
       depthStencilAttachment: { view: this.shadowTex.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
+      timestampWrites: tw?.timestampWrites('shadow', 'both'),
     });
     sp.setPipeline(this.shadowPipeline);
     sp.setBindGroup(0, this.shadowBindGroup);
@@ -393,6 +412,7 @@ export class Renderer {
       label: 'main',
       colorAttachments: [{ view: t.msaaColor.createView(), resolveTarget: t.hdr.createView(), loadOp: 'clear', storeOp: 'discard', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
       depthStencilAttachment: { view: t.msaaDepth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' },
+      timestampWrites: tw?.timestampWrites('main', 'both'),
     });
     mp.setPipeline(this.skyPipeline);
     mp.setBindGroup(0, this.skyBindGroup);
@@ -404,8 +424,15 @@ export class Renderer {
     mp.end();
 
     // 3) bloom chain
+    const bloomPasses = 1 + (t.bloom.length - 1) * 2;
+    let bloomIndex = 0;
     const fullscreen = (target: GPUTexture, pipeline: GPURenderPipeline, group: GPUBindGroup, load: GPULoadOp): void => {
-      const p = enc.beginRenderPass({ colorAttachments: [{ view: target.createView(), loadOp: load, storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+      const edge = bloomIndex === 0 ? 'begin' : bloomIndex === bloomPasses - 1 ? 'end' : null;
+      bloomIndex++;
+      const p = enc.beginRenderPass({
+        colorAttachments: [{ view: target.createView(), loadOp: load, storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+        timestampWrites: edge ? tw?.timestampWrites('bloom', edge) : undefined,
+      });
       p.setPipeline(pipeline);
       p.setBindGroup(0, group);
       p.draw(3);
@@ -421,6 +448,7 @@ export class Renderer {
     const cp = enc.beginRenderPass({
       label: 'composite',
       colorAttachments: [{ view: swap.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+      timestampWrites: tw?.timestampWrites('composite', 'both'),
     });
     cp.setPipeline(this.postPipelines.composite);
     cp.setBindGroup(0, pb.composite0);
@@ -428,7 +456,10 @@ export class Renderer {
     cp.draw(3);
     for (const o of this.overlays) o.draw(cp);
     cp.end();
+    tw?.resolve(enc);
     d.queue.submit([enc.finish()]);
+    tw?.submitted();
+    this.lastEncodeMs = performance.now() - cpuStart;
   }
 
   private drawMeshes(pass: GPURenderPassEncoder, countStats: boolean): void {

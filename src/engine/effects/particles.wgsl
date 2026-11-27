@@ -132,13 +132,13 @@ fn warm_at(w: vec3f) -> vec3f {
   let life = max(p.vel.w, 0.001);
   let k = clamp(p.pos.w / life, 0.0, 1.0);
   let corner = quad_corner(vi);
-  let size = mix(0.12, 0.62, sqrt(k)) * (0.85 + 0.3 * hash11(f32(ii)));
+  let size = mix(0.14, 0.8, sqrt(k)) * (0.85 + 0.3 * hash11(f32(ii)));
   let w = p.pos.xyz + (F.camRight.xyz * corner.x + F.camUp.xyz * corner.y) * size;
   o.clip = F.viewProj * vec4f(w, 1.0);
   o.uv = corner;
-  let a = smoothstep(0.0, 0.12, k) * (1.0 - smoothstep(0.45, 1.0, k)) * 0.2 * select(1.0, 0.0, p.vel.w <= 0.0);
+  let a = smoothstep(0.0, 0.1, k) * (1.0 - smoothstep(0.4, 1.0, k)) * 0.34 * select(1.0, 0.0, p.vel.w <= 0.0);
   let shade = F.moonColor.rgb * F.moonDir.w * 0.25 + F.skyAmb.rgb * 1.1 + warm_at(p.pos.xyz) * 0.5;
-  let col = vec3f(0.78, 0.8, 0.86) * shade;
+  let col = vec3f(0.82, 0.84, 0.9) * shade + vec3f(0.035, 0.04, 0.05);
   o.color = vec4f(col * a, a);
   o.soft = 0.0;
   return o;

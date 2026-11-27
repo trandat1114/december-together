@@ -126,7 +126,7 @@ export class FirstSnowScene {
         if (s.name.startsWith('socket_smoke')) this.smoke.push(p);
         else if (s.name.startsWith('socket_light')) {
           const door = s.name.includes('door');
-          this.light(p[0], p[1], p[2], door ? 2.7 : 2.2, door ? 1.5 : 1.05, true);
+          this.light(p[0], p[1], p[2], door ? 2.8 : 2.3, door ? 1.9 : 1.35, true);
         }
       }
     }
@@ -138,12 +138,12 @@ export class FirstSnowScene {
         const [sx, sy, sz] = s.position;
         const top = s.name.includes('top');
         const low = s.name.includes('low');
-        this.light(ht.x + sx, sy, ht.z + sz, top ? 2.2 : low ? 3.6 : 2.8, top ? 1.2 : low ? 1.25 : 0.9, true);
+        this.light(ht.x + sx, sy, ht.z + sz, top ? 2.2 : low ? 3.8 : 2.8, top ? 1.1 : low ? 1.6 : 1.1, true);
       }
     }
 
     for (const [x, z] of LAYOUT.lanterns) {
-      if (place('lantern_a', x, z, FACE_CAMERA)) this.light(x, ground_y(x, z) + 1.55, z, 2.5, 1.15, true);
+      if (place('lantern_a', x, z, FACE_CAMERA)) this.light(x, ground_y(x, z) + 1.55, z, 2.6, 1.45, true);
     }
     for (const f of LAYOUT.fences) place('fence_a', f.x, f.z, f.rot);
     for (const g of LAYOUT.gifts) place(g.id, g.x, g.z, g.rot, g.s);
@@ -181,7 +181,7 @@ export class FirstSnowScene {
       { x: LAYOUT.snowman.x, z: LAYOUT.snowman.z, r: 1.4 },
     ];
     let attempts = 0;
-    while (placed.length < 46 && attempts++ < 4000) {
+    while (placed.length < 40 && attempts++ < 4000) {
       const a = rnd() * Math.PI * 2;
       const r = 4.2 + Math.sqrt(rnd()) * 8.3;
       const x = Math.cos(a) * r;
@@ -193,7 +193,7 @@ export class FirstSnowScene {
       if (v < -4 && rnd() < 0.6) continue;
       if (this.terrain.pathDistance(x, z) < 1.3) continue;
       if (keepOut.some((k) => Math.hypot(x - k.x, z - k.z) < k.r)) continue;
-      const s = 0.75 + rnd() * 0.55;
+      const s = 0.65 + rnd() * rnd() * 0.85;
       if (placed.some(([px, pz, ps]) => Math.hypot(x - px, z - pz) < 0.9 * (s + ps))) continue;
       placed.push([x, z, s]);
       const kind = kinds[v < 0 ? 2 : Math.floor(rnd() * 2)]!;
@@ -237,10 +237,10 @@ export function applyBlueHour(renderer: Renderer): void {
   // Blender light travel (-0.5, -0.42, -0.76) Z-up -> engine Y-up (x, z, -y)
   const d = [-0.5, -0.76, 0.42];
   const l = Math.hypot(d[0]!, d[1]!, d[2]!);
-  f.setVec('moonDir', d[0]! / l, d[1]! / l, d[2]! / l, 1.25);
-  f.setVec('moonColor', ...hexLinear('#C9D8F0'), 0);
-  f.setVec('skyAmb', 0.13, 0.18, 0.31, 0);
-  f.setVec('groundAmb', 0.08, 0.09, 0.12, 0);
+  f.setVec('moonDir', d[0]! / l, d[1]! / l, d[2]! / l, 0.78);
+  f.setVec('moonColor', ...hexLinear('#BCD0F2'), 0);
+  f.setVec('skyAmb', 0.085, 0.13, 0.25, 0);
+  f.setVec('groundAmb', 0.05, 0.06, 0.09, 0);
   f.setVec('fogColor', ...hexLinear('#2A3B54'), 0);
   f.setVec('fogParams', 10.5, 17.5, 1 / 2048, 0);
   f.setVec('wind', 0.22, 0.12, 0, 1);

@@ -140,7 +140,7 @@ def hero_tree(col):
             k += 1
     # star: flat five-point prism, warm emissive
     top = env[-1][0] + env[-1][2]
-    star_mat = dt.material("glass_star", dt.PALETTE["candle"], rough=0.3, emission_hex=dt.PALETTE["candle"], emission_strength=7.0)
+    star_mat = dt.material("glass_star", dt.PALETTE["candle"], rough=0.3, emission_hex=dt.PALETTE["amber"], emission_strength=3.2)
     pts = []
     for i in range(10):
         a = math.pi / 2 + i * math.pi / 5

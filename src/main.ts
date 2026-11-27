@@ -14,6 +14,8 @@ interface DevBridge {
   frame?: number;
   stats?: Record<string, unknown>;
   assetErrors?: string[];
+  /** Dev-only: place the camera for deterministic screenshots (numbers only, no eval). */
+  setView?: (x: number, z: number, zoom: number) => void;
 }
 const bridge: DevBridge = { ready: false };
 (window as unknown as { __dt: DevBridge }).__dt = bridge;
@@ -96,6 +98,15 @@ async function boot(): Promise<void> {
     if (info.reason !== 'destroyed') showFallback(`The GPU device was lost (${info.message || info.reason}). Please reload the page.`);
   });
   requestAnimationFrame(tick);
+  if (import.meta.env.DEV) {
+    bridge.setView = (x: number, z: number, zoom: number): void => {
+      if (![x, z, zoom].every(Number.isFinite)) return;
+      camera.target.x = camera.current.x = x;
+      camera.target.z = camera.current.z = z;
+      camera.target.zoom = camera.current.zoom = Math.min(camera.maxZoom, Math.max(camera.minZoom, zoom));
+      camera.clampTarget();
+    };
+  }
   bridge.ready = true;
   bridge.adapter = gpu.adapter;
   bridge.assetErrors = assets.errors;

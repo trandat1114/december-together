@@ -7,7 +7,7 @@ import particlesWgsl from './particles.wgsl?raw';
 export const SNOW_PRESETS = { off: 0, low: 900, cozy: 3600, high: 10000 } as const;
 export type SnowPreset = keyof typeof SNOW_PRESETS;
 
-const MAX_SNOW = 12000;
+const DEFAULT_CAPACITY = 12000;
 const FOREGROUND_FRACTION = 0.04;
 const SMOKE_PER_EMITTER = 56;
 const MAX_EMITTERS = 4;
@@ -51,7 +51,12 @@ export class WeatherEffects implements PassContributor {
   private dt = 0;
   private time = 0;
 
-  constructor(private readonly renderer: Renderer, seed = 2026) {
+  /** Maximum snow particles this instance can simulate (buffer size); the game uses 12k, the benchmark more. */
+  readonly capacity: number;
+
+  constructor(private readonly renderer: Renderer, seed = 2026, capacity = DEFAULT_CAPACITY) {
+    this.capacity = capacity;
+    const MAX_SNOW = capacity;
     const d = (this.device = renderer.device);
     this.simBuffer = d.createBuffer({ size: SIM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST, label: 'weather-sim' });
     this.snowBuffer = d.createBuffer({ size: MAX_SNOW * PARTICLE_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label: 'snow' });
@@ -159,7 +164,12 @@ export class WeatherEffects implements PassContributor {
 
   setSnowPreset(p: SnowPreset): void {
     this.preset = p;
-    this.snowCount = Math.min(SNOW_PRESETS[p], MAX_SNOW);
+    this.snowCount = Math.min(SNOW_PRESETS[p], this.capacity);
+  }
+
+  /** Explicit particle count (benchmark sweeps); clamped to capacity. */
+  setSnowCount(n: number): void {
+    this.snowCount = Math.max(0, Math.min(Math.floor(n), this.capacity));
   }
 
   setSmokeEmitters(points: [number, number, number][]): void {
