@@ -31,6 +31,7 @@ interface DevBridge {
   bike?: (i: number) => [number, number] | null;
   /** dev: [x, z, rotY, swayAmplitude] of every villager (jitter probe) */
   people?: () => number[];
+  activities?: () => Record<string, number>;
   /** Dev-only: RMS level of the master bus (0..1) to verify audio is produced. */
   audioLevel?: () => number;
   /** Dev-only: exercise the device-loss recovery path. */
@@ -250,6 +251,16 @@ async function boot(onLost: LostHandler): Promise<void> {
         }
       }
       return out;
+    };
+    bridge.activities = () => {
+      const counts: Record<string, number> = {};
+      for (const v of life ? [life.villagers, ...life.islanders] : []) {
+        for (let i = 0; i < v.entities.length; i++) {
+          const a = v.debug(i).activity;
+          counts[a] = (counts[a] ?? 0) + 1;
+        }
+      }
+      return counts;
     };
     bridge.audioLevel = () => audio.getLevel();
     bridge.simulateDeviceLoss = () => {

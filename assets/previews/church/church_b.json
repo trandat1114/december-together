@@ -1,0 +1,62 @@
+{
+  "id": "church_b",
+  "title": "Town cathedral (cross plan, twin spires, festive lights)",
+  "family": "church",
+  "triangles": 9080,
+  "bounds_blender_zup": {
+    "min": [
+      -5.105,
+      -5.039,
+      0.0
+    ],
+    "max": [
+      5.105,
+      7.037,
+      10.51
+    ]
+  },
+  "size": [
+    10.21,
+    12.077,
+    10.51
+  ],
+  "sockets": [
+    "socket_light_door",
+    "socket_light_rose",
+    "socket_light_side_l",
+    "socket_light_side_r"
+  ],
+  "materials": [
+    "fabric_cranberry",
+    "glass_bulb_amber",
+    "glass_bulb_green",
+    "glass_bulb_red",
+    "glass_bulb_white",
+    "glass_stain_blue",
+    "glass_stain_gold",
+    "glass_stain_red",
+    "glass_star",
+    "metal_black",
+    "metal_copper_green",
+    "pine_garland",
+    "pine_wreath",
+    "snow",
+    "stone",
+    "stone_church",
+    "stone_slate_roof",
+    "wood_cranberry",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    10,
+    10
+  ],
+  "tri_budget": [
+    800,
+    16000
+  ],
+  "ground_radius": 6.5,
+  "glb_bytes": 1001240,
+  "glb_sha256": "142222763aaef98fdd63aa943a8b2b3228c0c420b2fc99cd3d43c98a3ff63099"
+}

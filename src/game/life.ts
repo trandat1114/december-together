@@ -8,12 +8,14 @@ import { RIG, decodeRig } from './rig';
 import { SantaFlight, buildLadderSegment, buildReinBead, type Rooftop } from './santa';
 import { buildTowns } from './town';
 import { Vehicles, type CarSpec, type Road } from './vehicles';
-import { Villagers, type Person, type VillageCast } from './villagers';
+import { Audience } from './audience';
+import { Villagers, type Person, type Role, type VillageCast } from './villagers';
 
 /** Village life: townsfolk on every island, traffic on roads that cross the bridges, Santa's sleigh in the sky. */
 export interface VillageLife {
   villagers: Villagers;
   islanders: Villagers[];
+  audience: Audience | null;
   vehicles: Vehicles | null;
   santa: SantaFlight | null;
   bikes: Bicycles | null;
@@ -52,37 +54,65 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   if (['a', 'b', 'c', 'd', 'e'].some((k) => look[k] === undefined) || snowball === undefined || cup === undefined) return null;
   const pick = (k: string): number => look[k] ?? look.a!;
   let seed = 101;
-  const adult = (k: string): Person => ({ mesh: pick(k), scale: k === 'i' || k === 'j' ? 0.69 : 0.72, seed: seed++, kind: 'adult' });
-  const child = (k: string, scale = 0.5): Person => ({ mesh: pick(k), scale, seed: seed++, kind: 'child' });
+  /** one person with a role (DT-17a needs-driven AI); elders are looks i/j */
+  const person = (k: string, role: Role, kind: 'adult' | 'child' = 'adult', scale?: number): Person => ({
+    mesh: pick(k),
+    scale: scale ?? (kind === 'child' ? 0.5 : k === 'i' || k === 'j' ? 0.69 : 0.72),
+    seed: seed++,
+    kind,
+    role,
+  });
+  /** friends do things together (snowball duels, swings, walks) */
+  const friends = (list: Person[], a: number, b: number): void => {
+    list[a]!.friend = b;
+    list[b]!.friend = a;
+  };
   const ground = (x: number, z: number): number => scene.walkHeight(x, z);
   const towns = buildTowns(scene);
 
-  // ---- main island
-  const villagers = new Villagers(scene.world, scene.c, ground, towns.main, {
-    wanderers: ['f', 'g', 'i', 'j', 'a', 'b', 'c', 'd', 'e', 'h', 'a', 'c'].map((k) => adult(k)),
-    carolers: ['d', 'a', 'h', 'b'].map((k) => adult(k)),
-    snowballKids: ['a', 'b', 'c', 'd', 'h'].map((k) => child(k)),
-    skaters: [adult('l'), child('m', 0.55)],
-    vendor: adult('a'),
-  }, { snowball, cup });
+  // ---- main island: Mỹ Ngọc and Thùy Trang go round together; carolers on the stage, kids, skaters, a shoveller
+  const mainPeople: Person[] = [
+    person('f', 'stroller'), person('g', 'stroller'),
+    person('i', 'elder'), person('j', 'elder'),
+    ...['a', 'b', 'c', 'd', 'e', 'h', 'a', 'c'].map((k) => person(k, 'stroller')),
+    ...['d', 'a', 'h', 'b'].map((k) => person(k, 'caroler')),
+    ...['a', 'b', 'c', 'd', 'h'].map((k) => person(k, 'kid', 'child')),
+    person('l', 'skater'), person('m', 'skater', 'child', 0.55),
+    person('k', 'shoveler'),
+    person('a', 'vendor'),
+  ];
+  friends(mainPeople, 0, 1);
+  friends(mainPeople, 2, 3);
+  friends(mainPeople, 16, 17);
+  friends(mainPeople, 18, 19);
+  friends(mainPeople, 21, 22);
+  const villagers = new Villagers(scene.world, scene.c, ground, towns.main, { people: mainPeople }, { snowball, cup });
 
   // ---- east islands (market, hamlet, workshop) and west islands (forest, lake, farm)
+  const eastPeople: Person[] = [
+    ...['a', 'h', 'b', 'c', 'd', 'e', 'b', 'h'].map((k) => person(k, 'stroller')),
+    person('i', 'elder'), person('j', 'elder'),
+    ...['h', 'd', 'a', 'c'].map((k) => person(k, 'caroler')),
+    ...['b', 'e', 'd', 'h'].map((k) => person(k, 'kid', 'child')),
+    person('c', 'vendor'),
+  ];
+  friends(eastPeople, 8, 9);
+  friends(eastPeople, 14, 15);
+  friends(eastPeople, 16, 17);
+  const westPeople: Person[] = [
+    ...['c', 'd', 'a', 'h', 'e', 'b'].map((k) => person(k, 'stroller')),
+    person('j', 'elder'), person('i', 'elder'),
+    ...['a', 'h', 'c'].map((k) => person(k, 'kid', 'child')),
+    person('l', 'skater'), person('m', 'skater'), person('l', 'skater'), person('m', 'skater', 'child', 0.55),
+    person('e', 'vendor'),
+  ];
+  friends(westPeople, 6, 7);
+  friends(westPeople, 8, 9);
+  friends(westPeople, 11, 12);
   const islanders: Villagers[] = [];
   const casts: [typeof towns.east, VillageCast, number][] = [
-    [towns.east, {
-      wanderers: ['a', 'h', 'b', 'i', 'c', 'd', 'j', 'e', 'b', 'h'].map((k) => adult(k)),
-      carolers: ['h', 'd', 'a', 'c'].map((k) => adult(k)),
-      snowballKids: ['b', 'e', 'd', 'h'].map((k) => child(k)),
-      skaters: [],
-      vendor: adult('c'),
-    }, 501],
-    [towns.west, {
-      wanderers: ['c', 'd', 'j', 'a', 'h', 'e', 'i', 'b'].map((k) => adult(k)),
-      carolers: [],
-      snowballKids: ['a', 'h', 'c'].map((k) => child(k)),
-      skaters: [adult('l'), adult('m'), adult('l'), child('m', 0.55)],
-      vendor: adult('e'),
-    }, 701],
+    [towns.east, { people: eastPeople }, 501],
+    [towns.west, { people: westPeople }, 701],
   ];
   for (const [town, cast] of casts) {
     try {
@@ -198,6 +228,10 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   }
 
   const everyone = [villagers, ...islanders];
+  // ---- the crowd at the carol stage (no name tags: they are the audience, not the cast)
+  const adultsLook = ['a', 'b', 'c', 'd', 'e', 'h', 'i', 'j'].map((k) => look[k]).filter((m): m is number => m !== undefined);
+  const kidsLook = ['a', 'b', 'c', 'd', 'h'].map((k) => look[k]).filter((m): m is number => m !== undefined);
+  const audience = scene.audience.length ? new Audience(scene.world, scene.c, adultsLook, kidsLook, scene.audience, ground, 1224) : null;
   // ---- pigeons round the town square and the park benches; they come to anyone feeding them
   const pigeonMesh = mesh('pigeon_a');
   const onPlaza = (deg: number, r: number): [number, number] => [Math.cos((deg * Math.PI) / 180) * r, Math.sin((deg * Math.PI) / 180) * r];
@@ -212,6 +246,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   const carHeading = new Float32Array(16);
   scene.tickers.push((dt, time, reducedMotion) => {
     const nc = vehicles ? vehicles.positions(carXZ, carHeading) : 0;
+    audience?.update(dt, time, reducedMotion);
     let n = 0;
     for (const v of everyone) {
       v.setTraffic(carXZ, carHeading, nc);
@@ -253,7 +288,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       }
     }
   });
-  const life: VillageLife = { villagers, islanders, vehicles, santa, bikes, tags };
+  const life: VillageLife = { villagers, islanders, audience, vehicles, santa, bikes, tags };
   lifeRef.onBikeBell = (x, z) => life.onBikeBell?.(x, z);
   return life;
 }

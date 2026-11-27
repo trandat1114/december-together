@@ -439,7 +439,7 @@ fn shadow_factor(spos: vec3f) -> f32 {
   let n = hash13(texel);
   var amp = 0.07;
   if (cls == 1u) { amp = 0.025; }           // snow: calm
-  if (cls == 3u || cls == 8u || cls == 9u || cls == 10u) { amp = 0.0; } // glass / smoke / ice / flame
+  if (cls == 3u || cls == 8u || cls == 9u || cls == 10u || cls == 11u) { amp = 0.0; } // glass / smoke / ice / flame / bulbs
   albedo *= 1.0 + (n - 0.5) * amp;
   // wood planks: faint horizontal banding
   if (cls == 5u) { albedo *= 0.94 + 0.06 * step(0.5, fract(in.wpos.y * 5.0 + hash13(floor(in.wpos * 2.0)) * 0.3)); }
@@ -507,6 +507,14 @@ fn shadow_factor(spos: vec3f) -> f32 {
   if (cls == 10u) {
     let t = F.camFwd.w;
     es *= 0.72 + 0.18 * sin(t * 11.0 + in.wpos.y * 9.0) + 0.1 * sin(t * 23.0 + in.wpos.x * 13.0);
+  }
+  if (cls == 11u) {
+    // festive bulbs twinkle, each on its own slow beat, with a brief sparkle now and then
+    let t = F.camFwd.w;
+    let b = hash13(floor(in.wpos * 7.0));
+    let beat = 0.5 + 0.5 * sin(t * (1.6 + b * 2.2) + b * 40.0);
+    let spark = pow(max(0.0, sin(t * 0.9 + b * 91.0)), 24.0);
+    es *= 0.35 + 0.8 * beat + 1.4 * spark;
   }
   color += srgb_to_linear(in.emi.rgb) * es;
 

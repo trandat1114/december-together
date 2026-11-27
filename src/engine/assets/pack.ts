@@ -13,6 +13,8 @@ export const MATERIAL_CLASS = {
   SMOKE: 8,
   ICE: 9,
   FLAME: 10,
+  /** festive light bulbs: emissive, twinkle per bulb in the shader */
+  BULB: 11,
   /** Procedural character rig (villagers): parts animated in the vertex shader. */
   RIG_BODY: 16,
   RIG_HEAD: 17,
@@ -173,6 +175,7 @@ function materialClass(name: string): number {
   if (lower.includes('ice')) return MATERIAL_CLASS.ICE;
   if (lower.includes('flame') || lower.includes('fire')) return MATERIAL_CLASS.FLAME;
   if (lower.includes('pine') || lower.includes('foliage') || lower.includes('leaf') || lower.includes('needle')) return MATERIAL_CLASS.FOLIAGE;
+  if (lower.includes('bulb')) return MATERIAL_CLASS.BULB;
   if (lower.includes('glass') || lower.includes('window')) return MATERIAL_CLASS.GLASS;
   if (lower.includes('metal') || lower.includes('brass') || lower.includes('iron')) return MATERIAL_CLASS.METAL;
   if (lower.includes('wood')) return MATERIAL_CLASS.WOOD;

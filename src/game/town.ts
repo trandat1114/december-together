@@ -1,6 +1,6 @@
 import { LAYOUT, NET, rotate, type FirstSnowScene, type Seat } from './firstSnow';
 import type { IslandKind } from './islands';
-import type { NavGraph, NavNode, Town } from './villagers';
+import type { NavGraph, NavNode, SwingSeat, Town } from './villagers';
 
 /**
  * Walk graphs for the villagers (owner feedback: people walk the sidewalks together, cross only at zebra
@@ -18,7 +18,26 @@ interface TownConfig {
   pond?: { cx: number; cz: number; rx: number; rz: number; view: [number, number] };
   seats: Seat[];
   spots: { id: string; at: [number, number]; face?: [number, number]; dwell?: [number, number]; social?: boolean }[];
-  plazaRing?: { cx: number; cz: number; r: number };
+  plazaRing?: { cx: number; cz: number; r: number; from?: number; to?: number };
+  duel?: { a: [number, number]; b: [number, number] };
+}
+
+/** Scene swing seats, angels and shovel paths of the given islands, in the shapes the villager system expects. */
+function interactions(scene: FirstSnowScene, islands: IslandKind[]): { swings: SwingSeat[]; angels: { x: number; z: number; rotY: number }[]; shovel: [number, number][][] } {
+  const local = new Map<number, number>();
+  scene.swings.forEach((s, i) => {
+    if (islands.includes(s.island)) local.set(i, local.size);
+  });
+  const swings: SwingSeat[] = [];
+  scene.swings.forEach((s, i) => {
+    if (!local.has(i)) return;
+    swings.push({ x: s.x, z: s.z, rotY: s.rotY, groundY: s.groundY, pivotY: s.pivotY, seat: s.seat, pair: local.get(s.pair) });
+  });
+  return {
+    swings,
+    angels: scene.angels.filter((a) => islands.includes(a.island)).map((a) => ({ x: a.x, z: a.z, rotY: a.rotY })),
+    shovel: scene.shovelPaths.filter((p) => islands.includes(p.island)).map((p) => p.pts),
+  };
 }
 
 export function buildTowns(scene: FirstSnowScene): { main: Town; east: Town; west: Town } {
@@ -28,7 +47,7 @@ export function buildTowns(scene: FirstSnowScene): { main: Town; east: Town; wes
     islands: ['main'],
     stall: S.stallQueue0 && S.stallVendor && S.stallFace ? { queue0: S.stallQueue0, vendor: S.stallVendor, face: S.stallFace } : undefined,
     fire: S.fire,
-    carol: S.carol ? { at: S.carol, face: [0, 0] } : undefined,
+    carol: S.carol ? { at: S.carol, face: S.carolFace ?? [0, 0] } : undefined,
     snowball: S.snowballA && S.snowballB ? { a: S.snowballA, b: S.snowballB } : undefined,
     pond: { cx: LAYOUT.pond.cx, cz: LAYOUT.pond.cz, rx: LAYOUT.pond.rx, rz: LAYOUT.pond.rz, view: polarFrom(LAYOUT.pond.cx, LAYOUT.pond.cz, -2.4, -3.0) },
     seats: scene.seats,
@@ -36,7 +55,9 @@ export function buildTowns(scene: FirstSnowScene): { main: Town; east: Town; wes
       ...(S.busStop ? [{ id: 'bus_stop', at: offset(S.busStop, 1.6), dwell: [6, 12] as [number, number], face: [0, 0] as [number, number] }] : []),
       ...scene.shops.map((s) => ({ id: `shop_${s.id}`, at: [s.x, s.z] as [number, number], face: s.face, dwell: [5, 10] as [number, number] })),
     ],
-    plazaRing: { cx: 0, cz: 0, r: 2.95 },
+    // walkway round the big square, between the benches and the stalls, open where the carol stage and its crowd are
+    plazaRing: { cx: 0, cz: 0, r: 8.7, from: 78, to: 352 },
+    duel: S.duelA && S.duelB ? { a: S.duelA, b: S.duelB } : undefined,
   });
   const m = I.market ?? {};
   const h = I.hamlet ?? {};
@@ -191,16 +212,20 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
   // ---- promenade round the main tree
   if (cfg.plazaRing) {
     const { cx, cz, r } = cfg.plazaRing;
+    const from = cfg.plazaRing.from ?? 0;
+    const to = cfg.plazaRing.to ?? 360;
+    const closed = to - from >= 359;
+    const count = Math.max(4, Math.round((to - from) / 30) + (closed ? 0 : 1));
     const ring: string[] = [];
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2 + 0.2;
+    for (let k = 0; k < count; k++) {
+      const a = ((from + ((to - from) * k) / (closed ? count : count - 1)) * Math.PI) / 180;
       const x = cx + Math.cos(a) * r;
       const z = cz + Math.sin(a) * r;
       ring.push(add(`ring${k}`, x, z, k % 2 === 1 ? { dwell: [4, 9], face: [cx, cz], social: true } : { social: true }, 'plaza'));
     }
-    for (let k = 0; k < 8; k++) link(ring[k]!, ring[(k + 1) % 8]!);
+    for (let k = 0; k < count - (closed ? 0 : 1); k++) link(ring[k]!, ring[(k + 1) % count]!);
     // plaza exits to the inner sidewalk of the roundabout
-    for (let k = 0; k < 8; k += 2) {
+    for (let k = 0; k < count; k += 2) {
       const n = byId.get(ring[k]!)!;
       link(ring[k]!, nearestClear(n.x, n.z, (m) => m.id.startsWith('w_ring'), 3.2));
     }
@@ -253,6 +278,8 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
   }
 
   const graph: NavGraph = { nodes, edges: edges.filter(([a, b]) => byId.has(a) && byId.has(b)) };
+  const extra = interactions(scene, cfg.islands);
+  const doors = scene.doors.filter((d) => cfg.islands.includes(d.island) && byId.has(`door_${d.id}`)).map((d) => ({ node: `door_${d.id}`, x: d.x, z: d.z, face: d.face }));
   const fire = cfg.fire ?? [nodes[0]?.x ?? 0, nodes[0]?.z ?? 0];
   const carol = cfg.carol ?? { at: [nodes[0]?.x ?? 0, nodes[0]?.z ?? 0] as [number, number], face: [0, 0] as [number, number] };
   const pond = cfg.pond ?? { cx: 0, cz: 0, rx: 1, rz: 1 };
@@ -269,6 +296,11 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
     walkable: (x, z) => scene.walkable(x, z),
     crossing: (a, b) => crossings.has(`${a}|${b}`),
     blocked: (x, z) => !scene.walkable(x, z),
+    swings: extra.swings,
+    duel: cfg.duel,
+    shovel: extra.shovel,
+    doors,
+    angels: extra.angels,
   };
 }
 

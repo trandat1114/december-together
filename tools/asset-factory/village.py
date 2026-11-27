@@ -343,6 +343,163 @@ def church(col):
     return parts, sockets, lights, {"footprint": [4, 6], "tri_budget": [400, 9000], "ground_radius": 4.4}
 
 
+def cathedral(col):
+    """Town-square cathedral (owner 2026-11-27: "wider, not taller; sparkle more"). Cross plan with a broad transept,
+    twin front towers with copper spires and stars, an apse, glowing stained glass and a big rose window; every
+    eave, rake and ridge strung with bulbs (they twinkle in the shader), icicle lights on the front eaves, spiral
+    lights up both spires and a lit garland arch over the door. Front is -Y."""
+    m = mats()
+    stone = dt.material("stone_church", "#A7A1B8", rough=0.95)
+    white = dt.material("glass_bulb_white", "#F4F1E6", emission_hex="#FFF4DA", emission_strength=5.5)
+    B = {"r": m["bulb_red"], "a": m["bulb_amber"], "g": m["bulb_green"], "w": white}
+    cyc = ["r", "w", "a", "g", "w", "a"]
+    parts, sockets, lights = [], [], []
+    n_bulb = [0]
+
+    def bulb(p, key=None, size=0.055):
+        k = key or cyc[n_bulb[0] % len(cyc)]
+        parts.append(dt.octa(f"cb_b{n_bulb[0]}", size, p, B[k], col))
+        n_bulb[0] += 1
+
+    def string(a, b, count, sag=0.0, key=None, size=0.055):
+        a, b = Vector(a), Vector(b)
+        for i in range(count):
+            t = (i + 0.5) / count
+            p = a.lerp(b, t)
+            p.z -= sag * 4 * t * (1 - t)
+            bulb(tuple(p), key, size)
+
+    W, H = 5.0, 3.2
+    ny0, ny1 = -3.4, 4.6
+    nyc, L = (ny0 + ny1) / 2, ny1 - ny0
+    TX, TD, TY = 9.6, 2.8, 1.9
+    PITCH = 46
+    p = math.radians(PITCH)
+    rise_n = (W / 2) * math.tan(p)
+    rise_t = (TD / 2) * math.tan(p)
+    eave = H + 0.2
+    # body: plinths, nave, transept, attic gables, apse
+    parts.append(dt.box("cb_plinth", (W + 0.3, L + 0.3, 0.25), (0, nyc, 0.125), m["stone"], col, bev=0.04))
+    parts.append(dt.box("cb_tplinth", (TX + 0.3, TD + 0.3, 0.25), (0, TY, 0.125), m["stone"], col, bev=0.04))
+    parts.append(dt.box("cb_nave", (W, L, H), (0, nyc, H / 2 + 0.2), stone, col, bev=0.04))
+    parts.append(dt.box("cb_transept", (TX, TD, H), (0, TY, H / 2 + 0.2), stone, col, bev=0.04))
+    parts.append(dt.prism("cb_nattic", [(-W / 2, 0), (W / 2, 0), (0, rise_n)], L - 0.02, (0, nyc, eave), stone, col, axis="Y", bev=0.0))
+    parts.append(dt.prism("cb_tattic", [(-TD / 2, 0), (TD / 2, 0), (0, rise_t)], TX - 0.02, (0, TY, eave), stone, col, axis="X", bev=0.0))
+    nroof = dt.gable_roof("cbn", W, L, eave, PITCH, m["slate"], m["snow"], col, axis="Y", center=(0, nyc), eave_oh=0.25, gable_oh=0.2,
+                          drips=3, seed=81, fascia_mat=m["wood_dark"])
+    troof = dt.gable_roof("cbt", TD, TX, eave, PITCH, m["slate"], m["snow"], col, axis="X", center=(0, TY), eave_oh=0.25, gable_oh=0.2,
+                          drips=3, seed=83, fascia_mat=m["wood_dark"])
+    parts += nroof["parts"] + troof["parts"]
+    ridge_n, ridge_t = nroof["ridge_z"], troof["ridge_z"]
+    AR = W / 2 - 0.25
+    parts.append(dt.cylinder("cb_apse", AR, H, (0, ny1, H / 2 + 0.2), stone, col, sides=14))
+    parts.append(dt.cylinder("cb_apseroof", AR + 0.25, 1.7, (0, ny1, eave + 0.85), m["slate"], col, sides=14, radius_top=0.12))
+    parts.append(dt.cylinder("cb_apsesnow", AR + 0.2, 0.9, (0, ny1, eave + 0.55), m["snow"], col, sides=14, radius_top=AR * 0.55, smooth=True))
+    # stained glass: nave sides, transept ends, apse
+    glass = (m["stain_red"], m["stain_blue"], m["stain_gold"])
+    k = 0
+    for sx in (-1, 1):
+        f = "+X" if sx > 0 else "-X"
+        for y in (-1.9, -0.55, 3.95):
+            parts.append(arched(f"cb_win{sx}{k}", 0.6, 1.75, (sx * (W / 2 + 0.02), y, 0.95), glass[k % 3], col, depth=0.06, facing=f))
+            parts.append(arched(f"cb_winf{sx}{k}", 0.74, 1.88, (sx * (W / 2 + 0.005), y, 0.9), m["stone"], col, depth=0.05, facing=f))
+            k += 1
+        parts.append(arched(f"cb_twin{sx}", 1.0, 2.3, (sx * (TX / 2 + 0.02), TY, 0.7), glass[(k + 1) % 3], col, depth=0.06, facing=f))
+        parts.append(arched(f"cb_twinf{sx}", 1.16, 2.45, (sx * (TX / 2 + 0.005), TY, 0.64), m["stone"], col, depth=0.05, facing=f))
+        parts.append(dt.cylinder(f"cb_trose{sx}", 0.42, 0.06, (sx * (TX / 2 + 0.02), TY, eave + 0.55), m["stain_gold"], col, sides=12, rot=(0, 90, 0)))
+    # twin towers with belfries, spires and stars
+    TW, TH = 1.9, 6.4
+    tyc = ny0 - 0.15
+    star_mat = dt.material("glass_star", dt.PALETTE["candle"], rough=0.3, emission_hex=dt.PALETTE["amber"], emission_strength=3.5)
+    star_pts = [(math.cos(math.pi / 2 + i * math.pi / 5) * (0.3 if i % 2 == 0 else 0.13), math.sin(math.pi / 2 + i * math.pi / 5) * (0.3 if i % 2 == 0 else 0.13)) for i in range(10)]
+    for sx in (-1, 1):
+        tx = sx * (W / 2 + TW / 2 - 0.4)
+        parts.append(dt.box(f"cb_tower{sx}", (TW, TW, TH), (tx, tyc, TH / 2 + 0.2), stone, col, bev=0.04))
+        parts.append(dt.box(f"cb_tbelt{sx}", (TW + 0.12, TW + 0.12, 0.14), (tx, tyc, TH - 1.3), m["stone"], col, bev=0.02))
+        parts.append(dt.box(f"cb_ttop{sx}", (TW + 0.18, TW + 0.18, 0.16), (tx, tyc, TH + 0.28), m["stone"], col, bev=0.02))
+        side = "+X" if sx > 0 else "-X"
+        parts.append(arched(f"cb_belF{sx}", 0.62, 0.95, (tx, tyc - TW / 2 - 0.01, TH - 1.15), m["black"], col, depth=0.05, facing="-Y"))
+        parts.append(arched(f"cb_belS{sx}", 0.62, 0.95, (tx + sx * (TW / 2 + 0.01), tyc, TH - 1.15), m["black"], col, depth=0.05, facing=side))
+        parts.append(arched(f"cb_tlan{sx}", 0.42, 1.25, (tx, tyc - TW / 2 - 0.01, 2.4), m["stain_blue"], col, depth=0.05, facing="-Y"))
+        parts += wreath(f"cb_twr{sx}", (tx, tyc - TW / 2 - 0.08, 1.55), col, m, r=0.18)
+        sz0 = TH + 0.36
+        parts.append(dt.cylinder(f"cb_spire{sx}", TW * 0.6, 3.2, (tx, tyc, sz0 + 1.6), m["copper"], col, sides=8, radius_top=0.02, rot=(0, 0, 22.5)))
+        parts.append(dt.cylinder(f"cb_spiresnow{sx}", TW * 0.5, 0.8, (tx, tyc, sz0 + 0.6), m["snow"], col, sides=8, radius_top=TW * 0.34, rot=(0, 0, 22.5), smooth=True))
+        st = dt.prism(f"cb_star{sx}", star_pts, 0.07, (tx, tyc, sz0 + 3.45), star_mat, col, axis="Y", bev=0.0)
+        st.rotation_euler = (0, 0, math.radians(45))
+        parts.append(st)
+        # lights: tower corners, a square ring on the belt and the top, spire spiral
+        for cxs in (-1, 1):
+            for cys in (-1, 1):
+                string((tx + cxs * (TW / 2 + 0.03), tyc + cys * (TW / 2 + 0.03), TH - 1.4), (tx + cxs * (TW / 2 + 0.03), tyc + cys * (TW / 2 + 0.03), 0.45), 16)
+        for z in (TH - 1.2, TH + 0.4):
+            h = TW / 2 + 0.1
+            corners = [(tx - h, tyc - h), (tx + h, tyc - h), (tx + h, tyc + h), (tx - h, tyc + h)]
+            for i in range(4):
+                a, b = corners[i], corners[(i + 1) % 4]
+                string((a[0], a[1], z), (b[0], b[1], z), 6, 0.05)
+        for i in range(48):
+            t = i / 47
+            rr = TW * 0.58 * (1 - t) + 0.05
+            a = t * 4.0 * 2 * math.pi + (0 if sx < 0 else math.pi)
+            bulb((tx + math.cos(a) * rr, tyc + math.sin(a) * rr, sz0 + 0.1 + t * 2.9))
+    # front: door, steps, rose window, garland arch
+    fy = ny0
+    parts.append(arched("cb_doorframe", 1.6, 2.4, (0, fy - 0.02, 0.25), m["stone"], col, depth=0.08))
+    parts.append(arched("cb_door", 1.3, 2.2, (0, fy - 0.05, 0.25), m["wood_cranberry"], col, depth=0.06))
+    parts += wreath("cb_wreath", (0, fy - 0.1, 1.75), col, m, r=0.2)
+    for i in range(3):
+        parts.append(dt.box(f"cb_step{i}", (2.6 - i * 0.3, 0.35, 0.12), (0, fy - 0.6 + i * 0.17, 0.06 + i * 0.12), m["stone"], col, bev=0.02))
+    parts.append(dt.cylinder("cb_rose", 0.78, 0.06, (0, fy - 0.02, eave + 1.0), m["stain_gold"], col, sides=16, rot=(90, 0, 0)))
+    parts.append(dt.cylinder("cb_roseframe", 0.9, 0.05, (0, fy - 0.005, eave + 1.0), m["stone"], col, sides=16, rot=(90, 0, 0)))
+    for i in range(16):
+        a = 2 * math.pi * i / 16
+        bulb((math.cos(a) * 0.98, fy - 0.08, eave + 1.0 + math.sin(a) * 0.98), "w" if i % 2 else "a", 0.045)
+    fir = dt.material("pine_garland", "#2F5E4A", rough=0.9)
+    for i in range(19):
+        a = math.pi * i / 18
+        pp = (math.cos(a) * 0.95, fy - 0.12, 1.45 + math.sin(a) * 1.05)
+        parts.append(dt.blob(f"cb_garland{i}", (0.1, 0.07, 0.1), pp, fir, col, subdiv=1))
+        bulb((pp[0], pp[1] - 0.08, pp[2]))
+    # strings along every eave (scalloped), the rakes and the ridges
+    ex = W / 2 + 0.25 * math.cos(p) + 0.04
+    ez = eave - 0.25 * math.sin(p) - 0.05
+    for sx in (-1, 1):
+        for (y0, y1) in ((tyc + TW / 2 + 0.05, TY - TD / 2 - 0.3), (TY + TD / 2 + 0.3, ny1 + 0.2)):
+            segs = max(1, int(round((y1 - y0) / 1.1)))
+            for s in range(segs):
+                string((sx * ex, y0 + (y1 - y0) * s / segs, ez), (sx * ex, y0 + (y1 - y0) * (s + 1) / segs, ez), 7, 0.14)
+        tex = TX / 2 + 0.22
+        tey = TD / 2 + 0.25 * math.cos(p) + 0.04
+        for yy in (TY - tey, TY + tey):
+            segs = 3
+            for s in range(segs):
+                xa = sx * (W / 2 + 0.3 + (tex - W / 2 - 0.3) * s / segs)
+                xb = sx * (W / 2 + 0.3 + (tex - W / 2 - 0.3) * (s + 1) / segs)
+                string((xa, yy, ez), (xb, yy, ez), 7, 0.14)
+        string((sx * (tex + 0.03), TY - tey, ez), (sx * (tex + 0.03), TY, ridge_t + 0.08), 9, 0.02)
+        string((sx * (tex + 0.03), TY + tey, ez), (sx * (tex + 0.03), TY, ridge_t + 0.08), 9, 0.02)
+        string((sx * ex, ny1 + 0.24, ez), (0, ny1 + 0.24, ridge_n + 0.08), 12, 0.02)
+        string((sx * ex, fy - 0.24, ez), (0, fy - 0.24, ridge_n + 0.08), 12, 0.02)
+    string((0, tyc + TW / 2, ridge_n + 0.2), (0, ny1, ridge_n + 0.2), 30, 0.0)
+    string((-TX / 2, TY, ridge_t + 0.2), (TX / 2, TY, ridge_t + 0.2), 34, 0.0)
+    # icicle lights hanging from the front eaves of the transept (cold white, uneven lengths)
+    rng = random.Random(1225)
+    for sx in (-1, 1):
+        x = sx * (W / 2 + 0.4)
+        while abs(x) < TX / 2 + 0.1:
+            drops = rng.choice((1, 2, 2, 3))
+            for d in range(drops):
+                bulb((x, TY - TD / 2 - 0.32, ez - 0.08 - d * 0.14), "w", 0.04)
+            x += sx * 0.24
+    parts += ground_snow("cb", W + 2, L, m, col)
+    for n, pp in (("socket_light_door", (0, fy - 1.2, 1.1)), ("socket_light_rose", (0, fy - 0.8, eave + 1.0)),
+                  ("socket_light_side_l", (-TX / 2 - 0.7, TY, 1.4)), ("socket_light_side_r", (TX / 2 + 0.7, TY, 1.4))):
+        sockets.append(dt.empty(n, pp, col))
+        lights.append((pp, 34, 0.3))
+    return parts, sockets, lights, {"footprint": [10, 10], "tri_budget": [800, 16000], "ground_radius": 6.5}
+
+
 def postoffice(col):
     m = mats()
     parts, sockets, lights = [], [], []
@@ -703,7 +860,7 @@ def cup(col):
 FAMILIES = {
     "bakery": {"a": ("Bakery", bakery)},
     "tudor": {"a": ("Tudor house", tudor)},
-    "church": {"a": ("Chapel", church)},
+    "church": {"a": ("Chapel", church), "b": ("Town cathedral (cross plan, twin spires, festive lights)", cathedral)},
     "postoffice": {"a": ("Post office", postoffice)},
     "toyshop": {"a": ("Toy shop", toyshop)},
     "bluecottage": {"a": ("Blue cottage", bluecottage)},

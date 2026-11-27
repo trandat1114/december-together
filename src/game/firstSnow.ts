@@ -57,7 +57,7 @@ export const SCENE_ASSETS = [
   'villager_a', 'villager_b', 'villager_c', 'villager_d', 'villager_e', 'villager_f', 'villager_g', 'villager_h',
   'villager_i', 'villager_j', 'santa_a', 'sleigh_a', 'reindeer_a', 'reindeer_b', 'sparkle_a', 'lantern_a',
   'barn_a', 'haybale_a', 'greenhouse_a', 'scarecrow_a', 'villager_k', 'swingframe_a', 'swingseat_a', 'pigeon_a', 'bicycle_a', 'bicycle_b', 'villager_l', 'villager_m',
-  'herotree_b', 'choirstand_a',
+  'herotree_b', 'choirstand_a', 'church_b',
 ] as const;
 
 /** rotY that makes a model's +Z front face the point (tx, tz) from (x, z). */
@@ -105,9 +105,10 @@ function linesNear(spec: IslandSpec): [number, number][][] {
 export const LAYOUT = {
   pond: { cx: polar(82, 28)[0], cz: polar(82, 28)[1], rx: 6.5, rz: 4.2 },
   snowball: { a: polar(8, 25), b: polar(24, 31) },
-  /** a small market corner of three stalls (owner: too many stalls), and the carol stage facing the tree */
+  /** a small market corner of three stalls (owner: too many stalls); the carol stage backs onto the tree at the
+   *  centre and faces out towards the road (owner: so people can watch and listen), its crowd in front */
   stalls: [300, 321, 342] as number[],
-  choir: 196,
+  choir: 45,
   church: { deg: 225 },
   busStop: 90,
   /** playground: two swing frames [degrees, radius] facing out towards the camera side */
@@ -121,7 +122,7 @@ export const LAYOUT = {
 const ROAD_HALF_WALK = RING_WIDTH / 2 + RING_WALK;
 /** the town-square tree and the church at the head of the square, twice their old size (owner request) */
 const PLAZA_TREE_SCALE = 2.6;
-const CHURCH_SCALE = 2.2;
+const CHURCH_SCALE = 1.12;
 /** no two street lamps closer than this (one lamp lights one place) */
 const LAMP_SPACING = 4.2;
 /** props that must never sit on a road or sidewalk (slid off, or skipped) */
@@ -226,6 +227,8 @@ export class FirstSnowScene {
   readonly angels: { x: number; z: number; rotY: number; island: IslandKind }[] = [];
   readonly shovelPaths: { island: IslandKind; pts: [number, number][] }[] = [];
   private readonly lamps: [number, number][] = [];
+  /** the crowd at the carol stage (spawned and animated by life.ts) */
+  readonly audience: { x: number; z: number; rotY: number; child: boolean; seed: number }[] = [];
   /** Hooks for the living village (villagers, vehicles) installed after layout. */
   readonly tickers: ((dt: number, time: number, reducedMotion: boolean) => void)[] = [];
   /** Per-island points of interest for the living village (world coordinates). */
@@ -449,16 +452,44 @@ export class FirstSnowScene {
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2 + rnd() * 0.25;
       const r = 5.55 + rnd() * 0.7;
+      if (Math.abs((((a * 180) / Math.PI - LAYOUT.choir + 540) % 360) - 180) < 24) continue; // the stage stands here
       this.place(ids[i % 3]!, Math.cos(a) * r, Math.sin(a) * r, rnd() * 6.28, 0.95 + rnd() * 0.45);
     }
-    // carol stage: singers stand in front of the shell, facing the tree
+    // carol stage at the foot of the tree, facing out to the road; singers in front of the shell
     {
-      const [x, z] = polar(LAYOUT.choir, 9.4);
-      const rot = facing(x, z, 0, 0);
+      const [x, z] = polar(LAYOUT.choir, 7.3);
+      const rot = facing(x, z, x * 2, z * 2);
       this.placeWithSockets('choirstand_a', x, z, rot, 1, { lightRadius: 2.6, lightIntensity: 1.3 }, 0);
-      this.footprints.push({ x, z, rot, minX: -2.0, maxX: 2.0, minZ: -1.05, maxZ: -0.05 });
+      // the shell behind the singers blocks; the music stands in front are thin posts
+      this.footprints.push({ x, z, rot, minX: -2.0, maxX: 2.0, minZ: -1.1, maxZ: 0.05 });
+      for (const sx of [-0.93, -0.31, 0.31, 0.93]) {
+        const [mx, mz] = rotate(sx, 1.25, rot);
+        this.collider(x + mx, z + mz, 0.12);
+      }
       const [sx, sz] = rotate(0, 0.72, rot);
       this.spots.carol = [x + sx, z + sz];
+      const [fx, fz] = rotate(0, 10, rot);
+      this.spots.carolFace = [x + fx, z + fz];
+      // a crowd watching and listening: kids in front, grown-ups behind, loosely staggered rows
+      const crowd = mulberry32(2412);
+      const rows: [number, number, boolean][] = [[2.45, 6, true], [3.25, 7, false], [4.05, 7, false], [4.85, 5, false]];
+      let seed = 0;
+      for (const [rz, n, kids] of rows) {
+        const span = (n - 1) * 0.78;
+        for (let k = 0; k < n; k++) {
+          const lx = -span / 2 + k * 0.78 + (crowd() - 0.5) * 0.25 + (rz > 3 && rz < 4 ? 0.39 : 0);
+          const lz = rz + (crowd() - 0.5) * 0.22;
+          const [ox, oz] = rotate(lx, lz, rot);
+          const px = x + ox;
+          const pz = z + oz;
+          if (this.lamps.some(([qx, qz]) => Math.hypot(qx - px, qz - pz) < 0.7) || Math.hypot(px, pz) > PLAZA_R - 0.9) continue;
+          const [tx, tz] = rotate(0, 0.9, rot);
+          const look = facing(px, pz, x + tx, z + tz) + (crowd() - 0.5) * 0.25;
+          this.audience.push({ x: px, z: pz, rotY: look, child: kids || crowd() < 0.12, seed: seed++ });
+          this.collider(px, pz, 0.24);
+        }
+      }
+      this.keepouts.push({ x: x + rotate(0, 3.6, rot)[0], z: z + rotate(0, 3.6, rot)[1], r: 3.4 });
     }
     LAYOUT.stalls.forEach((deg, i) => {
       const [x, z] = polar(deg, 10.4);
@@ -473,7 +504,7 @@ export class FirstSnowScene {
       }
     });
     // benches looking at the tree, at uneven spacing; lamps only where the benches and paths need them
-    for (const deg of [18, 64, 117, 152, 251, 279]) {
+    for (const deg of [4, 92, 124, 158, 251, 279]) {
       const [x, z] = polar(deg, 7.7);
       this.bench(x, z, facing(x, z, 0, 0));
     }
@@ -481,7 +512,7 @@ export class FirstSnowScene {
       const [x, z] = polar(deg, 12.4);
       this.bench(x, z, facing(x, z, 0, 0));
     }
-    for (const deg of [40, 132, 215, 286, 358]) {
+    for (const deg of [74, 132, 215, 286, 8]) {
       const [x, z] = polar(deg, 13.1);
       this.lamp(x, z);
     }
@@ -492,7 +523,7 @@ export class FirstSnowScene {
     // uneven spacing, setbacks and a slight turn per building: a street that grew, not a stamped ring
     const inner: [string, number, number, number, number][] = [
       ['tudor_a', 149, 1, 0.6, 0.05], ['bakery_a', 162, 1, 0, -0.04], ['postoffice_a', 177, 1, 1.4, 0.03], ['toyshop_a', 190, 0.95, 0.3, 0.07],
-      ['cottage_golden', 203, 1.1, 1.6, -0.06], ['church_a', LAYOUT.church.deg, CHURCH_SCALE, 0, 0], ['bluecottage_a', 247, 1, 0.2, 0.05],
+      ['cottage_golden', 203, 1.1, 1.6, -0.06], ['church_b', LAYOUT.church.deg, CHURCH_SCALE, 0, 0], ['bluecottage_a', 247, 1, 0.2, 0.05],
       ['cottage_b', 260, 1.05, 1.7, -0.08], ['bakery_a', 274, 1, 0.4, 0.02], ['tudor_a', 290, 1, 2.6, -0.05],
     ];
     const frontLine = RING_R + ROAD_HALF_WALK + 1.4;
@@ -509,7 +540,7 @@ export class FirstSnowScene {
         const [fx, fz] = rotate(local, front - 0.5, rot);
         this.shops.push({ id: `${id}-${deg}`, x: cx + ox, z: cz + oz, face: [cx + fx, cz + fz] });
       }
-      if (id === 'church_a') {
+      if (id.startsWith('church')) {
         const [ox, oz] = rotate(0, front + 0.6, rot);
         this.spots.churchDoor = [cx + ox, cz + oz];
       }
@@ -846,6 +877,7 @@ export class FirstSnowScene {
         if (this.onSpan(x, z, 1.5) || NET.paved(x, z, 0.15) || !this.islandAt(x, z, 1.2)) continue;
         if (this.keepouts.some((k) => Math.hypot(x - k.x, z - k.z) < k.r * 0.6)) continue;
         if (this.footprints.some((f) => inBox(f, x, z, 0.3))) continue;
+        if (this.audience.some((a) => Math.hypot(a.x - x, a.z - z) < 1.6)) continue;
         this.lamp(x, z);
       }
     }
@@ -1155,7 +1187,7 @@ export class FirstSnowScene {
     this.placeWithSockets(id, x, z, rot, scale, { lightRadius: 2.5, lightIntensity: 1.3 }, 0);
     const y0 = this.walkHeight(x, z);
     const top = y0 + mesh.bounds.max[1] * scale;
-    if (id.startsWith('church')) this.tall.push({ x, z, top, r: 2.5 * scale });
+    if (id.startsWith('church')) this.tall.push({ x, z, top, r: (id === 'church_b' ? 5.6 : 2.5) * scale });
     this.footprint(id, x, z, rot, scale);
     const front = mesh.bounds.max[2] * scale;
     const back = -mesh.bounds.min[2] * scale;
