@@ -1,0 +1,41 @@
+{
+  "id": "gift_c",
+  "title": "Gift C",
+  "family": "gift",
+  "triangles": 138,
+  "bounds_blender_zup": {
+    "min": [
+      -0.245,
+      -0.175,
+      -0.005
+    ],
+    "max": [
+      0.245,
+      0.175,
+      0.4
+    ]
+  },
+  "size": [
+    0.49,
+    0.35,
+    0.405
+  ],
+  "sockets": [],
+  "materials": [
+    "plaster",
+    "snow",
+    "wood_pine_paint"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    24,
+    250
+  ],
+  "ground_radius": 0.9,
+  "glb_bytes": 10992,
+  "glb_sha256": "17f5bc4c35e1eb957dd5d8647d06578e7186ca24496bed0ee0cbba1c73625944"
+}

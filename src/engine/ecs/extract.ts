@@ -1,6 +1,11 @@
 import { updateQuery } from './world';
 import type { ComponentStoreBase, Query, World } from './world';
-import type { CoreComponents, LightStore, RenderableStore, TransformStore } from './components';
+import type { CoreComponents, LightStore, RenderableStore, SwayStore, TransformStore } from './components';
+
+function storeHasIndex(store: ComponentStoreBase, index: number): boolean {
+  const slot = store.sparse[index]!;
+  return slot < store.count && store.dense[slot] === index;
+}
 
 export const INSTANCE_FLOATS = 8;
 
@@ -73,6 +78,8 @@ export function extractRenderables(
 
   const transform = 'Transform' in stores ? stores.Transform : stores.transform;
   const renderable: RenderableStore = 'Renderable' in stores ? stores.Renderable : stores.renderable;
+  // Optional idle sway (foliage): amplitude -> slot 6, phase -> slot 7 (read by the mesh vertex shader).
+  const sway: SwayStore | undefined = 'Sway' in stores ? stores.Sway : undefined;
   batches.offset.fill(0);
   batches.count.fill(0);
 
@@ -122,8 +129,13 @@ export function extractRenderables(
     batches.data[base + 4] = transform.scale[index]!;
     tintBits[0] = renderable.tint[index]!;
     batches.data[base + 5] = tintFloats[0]!;
-    batches.data[base + 6] = 0;
-    batches.data[base + 7] = 0;
+    if (sway !== undefined && storeHasIndex(sway, index)) {
+      batches.data[base + 6] = sway.amplitude[index]!;
+      batches.data[base + 7] = sway.phase[index]!;
+    } else {
+      batches.data[base + 6] = 0;
+      batches.data[base + 7] = 0;
+    }
   }
 
   for (let mesh = 0; mesh < batches.maxMeshes; mesh += 1) {

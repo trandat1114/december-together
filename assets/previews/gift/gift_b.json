@@ -1,0 +1,41 @@
+{
+  "id": "gift_b",
+  "title": "Gift B",
+  "family": "gift",
+  "triangles": 138,
+  "bounds_blender_zup": {
+    "min": [
+      -0.205,
+      -0.205,
+      -0.005
+    ],
+    "max": [
+      0.205,
+      0.205,
+      0.6
+    ]
+  },
+  "size": [
+    0.41,
+    0.41,
+    0.605
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_cranberry",
+    "snow",
+    "wood_pine_paint"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    24,
+    250
+  ],
+  "ground_radius": 0.9,
+  "glb_bytes": 11000,
+  "glb_sha256": "bc74839993b17c1400ad166b0d552a900bee2ab7d29ac96226a77e8e61b77f86"
+}

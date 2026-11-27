@@ -1,0 +1,41 @@
+{
+  "id": "fence_a",
+  "title": "Rail fence",
+  "family": "fence",
+  "triangles": 144,
+  "bounds_blender_zup": {
+    "min": [
+      -1.04,
+      -0.087,
+      -0.001
+    ],
+    "max": [
+      1.04,
+      0.087,
+      0.88
+    ]
+  },
+  "size": [
+    2.08,
+    0.173,
+    0.881
+  ],
+  "sockets": [],
+  "materials": [
+    "snow",
+    "wood_base",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    1
+  ],
+  "tri_budget": [
+    24,
+    250
+  ],
+  "ground_radius": 1.5,
+  "glb_bytes": 13764,
+  "glb_sha256": "9981e18e9b8ac8c34c682611f9e905c9e828831f82b3e5564a910e727ada75e1"
+}

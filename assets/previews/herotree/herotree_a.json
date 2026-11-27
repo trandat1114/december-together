@@ -1,0 +1,53 @@
+{
+  "id": "herotree_a",
+  "title": "Hero tree",
+  "family": "herotree",
+  "triangles": 1300,
+  "bounds_blender_zup": {
+    "min": [
+      -1.989,
+      -2.111,
+      0.0
+    ],
+    "max": [
+      2.041,
+      2.009,
+      7.721
+    ]
+  },
+  "size": [
+    4.03,
+    4.12,
+    7.721
+  ],
+  "sockets": [
+    "socket_light_tree_low",
+    "socket_light_tree_mid",
+    "socket_light_tree_top"
+  ],
+  "materials": [
+    "fabric_cranberry",
+    "glass_bulb_amber",
+    "glass_bulb_green",
+    "glass_bulb_red",
+    "glass_star",
+    "metal_brass",
+    "pine_base",
+    "pine_dark",
+    "snow",
+    "wood_base",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    4,
+    4
+  ],
+  "tri_budget": [
+    1500,
+    4000
+  ],
+  "ground_radius": 3.0,
+  "glb_bytes": 109360,
+  "glb_sha256": "9b4a5f463dcaaa6e0f6e02902fa8a84e3605e4ae322eac2971c5e4e6983e310b"
+}

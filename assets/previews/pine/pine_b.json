@@ -1,0 +1,42 @@
+{
+  "id": "pine_b",
+  "title": "Pine B (small)",
+  "family": "pine",
+  "triangles": 116,
+  "bounds_blender_zup": {
+    "min": [
+      -0.941,
+      -0.779,
+      0.0
+    ],
+    "max": [
+      0.73,
+      0.844,
+      2.342
+    ]
+  },
+  "size": [
+    1.671,
+    1.623,
+    2.342
+  ],
+  "sockets": [],
+  "materials": [
+    "pine_base",
+    "pine_dark",
+    "snow",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    80,
+    450
+  ],
+  "ground_radius": 1.6,
+  "glb_bytes": 10480,
+  "glb_sha256": "ffce887159613426b60ef9bcc82ec73117329bce24b7c680fc91d31bdadf875c"
+}

@@ -1,0 +1,44 @@
+{
+  "id": "snowman_a",
+  "title": "Snowman",
+  "family": "snowman",
+  "triangles": 444,
+  "bounds_blender_zup": {
+    "min": [
+      -0.815,
+      -0.472,
+      -0.051
+    ],
+    "max": [
+      0.815,
+      0.472,
+      1.87
+    ]
+  },
+  "size": [
+    1.63,
+    0.944,
+    1.921
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_carrot",
+    "fabric_cranberry",
+    "snow",
+    "stone_coal",
+    "wood_dark",
+    "wood_pine_paint"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    150,
+    600
+  ],
+  "ground_radius": 1.1,
+  "glb_bytes": 26660,
+  "glb_sha256": "4d1cb33096eeb68a46a6cec7b0601fc451f3f7054436002bb3be6894419eb0a3"
+}

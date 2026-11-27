@@ -1,0 +1,42 @@
+{
+  "id": "pine_c",
+  "title": "Pine C (tall)",
+  "family": "pine",
+  "triangles": 184,
+  "bounds_blender_zup": {
+    "min": [
+      -0.935,
+      -0.917,
+      0.0
+    ],
+    "max": [
+      0.91,
+      1.033,
+      3.942
+    ]
+  },
+  "size": [
+    1.845,
+    1.95,
+    3.942
+  ],
+  "sockets": [],
+  "materials": [
+    "pine_base",
+    "pine_dark",
+    "snow",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    80,
+    450
+  ],
+  "ground_radius": 1.6,
+  "glb_bytes": 15176,
+  "glb_sha256": "41fedf0aab253db9dc5e547799da7c742d69608d75b6c06f04093397ff5d816d"
+}

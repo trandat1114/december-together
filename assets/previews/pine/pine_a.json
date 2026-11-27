@@ -1,0 +1,42 @@
+{
+  "id": "pine_a",
+  "title": "Pine A",
+  "family": "pine",
+  "triangles": 156,
+  "bounds_blender_zup": {
+    "min": [
+      -1.016,
+      -0.993,
+      0.0
+    ],
+    "max": [
+      0.933,
+      0.858,
+      3.142
+    ]
+  },
+  "size": [
+    1.949,
+    1.851,
+    3.142
+  ],
+  "sockets": [],
+  "materials": [
+    "pine_base",
+    "pine_dark",
+    "snow",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    80,
+    450
+  ],
+  "ground_radius": 1.6,
+  "glb_bytes": 13104,
+  "glb_sha256": "14dde1a396a78deb300a786cc383cbce67c36eb0c125bbfc6ca902e697e1dd6c"
+}
