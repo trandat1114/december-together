@@ -1,0 +1,41 @@
+{
+  "id": "logbench_a",
+  "title": "Log bench",
+  "family": "logbench",
+  "triangles": 132,
+  "bounds_blender_zup": {
+    "min": [
+      -0.66,
+      -0.19,
+      0.04
+    ],
+    "max": [
+      0.66,
+      0.19,
+      0.465
+    ]
+  },
+  "size": [
+    1.32,
+    0.38,
+    0.425
+  ],
+  "sockets": [],
+  "materials": [
+    "snow",
+    "wood_log",
+    "wood_logcut"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    1
+  ],
+  "tri_budget": [
+    60,
+    600
+  ],
+  "ground_radius": 0.8,
+  "glb_bytes": 9720,
+  "glb_sha256": "2f2cb8b12ac138a4ef187f132486e5056124249525f6051805118920de21543b"
+}

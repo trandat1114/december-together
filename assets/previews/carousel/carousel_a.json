@@ -2,7 +2,7 @@
   "id": "carousel_a",
   "title": "Christmas carousel",
   "family": "carousel",
-  "triangles": 2652,
+  "triangles": 2176,
   "bounds_blender_zup": {
     "min": [
       -2.755,
@@ -34,13 +34,7 @@
     "stone",
     "wood_carousel_cream",
     "wood_carousel_red",
-    "wood_dark",
-    "wood_horse_0",
-    "wood_horse_1",
-    "wood_horse_2",
-    "wood_horse_3",
-    "wood_horse_4",
-    "wood_horse_5"
+    "wood_dark"
   ],
   "blender": "5.3.0",
   "footprint": [
@@ -52,6 +46,6 @@
     6000
   ],
   "ground_radius": 2.8,
-  "glb_bytes": 169772,
-  "glb_sha256": "3bb2881fda6a8f4b10624e0f5e713b265e14c21d720d0a06eb5269695588a961"
+  "glb_bytes": 201184,
+  "glb_sha256": "bdc0603a331ac94db5ceaa3c6cf2785796c98108fc0e828b4cdaf62942817eb0"
 }

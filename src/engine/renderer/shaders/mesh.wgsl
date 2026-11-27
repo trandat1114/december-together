@@ -432,7 +432,7 @@ fn shadow_factor(spos: vec3f) -> f32 {
 @fragment fn fs(in: VOut) -> @location(0) vec4f {
   let cls = in.cls;
   var albedo = srgb_to_linear(in.col.rgb) * in.tint;
-  let N = normalize(in.nrm);
+  let N = normalize(in.nrm + vec3f(0.0, 1e-6, 0.0)); // never NaN, even for a zero normal (bloom would smear it black)
 
   // Pixel-inspired, not pixel-locked: quantized world-space texel variation (~12 texels/unit).
   let texel = floor(in.wpos * 12.0 + N * 0.5);

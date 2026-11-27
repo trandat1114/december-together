@@ -1,0 +1,47 @@
+{
+  "id": "candycart_a",
+  "title": "Cotton-candy cart",
+  "family": "candycart",
+  "triangles": 936,
+  "bounds_blender_zup": {
+    "min": [
+      -0.66,
+      -0.53,
+      -0.0
+    ],
+    "max": [
+      0.76,
+      0.55,
+      2.098
+    ]
+  },
+  "size": [
+    1.42,
+    1.08,
+    2.098
+  ],
+  "sockets": [
+    "socket_light_shop"
+  ],
+  "materials": [
+    "fabric_candy_blue",
+    "fabric_candy_pink",
+    "glass_lamp",
+    "metal_iron",
+    "metal_spring",
+    "wood_candy_red",
+    "wood_candy_white"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    1
+  ],
+  "tri_budget": [
+    200,
+    2600
+  ],
+  "ground_radius": 1.2,
+  "glb_bytes": 54280,
+  "glb_sha256": "17c4db4eebc8b08def22d3e07232c7caef0f203038a32cb35fa6caa4d48dd895"
+}

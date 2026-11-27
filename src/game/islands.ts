@@ -483,6 +483,74 @@ const ANGEL_RIM = hexToRgb8('#E8EFF6');
  * Snow-angel imprint (local, lying figure along −Z with the head at −0.45, feet at +0.4): pressed body, fanned
  * wings and legs, a soft raised rim. Flat, a hair above the snow.
  */
+/** Picnic lawn: a cleared patch of winter grass with snow left in drifts towards a ragged edge (centred, y = 0). */
+export function buildLawn(radius: number, seed: number): MeshData {
+  const b = new MeshBuilder();
+  const rnd = mulberry32(seed);
+  const grass = [hexToRgb8('#6E8A5A'), hexToRgb8('#7A9663'), hexToRgb8('#647F52')];
+  const snow = hexToRgb8('#DCE7F1');
+  const rings = 9;
+  const segs = 48;
+  const pt = (ri: number, j: number): number[] => {
+    const a = (j / segs) * Math.PI * 2;
+    const edge = radius * (0.9 + 0.1 * Math.sin(a * 3 + seed) + 0.06 * Math.sin(a * 7));
+    const r = (edge * ri) / rings;
+    return [Math.cos(a) * r, 0, Math.sin(a) * r];
+  };
+  for (let ri = 0; ri < rings; ri++) {
+    for (let j = 0; j < segs; j++) {
+      const j1 = (j + 1) % segs;
+      // snow creeps in towards the rim
+      const [mx, , mz] = pt(ri + 0.5, j + 0.5);
+      const snowy = fbm(mx! * 0.55 + seed, mz! * 0.55, seed, 2) * 0.9 + (ri / rings) ** 2 * 0.75 + rnd() * 0.08 > 0.78;
+      const c = snowy ? mix8(snow, grass[0]!, 0.15 + rnd() * 0.2) : grass[Math.floor(rnd() * 3)]!;
+      if (ri === 0) b.flatTri([0, 0, 0], pt(1, j1), pt(1, j), c, MATERIAL.default);
+      else {
+        b.flatTri(pt(ri, j), pt(ri, j1), pt(ri + 1, j1), c, MATERIAL.default);
+        b.flatTri(pt(ri, j), pt(ri + 1, j1), pt(ri + 1, j), c, MATERIAL.default);
+      }
+    }
+  }
+  return b.build();
+}
+
+/** A red-and-cream checked picnic blanket with a wicker basket (1.3 × 1.0). */
+export function buildBlanket(): MeshData {
+  const b = new MeshBuilder();
+  const red = hexToRgb8('#B8323A');
+  const cream = hexToRgb8('#F1E6CF');
+  const n = 6;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const x0 = -0.65 + (1.3 * i) / n;
+      const x1 = -0.65 + (1.3 * (i + 1)) / n;
+      const z0 = -0.5 + (1.0 * j) / n;
+      const z1 = -0.5 + (1.0 * (j + 1)) / n;
+      const c = (i + j) % 2 === 0 ? red : cream;
+      b.flatTri([x0, 0, z0], [x1, 0, z1], [x1, 0, z0], c, MATERIAL.fabric);
+      b.flatTri([x0, 0, z0], [x0, 0, z1], [x1, 0, z1], c, MATERIAL.fabric);
+    }
+  }
+  const wick = hexToRgb8('#A87A4A');
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void => {
+    const q = (p: number[][]): void => {
+      b.flatTri(p[0]!, p[1]!, p[2]!, wick, MATERIAL.wood);
+      b.flatTri(p[0]!, p[2]!, p[3]!, wick, MATERIAL.wood);
+    };
+    q([[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]]);
+    q([[x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]]);
+    q([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]);
+    q([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]]);
+    q([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]);
+  };
+  box(0.25, 0.0, 0.05, 0.55, 0.2, 0.3);
+  return b.build();
+}
+
+function mix8(a: Rgb8, b: Rgb8, k: number): Rgb8 {
+  return [0, 1, 2].map((i) => Math.round(a[i]! + (b[i]! - a[i]!) * k)) as unknown as Rgb8;
+}
+
 export function buildSnowAngel(): MeshData {
   const b = new MeshBuilder();
   const up = [0, 1, 0];

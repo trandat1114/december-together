@@ -257,9 +257,28 @@ def carousel(col):
         parts.append(dt.octa(f"cr_topbulb{k}", 0.05, (math.cos(a) * 1.2, math.sin(a) * 1.2, 3.42), sm[cycle[(k + 1) % 4]], col))
     star = [(math.cos(math.pi / 2 + i * math.pi / 5) * (0.28 if i % 2 == 0 else 0.12), math.sin(math.pi / 2 + i * math.pi / 5) * (0.28 if i % 2 == 0 else 0.12)) for i in range(10)]
     parts.append(dt.prism("cr_star", star, 0.06, (0, 0, 4.25), dt.material("glass_star", dt.PALETTE["candle"], rough=0.3, emission_hex=dt.PALETTE["amber"], emission_strength=3.2), col, axis="Y", bev=0.0))
-    # six horses on gold poles
-    coats = ["#F1EDE6", "#8A5A3C", "#B9B2C4", "#F1EDE6", "#5A3A2A", "#D9C29A"]
+    # six gold twisted poles (the horses are separate entities that ride up and down them)
     for k in range(6):
+        a = 2 * math.pi * k / 6 + 0.26
+        x, y = math.cos(a) * 1.55, math.sin(a) * 1.55
+        parts.append(dt.cylinder(f"cr_pole{k}", 0.032, 2.45, (x, y, 1.47), gold, col, sides=6))
+        for b in range(5):
+            parts.append(dt.cylinder(f"cr_polering{k}_{b}", 0.045, 0.04, (x, y, 0.55 + b * 0.45), gold, col, sides=6))
+    # painted panels round the column, a second little crown and lights on the column
+    for k in range(10):
+        a = 2 * math.pi * k / 10
+        panel = dt.box(f"cr_panel{k}", (0.26, 0.03, 0.5), (math.cos(a) * 0.43, math.sin(a) * 0.43, 1.9), red if k % 2 else cream, col, bev=0.0)
+        panel.rotation_euler = (0, 0, a + math.pi / 2)
+        parts.append(panel)
+        parts.append(dt.octa(f"cr_colbulb{k}", 0.04, (math.cos(a) * 0.47, math.sin(a) * 0.47, 2.25), sm[cycle[k % 4]], col))
+    parts.append(dt.cylinder("cr_crown", 0.6, 0.3, (0, 0, 4.1), gold, col, sides=12, radius_top=0.35))
+    for k in range(18):
+        a = 2 * math.pi * (k + 0.5) / 18
+        flap = dt.prism(f"cr_scallop{k}", [(-0.42, 0), (0.42, 0), (0, -0.2)], 0.03, (math.cos(a) * (R + 0.37), math.sin(a) * (R + 0.37), 2.5), red if k % 2 else cream, col, axis="Y", bev=0.0)
+        flap.rotation_euler = (0, 0, a + math.pi / 2)
+        parts.append(flap)
+    coats = []
+    for k in range(0):
         a = 2 * math.pi * k / 6 + 0.26
         x, y = math.cos(a) * 1.55, math.sin(a) * 1.55
         h = 0.95 + (0.18 if k % 2 else 0.0)
@@ -305,8 +324,169 @@ def cafetable(col):
     return parts, [dt.empty("socket_light_cafe", (0.05, 0.12, 0.84), col)], [((0.05, 0.12, 0.84), 8, 0.15)], {"footprint": [2, 1], "tri_budget": [100, 1500], "ground_radius": 1.0}
 
 
+def _rail(prefix, a, b, r, mat, col, sides=6):
+    return _tapered(prefix, r, r, Vector(a), Vector(b), mat, col, sides=sides)
+
+
+def slide(col):
+    """Playground slide (owner: a slide instead of one swing): ladder at the back (+Y), platform 1.3 high with rails,
+    a red chute down to the front (-Y = game +Z), snow on the platform. Ladder foot at y = +1.25, chute end y = -1.75."""
+    m = mats()
+    blue = dt.material("metal_slide_blue", "#3E6FA8", rough=0.45, metallic=0.3)
+    red = dt.material("metal_slide_red", "#C8323C", rough=0.35, metallic=0.2)
+    yellow = dt.material("wood_slide_yellow", "#E2B45A", rough=0.6)
+    H = 1.3
+    parts = []
+    for sx in (-0.32, 0.32):
+        parts.append(_rail(f"sl_post{sx}a", (sx, 0.55, 0), (sx, 0.55, H + 0.55), 0.04, blue, col))
+        parts.append(_rail(f"sl_post{sx}b", (sx, -0.05, 0), (sx, -0.05, H + 0.55), 0.04, blue, col))
+        parts.append(_rail(f"sl_ladder{sx}", (sx, 1.25, 0), (sx, 0.6, H), 0.03, blue, col))
+        parts.append(_rail(f"sl_rail{sx}", (sx, 0.55, H + 0.5), (sx, -0.05, H + 0.5), 0.025, yellow, col))
+        parts.append(_rail(f"sl_chuteside{sx}", (sx * 0.85, -0.1, H + 0.05), (sx * 0.85, -1.75, 0.28), 0.03, red, col))
+    for k in range(5):
+        t = (k + 0.5) / 5
+        parts.append(_rail(f"sl_rung{k}", (-0.32, 1.25 - 0.65 * t, H * t), (0.32, 1.25 - 0.65 * t, H * t), 0.022, yellow, col))
+    parts.append(dt.box("sl_deck", (0.74, 0.7, 0.06), (0, 0.25, H), yellow, col, bev=0.01))
+    parts.append(dt.box("sl_decksnow", (0.66, 0.6, 0.04), (0, 0.25, H + 0.05), m["snow"], col, bev=0.015, seg=2, smooth=True))
+    parts.append(dt.prism("sl_roof", [(-0.45, 0), (0.45, 0), (0, 0.32)], 0.74, (0, 0.25, H + 0.55), red, col, axis="Y", bev=0.0))
+    chute = dt.box("sl_chute", (0.5, 1.95, 0.05), (0, -0.92, (H + 0.28) / 2 + 0.02), red, col, bev=0.01)
+    chute.rotation_euler = (math.atan2(H - 0.28, 1.65), 0, 0)
+    parts.append(chute)
+    parts.append(dt.box("sl_lip", (0.5, 0.3, 0.05), (0, -1.85, 0.27), red, col, bev=0.01))
+    parts.append(dt.mound("sl_trodden", (0.8, 1.6, 0.02), (0, -0.2, 0), dt.material("snow_trodden", "#C9D6E4"), col, segments=12))
+    return parts, [], [], {"footprint": [1, 3], "tri_budget": [150, 2500], "ground_radius": 1.9}
+
+
+def seesaw(col):
+    """Seesaw: a striped plank on a red pivot, handles at both ends (the game rocks it)."""
+    m = mats()
+    red = dt.material("metal_slide_red", "#C8323C", rough=0.35, metallic=0.2)
+    plank = dt.material("wood_slide_yellow", "#E2B45A", rough=0.6)
+    parts = [dt.box("ss_pivot", (0.24, 0.3, 0.42), (0, 0, 0.21), red, col, bev=0.03),
+             dt.box("ss_plank", (0.26, 2.6, 0.06), (0, 0, 0.45), plank, col, bev=0.015),
+             dt.box("ss_snow", (0.22, 2.4, 0.03), (0, 0, 0.49), m["snow"], col, bev=0.012, smooth=True)]
+    for sy in (-1, 1):
+        parts.append(_rail(f"ss_handle{sy}", (-0.12, sy * 1.05, 0.48), (0.12, sy * 1.05, 0.48), 0.02, red, col))
+        parts.append(_rail(f"ss_handlepost{sy}", (0, sy * 1.05, 0.46), (0, sy * 1.05, 0.68), 0.018, red, col))
+    return parts, [], [], {"footprint": [1, 3], "tri_budget": [60, 800], "ground_radius": 1.4}
+
+
+def springrider(variant):
+    """Spring rider (a little reindeer or a duck on a coil spring) for the play area."""
+    def fn(col):
+        m = mats()
+        body_hex = "#9A6442" if variant == "a" else "#F2C94C"
+        body = dt.material(f"plastic_rider_{variant}", body_hex, rough=0.45)
+        spring = dt.material("metal_spring", "#B9C2CF", rough=0.3, metallic=0.8)
+        parts = [dt.cylinder("sr_base", 0.28, 0.06, (0, 0, 0.03), dt.material("metal_iron", "#2C3340", rough=0.6, metallic=0.5), col, sides=10)]
+        for k in range(6):
+            parts.append(dt.cylinder(f"sr_coil{k}", 0.11, 0.035, (0, 0, 0.1 + k * 0.055), spring, col, sides=8))
+        parts.append(dt.blob("sr_body", (0.16, 0.32, 0.16), (0, 0, 0.55), body, col, subdiv=2))
+        parts.append(dt.blob("sr_head", (0.11, 0.13, 0.12), (0, -0.33, 0.75), body, col, subdiv=2))
+        parts.append(_rail("sr_handle", (-0.14, -0.22, 0.72), (0.14, -0.22, 0.72), 0.018, dt.material("metal_slide_red", "#C8323C", rough=0.35, metallic=0.2), col))
+        if variant == "a":
+            for sx in (-1, 1):
+                parts.append(_rail(f"sr_antler{sx}", (sx * 0.05, -0.33, 0.85), (sx * 0.14, -0.3, 1.02), 0.015, dt.material("wood_antler", "#E6D2A8"), col))
+            parts.append(dt.blob("sr_nose", (0.04, 0.04, 0.04), (0, -0.46, 0.74), m["bulb_red"], col, subdiv=1))
+        else:
+            parts.append(dt.blob("sr_beak", (0.06, 0.07, 0.03), (0, -0.46, 0.73), dt.material("plastic_beak", "#E08A2A"), col, subdiv=1))
+        return parts, [], [], {"footprint": [1, 1], "tri_budget": [60, 900], "ground_radius": 0.6}
+    return fn
+
+
+def candycart(col):
+    """Cotton-candy cart (owner): pink-and-white striped awning on poles, a spinning-bowl machine, pink and blue
+    floss clouds on sticks in a rack, wheels, a warm lamp. Front is -Y."""
+    m = mats()
+    pink = dt.material("fabric_candy_pink", "#F4A6C8", rough=0.9)
+    blue = dt.material("fabric_candy_blue", "#9CC9F0", rough=0.9)
+    white = dt.material("wood_candy_white", "#F7F1E8", rough=0.6)
+    redw = dt.material("wood_candy_red", "#D64A6A", rough=0.6)
+    steel = dt.material("metal_spring", "#B9C2CF", rough=0.3, metallic=0.8)
+    parts = [dt.box("cc_body", (1.3, 0.7, 0.75), (0, 0, 0.6), white, col, bev=0.03),
+             dt.box("cc_trim", (1.32, 0.72, 0.08), (0, 0, 0.98), redw, col, bev=0.01),
+             dt.cylinder("cc_bowl", 0.26, 0.16, (-0.25, 0, 1.1), steel, col, sides=12, radius_top=0.3),
+             dt.blob("cc_floss", (0.22, 0.22, 0.1), (-0.25, 0, 1.2), pink, col, subdiv=2, seed=4, jitter=0.15)]
+    for sx in (-1, 1):
+        parts.append(dt.cylinder(f"cc_wheel{sx}", 0.2, 0.06, (sx * 0.5, 0.36, 0.2), dt.material("metal_iron", "#2C3340", rough=0.6, metallic=0.5), col, sides=10, rot=(0, 90, 0)))
+        parts.append(_rail(f"cc_pole{sx}", (sx * 0.6, 0.3, 1.0), (sx * 0.6, 0.3, 1.95), 0.025, redw, col))
+    for k in range(8):
+        x = -0.6 + k * 0.17
+        parts.append(dt.box(f"cc_awning{k}", (0.17, 0.95, 0.04), (x + 0.085, -0.05, 1.98), pink if k % 2 == 0 else white, col, rot=(-12, 0, 0), bev=0.0))
+        parts.append(dt.prism(f"cc_flap{k}", [(-0.085, 0), (0.085, 0), (0, -0.12)], 0.02, (x + 0.085, -0.52, 1.9), pink if k % 2 == 0 else white, col, axis="Y", bev=0.0))
+    for k in range(5):
+        x = 0.1 + k * 0.11
+        parts.append(_rail(f"cc_stick{k}", (x, -0.1, 0.98), (x, -0.1, 1.28), 0.008, white, col, sides=4))
+        parts.append(dt.blob(f"cc_cloud{k}", (0.09, 0.09, 0.11), (x, -0.1, 1.36), pink if k % 2 == 0 else blue, col, subdiv=2, seed=k, jitter=0.12))
+    parts.append(dt.box("cc_lamp", (0.12, 0.12, 0.16), (0.55, -0.3, 1.8), m["lamp"], col))
+    parts.append(dt.box("cc_sign", (0.7, 0.03, 0.22), (0, -0.36, 0.72), pink, col, bev=0.01))
+    return parts, [dt.empty("socket_light_shop", (0.55, -0.3, 1.8), col)], [((0.55, -0.3, 1.8), 14, 0.2)], {"footprint": [2, 1], "tri_budget": [200, 2600], "ground_radius": 1.2}
+
+
+def carouselhorse(col):
+    """One carousel horse (white; the game tints each one), centred on its pole, facing -Y; saddle top at z 0.18.
+    Origin at the saddle height level minus 0.18 so the game can bob it on its pole."""
+    coat = dt.material("wood_horse_white", "#F4F0EA", rough=0.55)
+    mane = dt.material("wood_horse_mane", "#D9B860", rough=0.5)
+    saddle = dt.material("fabric_horse_saddle", "#B8323A", rough=0.6)
+    gold = dt.material("metal_carousel_gold", "#E2B45A", rough=0.35, metallic=0.6)
+    parts = [dt.blob("ch_body", (0.14, 0.36, 0.15), (0, 0, 0), coat, col, subdiv=2),
+             dt.blob("ch_chest", (0.13, 0.12, 0.14), (0, -0.28, 0.04), coat, col, subdiv=2)]
+    neck = _tapered("ch_neck", 0.08, 0.06, Vector((0, -0.3, 0.06)), Vector((0, -0.42, 0.32)), coat, col, sides=8)
+    parts.append(neck)
+    parts.append(dt.blob("ch_head", (0.07, 0.17, 0.09), (0, -0.5, 0.33), coat, col, subdiv=2))
+    parts.append(dt.blob("ch_mane", (0.04, 0.18, 0.07), (0, -0.36, 0.3), mane, col, subdiv=1))
+    parts.append(dt.blob("ch_tail", (0.04, 0.12, 0.1), (0, 0.42, 0.0), mane, col, subdiv=1))
+    for sx in (-1, 1):
+        parts.append(dt.blob(f"ch_ear{sx}", (0.02, 0.02, 0.05), (sx * 0.04, -0.44, 0.43), coat, col, subdiv=1))
+    parts.append(dt.blob("ch_saddle", (0.15, 0.15, 0.05), (0, 0.02, 0.14), saddle, col, subdiv=1))
+    parts.append(dt.box("ch_rein", (0.16, 0.02, 0.02), (0, -0.48, 0.3), gold, col, bev=0.0))
+    # galloping legs: front pair reaching forward, back pair tucked
+    for sx in (-1, 1):
+        parts.append(_tapered(f"ch_fleg{sx}", 0.035, 0.03, Vector((sx * 0.07, -0.24, -0.06)), Vector((sx * 0.07, -0.42, -0.22)), coat, col, sides=6))
+        parts.append(_tapered(f"ch_bleg{sx}", 0.04, 0.03, Vector((sx * 0.07, 0.24, -0.06)), Vector((sx * 0.07, 0.34, -0.3)), coat, col, sides=6))
+        parts.append(dt.blob(f"ch_hoof{sx}", (0.03, 0.035, 0.03), (sx * 0.07, -0.43, -0.24), gold, col, subdiv=1))
+    return parts, [], [], {"footprint": [1, 1], "tri_budget": [100, 1600], "ground_radius": 0.5}
+
+
+def campfire(col):
+    """Campfire for the picnic lawn: a ring of snow-capped stones, crossed logs and a fire (flame material flickers)."""
+    m = mats()
+    flame = dt.material("flame_campfire", "#FFB04A", rough=1.0, emission_hex="#FF8A2A", emission_strength=6.0)
+    ember = dt.material("flame_ember", "#FF5A2A", rough=1.0, emission_hex="#FF4A1A", emission_strength=4.0)
+    log = dt.material("wood_log", "#6A4A3A", rough=0.9)
+    parts = []
+    for k in range(11):
+        a = 2 * math.pi * k / 11
+        parts.append(dt.blob(f"cf_stone{k}", (0.13, 0.11, 0.09), (math.cos(a) * 0.55, math.sin(a) * 0.55, 0.06), m["stone"], col, subdiv=1, seed=k, jitter=0.2))
+    for k in range(4):
+        a = math.pi * k / 4
+        parts.append(_tapered(f"cf_log{k}", 0.06, 0.05, Vector((math.cos(a) * 0.38, math.sin(a) * 0.38, 0.05)), Vector((-math.cos(a) * 0.38, -math.sin(a) * 0.38, 0.12)), log, col, sides=6))
+    parts.append(dt.blob("cf_embers", (0.25, 0.25, 0.05), (0, 0, 0.06), ember, col, subdiv=1))
+    for k, (x, y, h, r) in enumerate(((0, 0, 0.55, 0.17), (0.09, 0.05, 0.38, 0.1), (-0.08, -0.06, 0.42, 0.11), (0.02, -0.1, 0.3, 0.08))):
+        parts.append(dt.cylinder(f"cf_flame{k}", r, h, (x, y, 0.1 + h / 2), flame, col, sides=6, radius_top=0.01))
+    return parts, [dt.empty("socket_light_fire", (0, 0, 0.5), col)], [((0, 0, 0.5), 60, 0.6)], {"footprint": [1, 1], "tri_budget": [100, 1200], "ground_radius": 0.8}
+
+
+def logbench(col):
+    """A split-log bench for the campfire circle, seat top at 0.42, front is -Y."""
+    m = mats()
+    log = dt.material("wood_log", "#6A4A3A", rough=0.9)
+    cut = dt.material("wood_logcut", "#C9A374", rough=0.8)
+    parts = [dt.cylinder("lb_log", 0.2, 1.3, (0, 0, 0.24), log, col, sides=10, rot=(0, 90, 0)),
+             dt.box("lb_top", (1.28, 0.3, 0.04), (0, 0, 0.42), cut, col, bev=0.01),
+             dt.box("lb_snow", (1.0, 0.18, 0.03), (0.1, 0.05, 0.45), m["snow"], col, bev=0.012, smooth=True)]
+    for sx in (-1, 1):
+        parts.append(dt.cylinder(f"lb_end{sx}", 0.19, 0.02, (sx * 0.65, 0, 0.24), cut, col, sides=10, rot=(0, 90, 0)))
+    return parts, [], [], {"footprint": [2, 1], "tri_budget": [60, 600], "ground_radius": 0.8}
+
+
 FAMILIES = {"swingframe": {"a": ("Swing frame", swingframe)}, "swingseat": {"a": ("Swing seat", swingseat)},
             "choirstand": {"a": ("Carol choir stand", choirstand)},
             "carousel": {"a": ("Christmas carousel", carousel)}, "cafetable": {"a": ("Cocoa table for two", cafetable)},
+            "slide": {"a": ("Playground slide", slide)}, "seesaw": {"a": ("Seesaw", seesaw)},
+            "springrider": {"a": ("Spring rider (reindeer)", springrider("a")), "b": ("Spring rider (duck)", springrider("b"))},
+            "candycart": {"a": ("Cotton-candy cart", candycart)}, "carouselhorse": {"a": ("Carousel horse", carouselhorse)},
+            "campfire": {"a": ("Campfire ring", campfire)}, "logbench": {"a": ("Log bench", logbench)},
             "pigeon": {"a": ("Pigeon", pigeon)},
             "bicycle": {"a": ("Bicycle (red)", _bicycle("#B8423A")), "b": ("Bicycle (teal)", _bicycle("#3E8A80"))}}

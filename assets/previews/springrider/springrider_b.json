@@ -1,0 +1,43 @@
+{
+  "id": "springrider_b",
+  "title": "Spring rider (duck)",
+  "family": "springrider",
+  "triangles": 404,
+  "bounds_blender_zup": {
+    "min": [
+      -0.28,
+      -0.52,
+      0.0
+    ],
+    "max": [
+      0.28,
+      0.32,
+      0.87
+    ]
+  },
+  "size": [
+    0.56,
+    0.84,
+    0.87
+  ],
+  "sockets": [],
+  "materials": [
+    "metal_iron",
+    "metal_slide_red",
+    "metal_spring",
+    "plastic_beak",
+    "plastic_rider_b"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    60,
+    900
+  ],
+  "ground_radius": 0.6,
+  "glb_bytes": 20916,
+  "glb_sha256": "34265e4f26a753b4465bc0b5fe284eea62c88c7c952a5b163e60e37e9b3a7226"
+}

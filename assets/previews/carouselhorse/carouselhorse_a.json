@@ -1,0 +1,42 @@
+{
+  "id": "carouselhorse_a",
+  "title": "Carousel horse",
+  "family": "carouselhorse",
+  "triangles": 500,
+  "bounds_blender_zup": {
+    "min": [
+      -0.134,
+      -0.67,
+      -0.313
+    ],
+    "max": [
+      0.134,
+      0.522,
+      0.48
+    ]
+  },
+  "size": [
+    0.268,
+    1.192,
+    0.793
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_horse_saddle",
+    "metal_carousel_gold",
+    "wood_horse_mane",
+    "wood_horse_white"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    100,
+    1600
+  ],
+  "ground_radius": 0.5,
+  "glb_bytes": 22704,
+  "glb_sha256": "057b462a05c1ad44729979ce9afe2a62f760a16d67f7a3068b8f2820e3a3e03f"
+}

@@ -31,6 +31,8 @@ import {
   buildPlaza,
   buildRoundPlaza,
   buildSnowAngel,
+  buildLawn,
+  buildBlanket,
   islandById,
   islandLayout,
   islandPolar,
@@ -59,6 +61,7 @@ export const SCENE_ASSETS = [
   'barn_a', 'haybale_a', 'greenhouse_a', 'scarecrow_a', 'villager_k', 'swingframe_a', 'swingseat_a', 'pigeon_a', 'bicycle_a', 'bicycle_b', 'villager_l', 'villager_m',
   'herotree_b', 'choirstand_a', 'church_b', 'villager_n', 'villager_o', 'villager_p', 'villager_q',
   'snowman_b', 'snowman_c', 'snowman_d', 'snowman_e', 'carousel_a', 'cafetable_a',
+  'slide_a', 'seesaw_a', 'springrider_a', 'springrider_b', 'candycart_a', 'carouselhorse_a', 'campfire_a', 'logbench_a',
 ] as const;
 
 /** rotY that makes a model's +Z front face the point (tx, tz) from (x, z). */
@@ -115,7 +118,9 @@ export const LAYOUT = {
   church: { deg: 225 },
   busStop: 90,
   /** playground: two swing frames [degrees, radius] facing out towards the camera side */
-  swings: [[108, 23.5], [118, 25.5]] as [number, number][],
+  swings: [[108, 23.5]] as [number, number][],
+  /** owner: a slide instead of the second swing, a seesaw and spring riders beside them */
+  slide: [119, 26.4] as [number, number],
   /** Mỹ Ngọc and Thùy Trang's snowball duel, beside the playground */
   duel: { a: polar(56, 22.5), b: polar(62, 31) },
   /** open snow for snow angels */
@@ -180,6 +185,7 @@ const EXTRA: Partial<Record<IslandKind, Partial<TerrainLayout>>> = {
     paths: [
       [polar(72, RING_R + 3.2), polar(67, 24), polar(57, 28), polar(61, 34.5), polar(79, 36), polar(99, 34.5), polar(106, 29.5), polar(99, 24), polar(86, RING_R + 3.2)],
       [polar(17, RING_R + 3.2), polar(15, 25.5), polar(27, 30.5), polar(40, 31.5)],
+      [polar(47, 45.6), polar(48.5, 48.5), polar(47, 50.8)],
     ],
   },
   farm: { flats: [{ x: 0, z: 0, r: 5 }, ...fieldFlats(FARM_FIELDS, 'farm')] },
@@ -243,8 +249,20 @@ export class FirstSnowScene {
   readonly angels: { x: number; z: number; rotY: number; island: IslandKind }[] = [];
   readonly shovelPaths: { island: IslandKind; pts: [number, number][] }[] = [];
   private readonly lamps: [number, number][] = [];
+  private readonly benchSpots: [number, number][] = [];
   /** snowman-building spots: the entity is driven by the villager system (grows, stands, melts) */
   readonly snowmanSites: { x: number; z: number; island: IslandKind; entity: Entity; full: string }[] = [];
+  /** playground slides (villager SLIDE activity) */
+  readonly slides: { x: number; z: number; rotY: number; groundY: number; island: IslandKind }[] = [];
+  /** the turning carousel and its bobbing horses (villager RIDE activity reads the saddles) */
+  carouselSpot: { x: number; z: number; count: number; seat: (k: number, out: Float32Array) => void } | null = null;
+  /** campfire circle on the picnic lawn: seats on the logs and standing singers (life.ts CampfireCircle) */
+  readonly campfireSeats: { x: number; z: number; rotY: number; seatY: number }[] = [];
+  readonly campfireStands: { x: number; z: number; rotY: number }[] = [];
+  /** crowns of the leafy trees (falling leaves) */
+  readonly leafTrees: [number, number, number][] = [];
+  /** last camera focus (extract) for effects that favour what is on screen */
+  readonly focus: [number, number] = [0, 0];
   /** the crowd at the carol stage (spawned and animated by life.ts) */
   readonly audience: { x: number; z: number; rotY: number; child: boolean; seed: number }[] = [];
   /** Hooks for the living village (villagers, vehicles) installed after layout. */
@@ -283,7 +301,11 @@ export class FirstSnowScene {
   private readonly colliders: { x: number; z: number; r: number }[] = [];
   private readonly colliderGrid = new Map<number, number[]>();
 
+  /** live wind (x, z) shared with the snow (main.ts updates it with the weather) */
+  readonly wind: [number, number];
+
   constructor(private readonly renderer: Renderer, weather: WeatherEffects, meshes: Record<string, PackedMesh>) {
+    this.wind = weather.wind;
     this.meshes = meshes;
     this.c = registerCoreComponents(this.world);
     this.renderQuery = createQuery(this.world, [this.c.Transform, this.c.Renderable]);
@@ -656,7 +678,7 @@ export class FirstSnowScene {
       k++;
     }
     const [bx, bz] = [cx - 1.2, cz - 3.4];
-    if (!this.blocked(bx, bz, 0.3)) this.bench(bx, bz, facing(bx, bz, cx, cz));
+    if (!this.blocked(bx, bz, 0.3)) this.bench(bx, bz, facing(bx, bz, cx, cz), true);
     if (!this.blocked(cx + 3.4, cz - 1.8, 0.3)) this.place('sled_a', cx + 3.4, cz - 1.8, 1.1);
   }
 
@@ -673,13 +695,57 @@ export class FirstSnowScene {
       if (!e) break;
       this.collider(x, z, 2.85);
       const i = entityIndex(e);
-      this.tickers.push((dt) => {
-        this.c.Transform.rotY[i] = (this.c.Transform.rotY[i]! + dt * 0.42) % (Math.PI * 2);
+      // six horses ride up and down their poles as it turns (owner: people can ride it)
+      const horseMesh = this.meshIds.get('carouselhorse_a');
+      const gy = this.walkHeight(x, z);
+      const horses: Entity[] = [];
+      const tints = [0xffffffff, 0xff5a7398, 0xffc6bcb8, 0xffbfe3ff, 0xff4c5a72, 0xff8cd8ff];
+      if (horseMesh !== undefined) for (let k = 0; k < 6; k++) horses.push(this.spawn(horseMesh, x, gy + 1, z, 0, 1, 0, 0, tints[k]!));
+      const local = Array.from({ length: 6 }, (_, k) => {
+        const a = (2 * Math.PI * k) / 6 + 0.26;
+        return [Math.cos(a) * 1.55, -Math.sin(a) * 1.55] as [number, number];
       });
+      const state = { angle: 0 };
+      const seat = (k: number, out: Float32Array): void => {
+        const [lx, lz] = local[k]!;
+        const c = Math.cos(state.angle);
+        const s = Math.sin(state.angle);
+        out[0] = x + c * lx + s * lz;
+        out[2] = z - s * lx + c * lz;
+        out[1] = gy + 1.0 + 0.16 * Math.sin(state.angle * 3 + k * 2.1) + 0.18;
+        out[3] = Math.atan2(-s * lx + c * lz, -c * lx - s * lz);
+      };
+      const tmp = new Float32Array(4);
+      this.tickers.push((dt) => {
+        state.angle = (state.angle + dt * 0.42) % (Math.PI * 2);
+        this.c.Transform.rotY[i] = state.angle;
+        horses.forEach((h, k) => {
+          seat(k, tmp);
+          const hi = entityIndex(h);
+          this.c.Transform.x[hi] = tmp[0]!;
+          this.c.Transform.y[hi] = tmp[1]! - 0.18;
+          this.c.Transform.z[hi] = tmp[2]!;
+          this.c.Transform.rotY[hi] = tmp[3]!;
+        });
+      });
+      if (horses.length) this.carouselSpot = { x, z, count: horses.length, seat };
+      // cotton-candy cart beside it, a little shop the kids queue at
+      for (const da of [1.9, -1.9, 2.6]) {
+        const ca = (deg * Math.PI) / 180 + da;
+        const cx2 = x + Math.cos(ca) * 4.9;
+        const cz2 = z + Math.sin(ca) * 4.9;
+        if (this.blocked(cx2, cz2, 1.0)) continue;
+        const rot = facing(cx2, cz2, x, z);
+        this.placeWithSockets('candycart_a', cx2, cz2, rot, 1, { lightRadius: 2.2, lightIntensity: 1.2 }, 1.6);
+        this.footprint('candycart_a', cx2, cz2, rot, 1, 0.05);
+        const [ox, oz] = rotate(0, 1.0, rot);
+        this.shops.push({ id: 'candy', x: cx2 + ox, z: cz2 + oz, face: [cx2, cz2] });
+        break;
+      }
       for (const a of [0.6, 2.4]) {
         const bx = x + Math.cos(deg * (Math.PI / 180) + a) * 4.1;
         const bz = z + Math.sin(deg * (Math.PI / 180) + a) * 4.1;
-        if (!this.blocked(bx, bz, 0.2)) this.bench(bx, bz, facing(bx, bz, x, z));
+        if (!this.blocked(bx, bz, 0.2)) this.bench(bx, bz, facing(bx, bz, x, z), true);
       }
       this.lamp(x + 3.6, z - 2.2);
       break;
@@ -709,7 +775,8 @@ export class FirstSnowScene {
       for (const [fx, fz, fr] of fence) this.place('picket_a', cx + fx, cz + fz, fr);
       this.keepouts.push({ x: cx, z: cz, r: 3.0 });
       const deer: [number, number, number][] = [[-0.8, -0.5, 0.6], [0.8, 0.8, -2.2], [0.4, -1.0, 2.6]];
-      deer.forEach(([dx, dz, dr], i) => this.place('reindeer_a', cx + dx, cz + dz, dr, 0.95, rigAmplitude(RIG.WALK, 0), i * 1.7));
+      const herd = deer.map(([dx, dz, dr], i) => this.place('reindeer_a', cx + dx, cz + dz, dr, 0.95, rigAmplitude(RIG.WALK, 0), i * 1.7)).filter((e): e is Entity => !!e);
+      this.wanderPen(herd, cx, cz, 1.35, 41);
       this.place('haybale_a', cx - 0.6, cz + 1.1, 0.4, 0.8);
       this.spots.reindeerPen = [cx + 2.9, cz + 0.4];
       break;
@@ -728,6 +795,106 @@ export class FirstSnowScene {
     }
   }
 
+  /** Reindeer in a pen stroll to a spot, stop and look about, stroll on (owner: they shouldn't just stand). */
+  private wanderPen(herd: Entity[], cx: number, cz: number, half: number, seed: number): void {
+    const rnd = mulberry32(seed);
+    const st = herd.map(() => ({ tx: cx, tz: cz, wait: rnd() * 4, phase: rnd() * 6 }));
+    this.tickers.push((dt, _t, reducedMotion) => {
+      const T = this.c.Transform;
+      herd.forEach((e, k) => {
+        const i = entityIndex(e);
+        const s = st[k]!;
+        const x = T.x[i]!;
+        const z = T.z[i]!;
+        let stride = 0;
+        if (s.wait > 0) {
+          s.wait -= dt;
+          if (s.wait <= 0) {
+            // a new spot inside the pen, clear of the others
+            for (let tries = 0; tries < 6; tries++) {
+              s.tx = cx + (rnd() * 2 - 1) * half;
+              s.tz = cz + (rnd() * 2 - 1) * half;
+              if (herd.every((o, j) => j === k || Math.hypot(T.x[entityIndex(o)]! - s.tx, T.z[entityIndex(o)]! - s.tz) > 0.9)) break;
+            }
+          }
+        } else {
+          const dx = s.tx - x;
+          const dz = s.tz - z;
+          const d = Math.hypot(dx, dz);
+          if (d < 0.08) s.wait = 3 + rnd() * 7;
+          else {
+            const want = Math.atan2(dx, dz);
+            let dr = want - T.rotY[i]!;
+            dr -= Math.round(dr / (Math.PI * 2)) * Math.PI * 2;
+            T.rotY[i] = T.rotY[i]! + Math.sign(dr) * Math.min(Math.abs(dr), 1.8 * dt);
+            const v = Math.abs(dr) < 0.6 ? (reducedMotion ? 0.2 : 0.32) : 0.05;
+            const step = Math.min(d, v * dt);
+            T.x[i] = x + Math.sin(T.rotY[i]!) * step;
+            T.z[i] = z + Math.cos(T.rotY[i]!) * step;
+            stride = 0.55 * Math.min(1, v / 0.4);
+            s.phase += (step / (0.42 * T.scale[i]!)) * Math.PI;
+          }
+        }
+        T.y[i] = this.walkHeight(T.x[i]!, T.z[i]!);
+        this.c.Sway.amplitude[i] = rigAmplitude(RIG.WALK, stride);
+        this.c.Sway.phase[i] = s.phase;
+      });
+    });
+  }
+
+  /**
+   * Picnic lawn (owner): a cleared patch of grass with blankets, a campfire ringed by log benches where a group sits
+   * and sings, string lights and lamps round it, stepping stones from the boulevard and trees framing it.
+   */
+  private picnicPark(cx: number, cz: number): void {
+    const gy = this.walkHeight(cx, cz);
+    this.spawn(this.renderer.addMesh(buildLawn(5.4, 4242), 'picnic-lawn'), cx, gy + 0.012, cz);
+    this.placeWithSockets('campfire_a', cx, cz, 0, 1, { lightRadius: 4.8, lightIntensity: 2.4, hex: FIRE_HEX, flicker: 0.26 }, 1.2);
+    this.collider(cx, cz, 0.75);
+    this.spots.campfire = [cx, cz];
+    for (const deg of [25, 115, 205, 295]) {
+      const [bx, bz] = polar(deg, 1.95, cx, cz);
+      const rot = facing(bx, bz, cx, cz);
+      const m = this.meshIds.get('logbench_a');
+      if (m === undefined) break;
+      this.spawn(m, bx, this.walkHeight(bx, bz), bz, rot);
+      this.footprints.push({ x: bx, z: bz, rot, minX: -0.66, maxX: 0.66, minZ: -0.2, maxZ: 0.2 });
+      for (const sx of [-0.36, 0.36]) {
+        const [ox, oz] = rotate(sx, 0.02, rot);
+        this.campfireSeats.push({ x: bx + ox, z: bz + oz, rotY: rot, seatY: this.walkHeight(bx, bz) + 0.42 });
+      }
+    }
+    for (const deg of [70, 250]) {
+      const [sx, sz] = polar(deg, 2.55, cx, cz);
+      this.campfireStands.push({ x: sx, z: sz, rotY: facing(sx, sz, cx, cz) });
+    }
+    // blankets with baskets on the grass
+    const blanket = this.renderer.addMesh(buildBlanket(), 'picnic-blanket');
+    for (const [deg, r, turn] of [[160, 3.7, 0.4], [340, 3.8, -0.3]] as [number, number, number][]) {
+      const [x, z] = polar(deg, r, cx, cz);
+      this.spawn(blanket, x, this.walkHeight(x, z) + 0.02, z, (deg * Math.PI) / 180 + turn);
+      this.keepouts.push({ x, z, r: 0.9 });
+    }
+    // string lights on poles round the lawn, two lamps at the path
+    for (const deg of [0, 130, 230]) {
+      const [x, z] = polar(deg, 4.6, cx, cz);
+      this.placeWithSockets('lightpoles_a', x, z, (deg * Math.PI) / 180, 0.85, { lightRadius: 2.0, lightIntensity: 0.7 }, 0);
+    }
+    this.lamp(...polar(300, 5.3, cx, cz));
+    this.lamp(...polar(60, 5.4, cx, cz));
+    this.keepouts.push({ x: cx, z: cz, r: 5.4 });
+    // a frame of firs and birches, two little lit firs
+    this.plantClusters([
+      { x: polar(110, 7.2, cx, cz)[0], z: polar(110, 7.2, cx, cz)[1], r: 2.0, n: 5, kinds: ['fir_a', 'fir_b', 'spruce_a', 'birch_a'], s: [0.75, 1.1] },
+      { x: polar(200, 7.0, cx, cz)[0], z: polar(200, 7.0, cx, cz)[1], r: 1.8, n: 4, kinds: ['birch_a', 'roundtree_b', 'fir_b'], s: [0.7, 1.0] },
+      { x: polar(330, 7.4, cx, cz)[0], z: polar(330, 7.4, cx, cz)[1], r: 1.6, n: 3, kinds: ['pine_b', 'holly_a', 'shrub_b'], s: [0.7, 1.0] },
+    ], 5454);
+    for (const deg of [165, 15]) {
+      const [x, z] = polar(deg, 6.0, cx, cz);
+      if (!this.blocked(x, z, 0.3)) this.placeWithSockets('herotree_a', x, z, 0.3, 0.32, { lightRadius: 1.6, lightIntensity: 0.7 }, 0.8);
+    }
+  }
+
   /** Winter fields and orchards beyond the boulevard on the camera side; the playground, duel field and angels. */
   private layoutFields(): void {
     // fields turned a little off the radial so the rows don't line up like spokes
@@ -740,6 +907,27 @@ export class FirstSnowScene {
       const [x, z] = polar(deg, r);
       this.swingFrame(x, z, Math.atan2(Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)));
     }
+    {
+      const [x, z] = polar(...LAYOUT.slide);
+      const rot = facing(x, z, x + 10, z + 10);
+      const m = this.meshIds.get('slide_a');
+      if (m !== undefined) {
+        const gy = this.walkHeight(x, z);
+        this.spawn(m, x, gy, z, rot);
+        // platform/ladder posts and the chute block walkers; the ladder foot and chute end stay free
+        this.footprints.push({ x, z, rot, minX: -0.42, maxX: 0.42, minZ: -0.6, maxZ: 0.1 });
+        this.footprints.push({ x, z, rot, minX: -0.3, maxX: 0.3, minZ: 0.1, maxZ: 1.6 });
+        this.keepouts.push({ x, z, r: 2.3 });
+        this.slides.push({ x, z, rotY: rot, groundY: gy, island: 'main' });
+      }
+      for (const [id, deg, r, turn] of [['seesaw_a', 128, 27.6, 0.6], ['springrider_a', 113, 28.9, 0.3], ['springrider_b', 117, 29.6, -0.4]] as [string, number, number, number][]) {
+        const [px, pz] = polar(deg, r);
+        if (this.blocked(px, pz, 0.6)) continue;
+        this.place(id, px, pz, facing(px, pz, px + 10, pz + 10) + turn);
+        this.footprint(id, px, pz, facing(px, pz, px + 10, pz + 10) + turn, 1, 0.05);
+        this.keepouts.push({ x: px, z: pz, r: id === 'seesaw_a' ? 1.5 : 0.7 });
+      }
+    }
     this.spots.duelA = LAYOUT.duel.a;
     this.spots.duelB = LAYOUT.duel.b;
     this.keepouts.push({ x: (LAYOUT.duel.a[0] + LAYOUT.duel.b[0]) / 2, z: (LAYOUT.duel.a[1] + LAYOUT.duel.b[1]) / 2, r: 3.6 });
@@ -747,6 +935,7 @@ export class FirstSnowScene {
     this.snowmanYard(...polar(157, 34.5));
     this.snowmanYard(...polar(292, 33.5));
     this.vignettes();
+    this.picnicPark(...polar(47, 54));
     // sidewalks the shoveller keeps clear: in front of the bakery and the post office
     for (const [a0, a1] of [[160, 176], [264, 296]] as [number, number][]) {
       const pts: [number, number][] = [];
@@ -891,7 +1080,8 @@ export class FirstSnowScene {
     for (const [fx, fz, fr] of fence) this.place('picket_a', cx + fx, cz + fz, fr);
     this.keepouts.push({ x: cx, z: cz, r: 2.9 });
     const deer: [number, number, number][] = [[-0.9, -0.6, 0.8], [0.9, 0.9, -2.4], [0.5, -1.0, 2.4]];
-    deer.forEach(([dx, dz, dr], i) => this.place('reindeer_a', cx + dx, cz + dz, dr, 0.9, rigAmplitude(RIG.WALK, 0), i * 2.1));
+    const herd = deer.map(([dx, dz, dr], i) => this.place('reindeer_a', cx + dx, cz + dz, dr, 0.9, rigAmplitude(RIG.WALK, 0), i * 2.1)).filter((e): e is Entity => !!e);
+    this.wanderPen(herd, cx, cz, 1.3, 61);
     this.place('snowman_a', ...this.L(345, 5.5), 0.9, 0.7);
   }
 
@@ -1220,8 +1410,14 @@ export class FirstSnowScene {
     this.bench(x, z, facing(x, z, tx, tz));
   }
 
-  private bench(x: number, z: number, rot: number): void {
+  private bench(x: number, z: number, rot: number, tree = false): void {
     this.place('bench_a', x, z, rot);
+    this.benchSpots.push([x, z]);
+    if (tree) {
+      // a little lit fir beside the bench, a touch behind it (a cosy, cinematic corner)
+      const [ox, oz] = rotate(1.25, -0.55, rot);
+      if (!this.blocked(x + ox, z + oz, 0.2)) this.placeWithSockets('herotree_a', x + ox, z + oz, rot, 0.3, { lightRadius: 1.6, lightIntensity: 0.7 }, 0.8);
+    }
     for (const sx of [-0.35, 0.35]) {
       const [ox, oz] = rotate(sx, 0.06, rot);
       const seat = { x: x + ox, z: z + oz, rotY: rot, seatY: this.walkHeight(x, z) + 0.48 };
@@ -1376,6 +1572,9 @@ export class FirstSnowScene {
     const mesh = this.meshIds.get(id);
     if (mesh === undefined) return null;
     const scale = TREE_KINDS.test(id) ? scale0 * TREE_SCALE : scale0;
+    if (/^(birch|roundtree|poplar)_/.test(id)) this.leafTrees.push([x0, this.walkHeight(x0, z0) + (this.meshes[id]?.bounds.max[1] ?? 2) * scale * 0.85, z0]);
+    // greenery and rocks never grow into a bench, a fence, a stall or a building (owner: bench and rock stuck together)
+    if ((TREE_KINDS.test(id) || id.startsWith('rock')) && (this.footprints.some((f) => inBox(f, x0, z0, 0.45)) || this.benchSpots.some(([bx, bz]) => Math.hypot(bx - x0, bz - z0) < 1.15))) return null;
     let x = x0;
     let z = z0;
     if (ROAD_SHY.has(id)) {
@@ -1533,6 +1732,8 @@ export class FirstSnowScene {
 
   /** ECS render extraction -> instances; warm lights pooled to the MAX_LIGHTS closest to the camera focus. */
   extract(focusX = 0, focusZ = 0, alpha = 1): void {
+    this.focus[0] = focusX;
+    this.focus[1] = focusZ;
     const lerped = this.interpolate(alpha);
     const total = extractRenderables(this.world, this.c, this.renderQuery, this.batches);
     this.draws.length = 0;

@@ -10,6 +10,8 @@ import { buildTowns } from './town';
 import { Vehicles, type CarSpec, type Road } from './vehicles';
 import { Audience } from './audience';
 import { Promenade } from './promenade';
+import { CampfireCircle } from './campfire';
+import { LeafFall, buildLeaf } from './leaves';
 import { Villagers, type Person, type Role, type VillageCast } from './villagers';
 
 /** Village life: townsfolk on every island, traffic on roads that cross the bridges, Santa's sleigh in the sky. */
@@ -31,9 +33,15 @@ const MEN = ['Gia Huy', 'Quốc Bảo', 'Đức Minh', 'Tuấn Kiệt', 'Hoàng 
 const WOMEN = ['Minh Anh', 'Bảo Châu', 'Khánh Linh', 'Hà My', 'Ngọc Hân', 'Phương Vy', 'Lan Chi', 'Thu Hà', 'Kim Ngân', 'Mai Anh', 'Diệu Linh', 'Tường Vi', 'Anh Thư', 'Yến Nhi', 'Hồng Nhung'];
 const GRANDMAS = ['Bà Tư', 'Bà Sáu', 'Bà Hai', 'Bà Bảy'];
 // named cyclists (owner request): Thanh Hưng gives cô Năm a ride, Minh Wang gives Cẩm Tú a ride
-const CYCLISTS: { rider: [string, string]; passenger: [string, string]; bike: string; road: string; dir: 1 | -1; startT: number; speed: number }[] = [
+// more riders (owner): some alone, some giving someone a lift; names drawn from the village pools
+const CYCLISTS: { rider: [string, string]; passenger?: [string, string]; bike: string; road: string; dir: 1 | -1; startT: number; speed: number }[] = [
   { rider: ['Thanh Hưng', 'a'], passenger: ['cô Năm', 'd'], bike: 'bicycle_a', road: 'ring', dir: -1, startT: 0.3, speed: 1.35 },
   { rider: ['Minh Wang', 'e'], passenger: ['Cẩm Tú', 'h'], bike: 'bicycle_b', road: 'R2', dir: 1, startT: 0.02, speed: 1.6 },
+  { rider: ['', 'c'], bike: 'bicycle_b', road: 'ring', dir: -1, startT: 0.75, speed: 1.55 },
+  { rider: ['', 'h'], passenger: ['', 'b'], bike: 'bicycle_a', road: 'R1', dir: 1, startT: 0.4, speed: 1.4 },
+  { rider: ['', 'b'], bike: 'bicycle_a', road: 'R1', dir: -1, startT: 0.15, speed: 1.7 },
+  { rider: ['', 'd'], passenger: ['', 'a'], bike: 'bicycle_b', road: 'R2', dir: -1, startT: 0.55, speed: 1.35 },
+  { rider: ['', 'j'], bike: 'bicycle_a', road: 'R2', dir: 1, startT: 0.7, speed: 1.2 },
 ];
 const GRANDPAS = ['Ông Ba', 'Ông Bảy', 'Ông Hai', 'Ông Tám', 'Ông Chín'];
 const BOYS = ['Tí', 'Bin', 'Cốm', 'Bơ', 'Nấm', 'Su', 'Tũn', 'Bi'];
@@ -82,7 +90,11 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     person('l', 'skater'), person('m', 'skater', 'child', 0.6),
     person('k', 'shoveler'),
     person('a', 'vendor'),
+    ...['e', 'b', 'h', 'c', 'd', 'a'].map((k) => person(k, 'kid', 'child')),
   ];
+  friends(mainPeople, 25, 26);
+  friends(mainPeople, 27, 28);
+  friends(mainPeople, 29, 30);
   friends(mainPeople, 0, 1);
   friends(mainPeople, 2, 3);
   friends(mainPeople, 16, 17);
@@ -179,7 +191,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     const road = NET.road(cy.road);
     const bm = mesh(cy.bike);
     if (!road || bm === undefined) return [];
-    return [{ bike: bm, rider: { mesh: pick(cy.rider[1]), scale: 0.8 }, passenger: { mesh: pick(cy.passenger[1]), scale: 0.78 }, lane: road.lane(road.spec.id === 'ring' ? road.half - 0.35 : 0.98, cy.dir), speed: cy.speed, startT: cy.startT }];
+    return [{ bike: bm, rider: { mesh: pick(cy.rider[1]), scale: 0.8 }, passenger: cy.passenger ? { mesh: pick(cy.passenger[1]), scale: 0.78 } : undefined, lane: road.lane(road.spec.id === 'ring' ? road.half - 0.35 : 0.98, cy.dir), speed: cy.speed, startT: cy.startT }];
   });
   const bikes = bikeSpecs.length ? new Bicycles(scene.world, scene.c, ground, bikeSpecs, (x, z) => lifeRef.onBikeBell?.(x, z)) : null;
 
@@ -221,8 +233,22 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     }
   }
   if (bikes) {
-    bikes.riders.forEach((e, i) => tags.push({ entity: e, name: CYCLISTS[i]!.rider[0], height: HEAD_TOP, accent: true }));
-    bikes.passengers.forEach((e, i) => tags.push({ entity: e, name: CYCLISTS[i]!.passenger[0], height: HEAD_TOP, accent: true }));
+    const riding = CYCLISTS.filter((cy) => NET.road(cy.road) && mesh(cy.bike) !== undefined);
+    const nameFor = (who: [string, string], i: number): string => who[0] || take(/[dfghlnp]/.test(who[1]) ? WOMEN : MEN, counter++ * 5 + i);
+    bikes.riders.forEach((e, i) => {
+      const n = nameFor(riding[i]!.rider, i);
+      used.add(n);
+      tags.push({ entity: e, name: n, height: HEAD_TOP, accent: !!riding[i]!.rider[0] });
+    });
+    let p = 0;
+    riding.forEach((cy, i) => {
+      if (!cy.passenger) return;
+      const e = bikes.passengers[p++];
+      if (e === undefined) return;
+      const n = nameFor(cy.passenger, i + 7);
+      used.add(n);
+      tags.push({ entity: e, name: n, height: HEAD_TOP, accent: !!cy.passenger[0] });
+    });
   }
   if (santa && santaMesh !== undefined) {
     const s = santa.entities.find((e) => scene.c.Renderable.mesh[entityIndex(e)] === santaMesh);
@@ -244,6 +270,9 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       return 8.0 + 4.3 * w;
     },
   }, ground, [2, 3, 1, 2, 3, 2, 1, 3, 2], 4711);
+  // the circle round the campfire on the picnic lawn, and leaves now and then falling from the trees
+  const campfire = scene.campfireSeats.length ? new CampfireCircle(scene.world, scene.c, adultsLook, kidsLook, scene.campfireSeats, scene.campfireStands, ground, 2525) : null;
+  const leaves = scene.leafTrees.length ? new LeafFall(scene.world, scene.c, scene.addMesh(buildLeaf(), 'leaf'), scene.leafTrees, ground, () => scene.focus, 77) : null;
   // ---- pigeons round the town square and the park benches; they come to anyone feeding them
   const pigeonMesh = mesh('pigeon_a');
   const onPlaza = (deg: number, r: number): [number, number] => [Math.cos((deg * Math.PI) / 180) * r, Math.sin((deg * Math.PI) / 180) * r];
@@ -260,6 +289,8 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     const nc = vehicles ? vehicles.positions(carXZ, carHeading) : 0;
     audience?.update(dt, time, reducedMotion);
     promenade.update(dt, time, reducedMotion);
+    campfire?.update(dt, time, reducedMotion);
+    leaves?.update(dt, time, scene.wind, reducedMotion);
     let n = 0;
     for (const v of everyone) {
       v.setTraffic(carXZ, carHeading, nc);

@@ -61,7 +61,9 @@ export class MeshBuilder {
     const ux = b[0]! - a[0]!, uy = b[1]! - a[1]!, uz = b[2]! - a[2]!;
     const vx = c[0]! - a[0]!, vy = c[1]! - a[1]!, vz = c[2]! - a[2]!;
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz) || 1;
+    const l = Math.hypot(nx, ny, nz);
+    // a zero-area triangle has no normal: it would light as NaN and bloom would smear it into a black square
+    if (!(l > 1e-9)) return;
     nx /= l; ny /= l; nz /= l;
     const n = [nx, ny, nz];
     const i0 = this.vertex(a, n, color, cls);

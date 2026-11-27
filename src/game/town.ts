@@ -298,6 +298,8 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
     crossing: (a, b) => crossings.has(`${a}|${b}`),
     blocked: (x, z) => !scene.walkable(x, z),
     swings: extra.swings,
+    slides: scene.slides.filter((s) => cfg.islands.includes(s.island)).map((s) => ({ x: s.x, z: s.z, rotY: s.rotY, groundY: s.groundY })),
+    carousel: cfg.islands.includes('main') && scene.carouselSpot ? scene.carouselSpot : undefined,
     snowmen: scene.snowmanSites.filter((s) => cfg.islands.includes(s.island)).flatMap((s) => {
       const st = [scene.meshId('snowman_d'), scene.meshId('snowman_e'), scene.meshId(s.full)];
       return st.every((m) => m !== undefined) ? [{ x: s.x, z: s.z, entity: s.entity, stages: st as [number, number, number], progress: 0, builders: 0, hold: 0, melt: 0 }] : [];

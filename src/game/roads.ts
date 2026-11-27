@@ -48,6 +48,15 @@ export interface JunctionCorner {
   umz: number;
   /** tangent length from the corner to each tangent point */
   tl: number;
+  /** the main road's curb direction (away from the junction) at its tangent point (curved roads: not umx/umz) */
+  tmx: number;
+  tmz: number;
+  /** the arriving road's curb direction (away from the junction) at its tangent point */
+  tbx: number;
+  tbz: number;
+  /** the real curb polylines (x, z pairs) from near the corner to each tangent point (curved roads) */
+  bEdge: number[];
+  mEdge: number[];
   walk: number;
   arriving: number;
   main: number;
@@ -80,6 +89,12 @@ const WALK: Rgb8[] = [hexToRgb8('#A7A2B3'), hexToRgb8('#AEA8BC'), hexToRgb8('#A3
 const LINE = hexToRgb8('#E6E0CF');
 const STRIPE = hexToRgb8('#EDE6D6');
 const BANK = hexToRgb8('#DCE7F1');
+const ISLAND_TOP = hexToRgb8('#8FA27F');
+const SIGN_BLUE = hexToRgb8('#2F5FAF');
+const POLE = hexToRgb8('#8C8A96');
+/** splitter island (owner reference: roundabout interchange): nose radius, length behind the nose */
+const SPLIT_R = 0.36;
+const SPLIT_LEN = 3.3;
 
 const mix = (a: Rgb8, b: Rgb8, k: number): Rgb8 => [0, 1, 2].map((i) => Math.round(a[i]! + (b[i]! - a[i]!) * k)) as unknown as Rgb8;
 
@@ -199,6 +214,52 @@ export class RoadNet {
     this.findJunctions();
   }
 
+  /** Follow a road's curb (offset side·half) from near (x, z) in direction (ux, uz) for `length`: end point, tangent, polyline. */
+  private walkCurb(r: Road, x: number, z: number, ux: number, uz: number, side: number, length: number): { x: number; z: number; tx: number; tz: number; pts: number[] } {
+    const n = r.samples.length;
+    const start = this.nearestIndex(r, x, z);
+    const dir = r.samples[start]!.tx * ux + r.samples[start]!.tz * uz >= 0 ? 1 : -1;
+    const edge = (k: number): [number, number] => {
+      const p = r.samples[((k % n) + n) % n]!;
+      return [p.x - p.tz * side * r.half, p.z + p.tx * side * r.half];
+    };
+    let [px, pz] = [x, z];
+    let acc = 0;
+    const pts = [x, z];
+    for (let k = 1; k < 60; k++) {
+      const idx = start + dir * k;
+      if (!r.spec.closed && (idx < 0 || idx >= n)) break;
+      const [ex, ez] = edge(idx);
+      const seg = Math.hypot(ex - px, ez - pz);
+      if (seg < 1e-6) continue;
+      if (acc + seg >= length) {
+        const f = (length - acc) / seg;
+        const fx = px + (ex - px) * f;
+        const fz = pz + (ez - pz) * f;
+        pts.push(fx, fz);
+        return { x: fx, z: fz, tx: (ex - px) / seg, tz: (ez - pz) / seg, pts };
+      }
+      acc += seg;
+      px = ex;
+      pz = ez;
+      pts.push(ex, ez);
+    }
+    return { x: x + ux * length, z: z + uz * length, tx: ux, tz: uz, pts: [x, z, x + ux * length, z + uz * length] };
+  }
+
+  private nearestIndex(r: Road, x: number, z: number): number {
+    let best = 0;
+    let bd = Infinity;
+    r.samples.forEach((p, i) => {
+      const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    });
+    return best;
+  }
+
   /** Nearest sample of a road to (x, z). */
   private nearestOn(r: Road, x: number, z: number): RoadSample {
     let best = r.samples[0]!;
@@ -276,19 +337,22 @@ export class RoadNet {
     const walk = Math.max(B.spec.walk, M.spec.walk);
     if (walk <= 0) return null;
     // acute corners of an oblique junction get a tighter fillet so the return stays short
-    const r = Math.max(walk * 0.6, Math.min(walk + 0.75, 3.2 * Math.tan(phi / 2)));
+    const r = Math.max(walk * 0.6, Math.min(walk + 1.5, 3.4 * Math.tan(phi / 2)));
     const tl = r / Math.tan(phi / 2);
-    if (tl > 5) return null;
+    if (tl > 5.5) return null;
     let bx = ubx + umx;
     let bz = ubz + umz;
     const bl = Math.hypot(bx, bz) || 1;
     bx /= bl;
     bz /= bl;
     const dc = r / Math.sin(phi / 2);
+    // walk along both real curbs from the corner by the tangent length (the ring and the avenues are curved)
+    const mw = this.walkCurb(M, cx, cz, umx, umz, sigma, tl);
+    const bw = this.walkCurb(B, cx, cz, ubx, ubz, side, tl);
     // which side index each sidewalk is on: the corner lies on the arriving road's `side` and the main road's sigma side
     return {
       cx, cz, ox: cx + bx * dc, oz: cz + bz * dc, r,
-      bx: cx + ubx * tl, bz: cz + ubz * tl, mx: cx + umx * tl, mz: cz + umz * tl,
+      bx: bw.x, bz: bw.z, mx: mw.x, mz: mw.z, tmx: mw.tx, tmz: mw.tz, tbx: bw.tx, tbz: bw.tz, bEdge: bw.pts, mEdge: mw.pts,
       ubx, ubz, umx, umz, tl, walk,
       arriving: B.index, main: M.index, bSide: side < 0 ? 0 : 1, mSide: sigma < 0 ? 0 : 1,
     };
@@ -301,12 +365,12 @@ export class RoadNet {
         if (c.arriving === ri && c.bSide === sideIdx) {
           const along = (x - c.cx) * c.ubx + (z - c.cz) * c.ubz;
           const across = Math.abs((x - c.cx) * -c.ubz + (z - c.cz) * c.ubx);
-          if (along < c.tl - 0.02 && along > -3 && across < 0.8) return true;
+          if (along < c.tl - 0.02 && along > -3 && across < 1.2) return true;
         }
         if (c.main === ri && c.mSide === sideIdx) {
           const along = (x - c.cx) * c.umx + (z - c.cz) * c.umz;
           const across = Math.abs((x - c.cx) * -c.umz + (z - c.cz) * c.umx);
-          if (along < c.tl - 0.02 && along > -3 && across < 0.8) return true;
+          if (along < c.tl - 0.02 && along > -3 && across < 1.2) return true;
         }
       }
     }
@@ -501,10 +565,21 @@ export class RoadNet {
       const bx = q.x - j.dx * 0.45;
       const bz = q.z - j.dz * 0.45;
       const P = (o: number, l: number): number[] => [bx + nx * o - j.dx * l, y, bz + nz * o - j.dz * l];
-      upTri(b, P(0.06, -0.08), P(0.06, 0.08), P(A.half - 0.15, 0.08), STRIPE, MATERIAL.snow);
-      upTri(b, P(0.06, -0.08), P(A.half - 0.15, 0.08), P(A.half - 0.15, -0.08), STRIPE, MATERIAL.snow);
+      const split = A.half >= 1.2;
+      const inner = split ? SPLIT_R + 0.12 : 0.06;
+      upTri(b, P(inner, -0.08), P(inner, 0.08), P(A.half - 0.15, 0.08), STRIPE, MATERIAL.snow);
+      upTri(b, P(inner, -0.08), P(A.half - 0.15, 0.08), P(A.half - 0.15, -0.08), STRIPE, MATERIAL.snow);
       // give-way triangles painted before it
-      for (let o = 0.3; o < A.half - 0.3; o += 0.42) upTri(b, P(o - 0.13, 0.55), P(o + 0.13, 0.55), P(o, 0.95), STRIPE, MATERIAL.snow);
+      for (let o = inner + 0.24; o < A.half - 0.3; o += 0.42) upTri(b, P(o - 0.13, 0.55), P(o + 0.13, 0.55), P(o, 0.95), STRIPE, MATERIAL.snow);
+      // a lane arrow on the way in, pointing at the junction
+      {
+        const lo = (inner + A.half) / 2;
+        const a0 = 2.3;
+        upTri(b, P(lo - 0.045, a0 + 0.55), P(lo + 0.045, a0 + 0.55), P(lo + 0.045, a0), STRIPE, MATERIAL.snow);
+        upTri(b, P(lo - 0.045, a0 + 0.55), P(lo + 0.045, a0), P(lo - 0.045, a0), STRIPE, MATERIAL.snow);
+        upTri(b, P(lo - 0.17, a0), P(lo + 0.17, a0), P(lo, a0 - 0.3), STRIPE, MATERIAL.snow);
+      }
+      if (split) this.buildSplitter(b, q.x, q.z, j.dx, j.dz, ROAD_Y + Math.max(j.arriving, j.main) * 0.002);
     }
 
     // ---- zebra crossings
@@ -530,32 +605,58 @@ export class RoadNet {
   private buildCorner(b: MeshBuilder, c: JunctionCorner): void {
     const yR = ROAD_Y + Math.max(c.arriving, c.main) * 0.002 + 0.003;
     const yW = WALK_Y + Math.max(c.arriving, c.main) * 0.002 + 0.004;
-    const a0 = Math.atan2(c.bz - c.oz, c.bx - c.ox);
-    let a1 = Math.atan2(c.mz - c.oz, c.mx - c.ox);
-    let sweep = a1 - a0;
-    sweep -= Math.round(sweep / (Math.PI * 2)) * Math.PI * 2;
-    a1 = a0 + sweep;
-    const segs = Math.max(4, Math.ceil(Math.abs(sweep) / 0.12));
-    const ring = (rad: number, y: number): number[][] => Array.from({ length: segs + 1 }, (_, k) => {
-      const a = a0 + (sweep * k) / segs;
-      return [c.ox + Math.cos(a) * rad, y, c.oz + Math.sin(a) * rad];
+    // control point: where the two curb tangents (at the real tangent points) meet
+    const ax = -c.tbx;
+    const az = -c.tbz;
+    const mx = -c.tmx;
+    const mz = -c.tmz;
+    const det = ax * -mz - az * -mx;
+    let kx = c.cx;
+    let kz = c.cz;
+    if (Math.abs(det) > 1e-3) {
+      const rx = c.mx - c.bx;
+      const rz = c.mz - c.bz;
+      const t = (rx * -mz - rz * -mx) / det;
+      if (t > 0 && t < c.tl * 2.5) {
+        kx = c.bx + ax * t;
+        kz = c.bz + az * t;
+      }
+    }
+    const segs = 12;
+    const P = (t: number): [number, number] => {
+      const u = 1 - t;
+      return [u * u * c.bx + 2 * u * t * kx + t * t * c.mx, u * u * c.bz + 2 * u * t * kz + t * t * c.mz];
+    };
+    const curve = Array.from({ length: segs + 1 }, (_, k) => {
+      const t = k / segs;
+      const [x, z] = P(t);
+      // tangent and the normal pointing into the land (away from the control point)
+      const u = 1 - t;
+      let tx = 2 * u * (kx - c.bx) + 2 * t * (c.mx - kx);
+      let tz = 2 * u * (kz - c.bz) + 2 * t * (c.mz - kz);
+      const tl = Math.hypot(tx, tz) || 1;
+      tx /= tl;
+      tz /= tl;
+      let nx = -tz;
+      let nz = tx;
+      if (nx * (x - kx) + nz * (z - kz) < 0) {
+        nx = -nx;
+        nz = -nz;
+      }
+      return { x, z, nx, nz };
     });
-    const curbOut = ring(c.r, yR);
-    const curbTopO = ring(c.r, yW);
-    const curbTopI = ring(c.r - 0.14, yW);
-    const walkI = ring(Math.max(0.05, c.r - c.walk), yW);
-    const skirt = ring(Math.max(0.05, c.r - c.walk), -0.3);
+    const at = (k: number, off: number, y: number): number[] => [curve[k]!.x + curve[k]!.nx * off, y, curve[k]!.z + curve[k]!.nz * off];
+    const corner = [kx, yR, kz];
+    const tone = ASPHALT[0]!;
     const up = (p0: number[], p1: number[], p2: number[], color: Rgb8): void => upTri(b, p0, p1, p2, color, MATERIAL.stone);
-    const facing = (p0: number[], p1: number[], p2: number[], p3: number[], towards: number[], color: Rgb8): void => {
-      // vertical quad whose normal points towards `towards`
-      const mx = (p0[0]! + p2[0]!) / 2;
-      const mz = (p0[2]! + p2[2]!) / 2;
+    const face = (p0: number[], p1: number[], p2: number[], p3: number[], towards: number[], color: Rgb8): void => {
+      const mxp = (p0[0]! + p2[0]!) / 2;
+      const mzp = (p0[2]! + p2[2]!) / 2;
       const ux = p1[0]! - p0[0]!, uy = p1[1]! - p0[1]!, uz = p1[2]! - p0[2]!;
       const vx = p3[0]! - p0[0]!, vy = p3[1]! - p0[1]!, vz = p3[2]! - p0[2]!;
-      const nx = uy * vz - uz * vy;
-      const nz = ux * vy - uy * vx;
-      const out = nx * (towards[0]! - mx) + nz * (towards[2]! - mz) > 0;
-      if (out) {
+      const fx = uy * vz - uz * vy;
+      const fz = ux * vy - uy * vx;
+      if (fx * (towards[0]! - mxp) + fz * (towards[2]! - mzp) > 0) {
         b.flatTri(p0, p1, p2, color, MATERIAL.stone);
         b.flatTri(p0, p2, p3, color, MATERIAL.stone);
       } else {
@@ -563,35 +664,104 @@ export class RoadNet {
         b.flatTri(p0, p3, p2, color, MATERIAL.stone);
       }
     };
-    const corner = [c.cx, yR, c.cz];
-    const tone = ASPHALT[0]!;
-    for (let k = 0; k < segs; k++) {
-      // asphalt fillet (fan from the sharp corner)
-      up(corner, curbOut[k]!, curbOut[k + 1]!, tone);
-      // curb face towards the road, curb top, pavement, outer skirt
-      facing(curbOut[k]!, curbOut[k + 1]!, curbTopO[k + 1]!, curbTopO[k]!, corner, CURB);
-      up(curbTopO[k]!, curbTopO[k + 1]!, curbTopI[k + 1]!, CURB);
-      up(curbTopO[k]!, curbTopI[k + 1]!, curbTopI[k]!, CURB);
-      const w = WALK[k % WALK.length]!;
-      up(curbTopI[k]!, curbTopI[k + 1]!, walkI[k + 1]!, w);
-      up(curbTopI[k]!, walkI[k + 1]!, walkI[k]!, w);
-      facing(walkI[k]!, walkI[k + 1]!, skirt[k + 1]!, skirt[k]!, [c.ox, 0, c.oz], WALK[0]!);
+    // cover the asphalt between the corner and both real (curved) curbs, so no snow shows through
+    for (const pts of [c.bEdge, c.mEdge]) {
+      for (let k = 0; k + 3 < pts.length; k += 2) up(corner, [pts[k]!, yR, pts[k + 1]!], [pts[k + 2]!, yR, pts[k + 3]!], tone);
     }
-    // straight lead-ins over both pavements (cover the gap to the last whole sidewalk quad)
-    for (const [tx, tz, ux, uz] of [[c.bx, c.bz, c.ubx, c.ubz], [c.mx, c.mz, c.umx, c.umz]] as [number, number, number, number][]) {
-      let nx = c.ox - tx;
-      let nz = c.oz - tz;
-      const nl = Math.hypot(nx, nz) || 1;
-      nx /= nl;
-      nz /= nl;
+    for (let k = 0; k < segs; k++) {
+      up(corner, at(k, 0, yR), at(k + 1, 0, yR), tone);
+      face(at(k, 0, yR), at(k + 1, 0, yR), at(k + 1, 0, yW), at(k, 0, yW), corner, CURB);
+      up(at(k, 0, yW), at(k + 1, 0, yW), at(k + 1, 0.14, yW), CURB);
+      up(at(k, 0, yW), at(k + 1, 0.14, yW), at(k, 0.14, yW), CURB);
+      const w = WALK[k % WALK.length]!;
+      up(at(k, 0.14, yW), at(k + 1, 0.14, yW), at(k + 1, c.walk, yW), w);
+      up(at(k, 0.14, yW), at(k + 1, c.walk, yW), at(k, c.walk, yW), w);
+      face(at(k, c.walk, yW), at(k + 1, c.walk, yW), at(k + 1, c.walk, -0.3), at(k, c.walk, -0.3), at(k, c.walk + 1, 0), WALK[0]!);
+    }
+    // straight lead-ins over both pavements (cover the gap to the last whole sidewalk quad), along each real curb
+    for (const [k, ux, uz] of [[0, c.tbx, c.tbz], [segs, c.tmx, c.tmz]] as [number, number, number][]) {
+      const nx = curve[k]!.nx;
+      const nz = curve[k]!.nz;
+      const tx0 = curve[k]!.x;
+      const tz0 = curve[k]!.z;
       const L = 0.5;
-      const pt = (along: number, off: number, y: number): number[] => [tx + ux * along + nx * off, y, tz + uz * along + nz * off];
-      facing(pt(0, 0, yR), pt(L, 0, yR), pt(L, 0, yW), pt(0, 0, yW), [tx - nx, 0, tz - nz], CURB);
+      const pt = (along: number, off: number, y: number): number[] => [tx0 + ux * along + nx * off, y, tz0 + uz * along + nz * off];
+      face(pt(0, 0, yR), pt(L, 0, yR), pt(L, 0, yW), pt(0, 0, yW), [tx0 - nx, 0, tz0 - nz], CURB);
       up(pt(0, 0, yW), pt(L, 0, yW), pt(L, 0.14, yW), CURB);
       up(pt(0, 0, yW), pt(L, 0.14, yW), pt(0, 0.14, yW), CURB);
       up(pt(0, 0.14, yW), pt(L, 0.14, yW), pt(L, c.walk, yW), WALK[1]!);
       up(pt(0, 0.14, yW), pt(L, c.walk, yW), pt(0, c.walk, yW), WALK[1]!);
     }
+  }
+
+  /**
+   * Splitter island on an arriving road: a raised teardrop between the way in and the way out, nose 0.35 back from the
+   * main road's edge, snow-dusted grass on top, a kerb all round, a painted outline and a blue keep-right sign at the nose.
+   */
+  private buildSplitter(b: MeshBuilder, qx: number, qz: number, dx: number, dz: number, yR: number): void {
+    const nx = -dz;
+    const nz = dx;
+    const nose = 0.35;
+    const yTop = yR + 0.1;
+    // outline of the island (t back from the mouth, half-width w): round nose, straight body, long taper
+    const half = (t: number): number => {
+      const u = t - nose;
+      if (u < SPLIT_R) return Math.sqrt(Math.max(0, SPLIT_R * SPLIT_R - (SPLIT_R - u) * (SPLIT_R - u)));
+      if (u < 1.2) return SPLIT_R;
+      return SPLIT_R * Math.max(0.12, 1 - (u - 1.2) / (SPLIT_LEN - 1.2));
+    };
+    const steps = 16;
+    const ts = Array.from({ length: steps + 1 }, (_, k) => nose + (SPLIT_LEN * k) / steps);
+    const at = (t: number, w: number, y: number): number[] => [qx - dx * t + nx * w, y, qz - dz * t + nz * w];
+    for (let k = 0; k < steps; k++) {
+      const t0 = ts[k]!;
+      const t1 = ts[k + 1]!;
+      const w0 = half(t0);
+      const w1 = half(t1);
+      // painted outline on the asphalt, the kerb faces, the top
+      for (const s of [-1, 1]) {
+        upTri(b, at(t0, s * (w0 + 0.1), yR + 0.004), at(t1, s * (w1 + 0.1), yR + 0.004), at(t1, s * w1, yR + 0.004), STRIPE, MATERIAL.snow);
+        upTri(b, at(t0, s * (w0 + 0.1), yR + 0.004), at(t1, s * w1, yR + 0.004), at(t0, s * w0, yR + 0.004), STRIPE, MATERIAL.snow);
+        const p0 = at(t0, s * w0, yR);
+        const p1 = at(t1, s * w1, yR);
+        const p2 = at(t1, s * w1, yTop);
+        const p3 = at(t0, s * w0, yTop);
+        this.quad(b, p0, p1, p2, p3, CURB, s > 0 ? 1 : -1);
+      }
+      const top = mix(ISLAND_TOP, SNOW, 0.42 + 0.08 * Math.sin(k * 1.7));
+      upTri(b, at(t0, -w0, yTop), at(t1, -w1, yTop), at(t1, w1, yTop), top, MATERIAL.default);
+      upTri(b, at(t0, -w0, yTop), at(t1, w1, yTop), at(t0, w0, yTop), top, MATERIAL.default);
+    }
+    // keep-right sign on a pole at the nose, facing the traffic coming in
+    const sx = qx - dx * (nose + 0.3);
+    const sz = qz - dz * (nose + 0.3);
+    const pole = (w: number, y0: number, y1: number, c: Rgb8): void => {
+      const pts = [[-w, -w], [w, -w], [w, w], [-w, w]].map(([u, v]) => [sx + nx * u! + dx * v!, sz + nz * u! + dz * v!]);
+      for (let k = 0; k < 4; k++) {
+        const a = pts[k]!;
+        const c2 = pts[(k + 1) % 4]!;
+        this.quad(b, [a[0]!, y0, a[1]!], [c2[0]!, y0, c2[1]!], [c2[0]!, y1, c2[1]!], [a[0]!, y1, a[1]!], c, 1);
+        this.quad(b, [a[0]!, y0, a[1]!], [c2[0]!, y0, c2[1]!], [c2[0]!, y1, c2[1]!], [a[0]!, y1, a[1]!], c, -1);
+      }
+    };
+    pole(0.025, yTop, yTop + 0.78, POLE);
+    const cy = yTop + 0.85;
+    const disc: number[][] = [];
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * Math.PI * 2;
+      disc.push([sx + nx * Math.cos(a) * 0.17 - dx * 0.03, cy + Math.sin(a) * 0.17, sz + nz * Math.cos(a) * 0.17 - dz * 0.03]);
+    }
+    const centre = [sx - dx * 0.03, cy, sz - dz * 0.03];
+    for (let k = 0; k < 10; k++) {
+      b.flatTri(centre, disc[k]!, disc[(k + 1) % 10]!, SIGN_BLUE, MATERIAL.metal);
+      b.flatTri(centre, disc[(k + 1) % 10]!, disc[k]!, SIGN_BLUE, MATERIAL.metal);
+    }
+    // the white arrow on the sign (down and to the right)
+    const ax = (u: number, v: number): number[] => [sx + nx * u - dx * 0.035, cy + v, sz + nz * u - dz * 0.035];
+    b.flatTri(ax(-0.04, 0.09), ax(0.06, -0.06), ax(-0.06, -0.02), STRIPE, MATERIAL.snow);
+    b.flatTri(ax(-0.04, 0.09), ax(-0.06, -0.02), ax(0.06, -0.06), STRIPE, MATERIAL.snow);
+    b.flatTri(ax(0.1, -0.1), ax(0.0, -0.08), ax(0.08, 0.0), STRIPE, MATERIAL.snow);
+    b.flatTri(ax(0.1, -0.1), ax(0.08, 0.0), ax(0.0, -0.08), STRIPE, MATERIAL.snow);
   }
 
   /** Quad that faces up / outwards regardless of the side it was generated on. */
