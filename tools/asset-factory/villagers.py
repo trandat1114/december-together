@@ -35,6 +35,9 @@ VARIANTS = {
     "j": dict(coat="#6A4A3A", scarf="#A54B46", hat=("flatcap", "#4A5468"), hair=("short", "white"), trousers="#3A3340", skin="tan", glasses=True, beard=True),
     # snow shoveller: work jacket, beanie, a shovel held in the right hand (moves with the forearm)
     "k": dict(coat="#C0703A", scarf="#426A54", hat=("beanie", "#304560"), hair=("short", "brown"), trousers="#3A3340", skin="light", shovel=True),
+    # skaters on the frozen ponds: lace-up skate boots with steel blades (owner request: proper ice skates)
+    "l": dict(coat="#C8323C", scarf="#F5F3E8", hat=("beanie", "#F5F3E8"), hair=("ponytail", "brown"), trousers="#3A3340", skin="fair", skates="#F7F4EE"),
+    "m": dict(coat="#3E6B57", scarf="#E2A447", hat=("beanie", "#A54B46"), hair=("short", "dark"), trousers="#2E3440", skin="light", skates="#2A2226"),
 }
 
 
@@ -66,6 +69,20 @@ def build_person(col, v, key, santa=False):
         cuff = m(f"rig_shin{side}_cuff", "#F5F3E8", rough=1.0)
         parts.append(dt.cylinder(f"v_thigh{side}", 0.07, HIP - KNEE + 0.04, (sx * 0.09, 0, KNEE + (HIP - KNEE) / 2 + 0.01), thigh, col, sides=10, smooth=True))
         parts.append(dt.cylinder(f"v_shin{side}", 0.064, KNEE - 0.06, (sx * 0.09, 0, 0.1 + (KNEE - 0.1) / 2), shin, col, sides=10, smooth=True))
+        if v.get("skates"):
+            skate = m(f"rig_shin{side}_skate", v["skates"], rough=0.6)
+            steel = m(f"rig_shin{side}_blade", "#D6DCE6", rough=0.2, metallic=0.9)
+            lace = m(f"rig_shin{side}_lace", "#C9C2BC" if v["skates"] != "#F7F4EE" else "#B8423A", rough=0.8)
+            parts.append(dt.cylinder(f"v_skateleg{side}", 0.07, 0.15, (sx * 0.09, 0, 0.165), skate, col, sides=10, smooth=True))
+            parts.append(dt.box(f"v_skate{side}", (0.13, 0.22, 0.09), (sx * 0.09, -0.03, 0.105), skate, col, bev=0.035, seg=2))
+            parts.append(dt.box(f"v_skatelace{side}", (0.03, 0.12, 0.012), (sx * 0.09, -0.08, 0.152), lace, col, rot=(-18, 0, 0), bev=0.0))
+            parts.append(dt.box(f"v_skatesole{side}", (0.12, 0.22, 0.02), (sx * 0.09, -0.03, 0.055), m(f"rig_shin{side}_skatesole", "#3A2C28"), col, bev=0.0))
+            # steel blade on two posts, toe curling up with a little pick
+            parts.append(dt.box(f"v_blade{side}", (0.012, 0.3, 0.022), (sx * 0.09, -0.035, 0.012), steel, col, bev=0.0))
+            parts.append(dt.box(f"v_bladetoe{side}", (0.012, 0.05, 0.022), (sx * 0.09, -0.195, 0.03), steel, col, rot=(40, 0, 0), bev=0.0))
+            for k, y in enumerate((-0.11, 0.06)):
+                parts.append(dt.box(f"v_bladepost{side}{k}", (0.016, 0.03, 0.035), (sx * 0.09, y, 0.035), steel, col, bev=0.0))
+            continue
         if tall_boots:
             parts.append(dt.cylinder(f"v_bootleg{side}", 0.072, 0.17, (sx * 0.09, 0, 0.13), boot, col, sides=10, smooth=True))
             parts.append(dt.box(f"v_boot{side}", (0.14, 0.21, 0.1), (sx * 0.09, -0.03, 0.06), boot, col, bev=0.035, seg=2))

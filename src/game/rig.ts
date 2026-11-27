@@ -33,6 +33,7 @@ export const RIG = {
   PECK: 15, // value = weight: pigeons pecking at crumbs
   RIDE: 16, // value = weight: pedalling a bicycle (phase = crank angle)
   PASSENGER: 17, // value = weight: riding side-saddle on a rear rack, left hand on the rider
+  GALLOP: 18, // value = intensity: four-legged flying gallop (reindeer), phase = stride
 } as const;
 export type RigMode = (typeof RIG)[keyof typeof RIG];
 

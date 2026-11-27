@@ -39,7 +39,7 @@ const LANE = 0.62;
 
 export function installLife(scene: FirstSnowScene): VillageLife | null {
   const mesh = (id: string): number | undefined => scene.meshId(id);
-  const lookIds = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
+  const lookIds = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm'];
   const look: Record<string, number> = {};
   for (const k of lookIds) {
     const m = mesh(`villager_${k}`);
@@ -60,7 +60,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     wanderers: ['f', 'g', 'i', 'j', 'a', 'b', 'c', 'd', 'e', 'h', 'a', 'c'].map((k) => adult(k)),
     carolers: ['d', 'a', 'h', 'b'].map((k) => adult(k)),
     snowballKids: ['a', 'b', 'c', 'd', 'h'].map((k) => child(k)),
-    skaters: [adult('e'), child('c', 0.55)],
+    skaters: [adult('l'), child('m', 0.55)],
     vendor: adult('a'),
   }, { snowball, cup });
 
@@ -78,7 +78,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       wanderers: ['c', 'd', 'j', 'a', 'h', 'e', 'i', 'b'].map((k) => adult(k)),
       carolers: [],
       snowballKids: ['a', 'h', 'c'].map((k) => child(k)),
-      skaters: [adult('a'), adult('d'), adult('h'), child('e', 0.55)],
+      skaters: [adult('l'), adult('m'), adult('l'), child('m', 0.55)],
       vendor: adult('e'),
     }, 701],
   ];
@@ -176,10 +176,10 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       } else if (k === 'g' && !used.has('Thùy Trang')) {
         name = 'Thùy Trang';
         accent = true;
-      } else if (kid) name = take(/[dfgh]/.test(k) ? GIRLS : BOYS, counter);
+      } else if (kid) name = take(/[dfghl]/.test(k) ? GIRLS : BOYS, counter);
       else if (k === 'i') name = take(GRANDMAS, counter);
       else if (k === 'j') name = take(GRANDPAS, counter);
-      else name = take(/[dfgh]/.test(k) ? WOMEN : MEN, counter * 3);
+      else name = take(/[dfghl]/.test(k) ? WOMEN : MEN, counter * 3);
       used.add(name);
       counter++;
       tags.push({ entity: e, name, height: HEAD_TOP, accent });

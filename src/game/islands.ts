@@ -337,7 +337,7 @@ export function buildRoundPlaza(radius: number, seed: number): MeshData {
   return b.build();
 }
 
-const SOIL: Rgb8[] = [hexToRgb8('#5A473F'), hexToRgb8('#4F3F39'), hexToRgb8('#634E44')];
+const SOIL: Rgb8[] = [hexToRgb8('#4A3B37'), hexToRgb8('#433532'), hexToRgb8('#52413B')];
 const RIDGE = hexToRgb8('#E2EAF2');
 const RIDGE_SIDE = hexToRgb8('#C8D5E3');
 
@@ -359,8 +359,8 @@ export function buildField(w: number, d: number, seed: number, rowGap = 0.55): M
   b.tri(s0, s3, s2);
   b.tri(s0, s2, s1);
   for (let z = -d / 2 + rowGap / 2; z < d / 2 - rowGap / 4; z += rowGap) {
-    const hw = rowGap * 0.2;
-    const h = 0.06 + rnd() * 0.02;
+    const hw = rowGap * 0.42;
+    const h = 0.05 + rnd() * 0.02;
     let x = -w / 2 + 0.15;
     while (x < w / 2 - 0.15) {
       const len = Math.min(w / 2 - 0.15 - x, 0.8 + rnd() * 1.4);

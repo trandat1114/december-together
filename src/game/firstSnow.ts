@@ -52,7 +52,7 @@ export const SCENE_ASSETS = [
   'brazier_a', 'lightpoles_a', 'stump_a', 'signpost_a', 'van_a', 'car_a', 'bus_a', 'snowball_a', 'cup_a', 'snowfort_a',
   'villager_a', 'villager_b', 'villager_c', 'villager_d', 'villager_e', 'villager_f', 'villager_g', 'villager_h',
   'villager_i', 'villager_j', 'santa_a', 'sleigh_a', 'reindeer_a', 'reindeer_b', 'sparkle_a', 'lantern_a',
-  'barn_a', 'haybale_a', 'greenhouse_a', 'scarecrow_a', 'villager_k', 'swingframe_a', 'swingseat_a', 'pigeon_a', 'bicycle_a', 'bicycle_b',
+  'barn_a', 'haybale_a', 'greenhouse_a', 'scarecrow_a', 'villager_k', 'swingframe_a', 'swingseat_a', 'pigeon_a', 'bicycle_a', 'bicycle_b', 'villager_l', 'villager_m',
 ] as const;
 
 /** rotY that makes a model's +Z front face the point (tx, tz) from (x, z). */
@@ -235,6 +235,8 @@ export class FirstSnowScene {
   private isl: IslandSpec = islandById('main');
   private readonly plazas: { x: number; z: number; half: number }[] = [];
   private angelMesh: number | undefined;
+  private readonly colliders: { x: number; z: number; r: number }[] = [];
+  private readonly colliderGrid = new Map<number, number[]>();
 
   constructor(private readonly renderer: Renderer, weather: WeatherEffects, meshes: Record<string, PackedMesh>) {
     this.meshes = meshes;
@@ -297,6 +299,7 @@ export class FirstSnowScene {
     }
     this.isl = islandById('main');
     weather.setSmokeEmitters(this.pickSmoke());
+    this.buildColliderGrid();
     this.batches = new InstanceBatches(this.world.capacity, 256);
   }
 
@@ -360,10 +363,43 @@ export class FirstSnowScene {
   /** Where people may stand: sidewalks, plazas, island land; never a carriageway or inside a building. */
   walkable(x: number, z: number): boolean {
     if (NET.onRoad(x, z)) return false;
-    if (NET.paved(x, z)) return true;
-    if (!this.islandAt(x, z, 0.7)) return false;
-    for (const f of this.footprints) if (inBox(f, x, z, 0)) return false;
+    if (!NET.paved(x, z) && !this.islandAt(x, z, 0.7)) return false;
+    // props people walk round: tree trunks, lamps, stalls, the fire, snowmen, fences, bench backs, houses…
+    const cell = this.colliderGrid.get(gridKey(Math.floor(x / COLLIDER_CELL), Math.floor(z / COLLIDER_CELL)));
+    if (cell) {
+      for (const k of cell) {
+        if (k >= 0) {
+          const c = this.colliders[k]!;
+          if ((x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) < c.r * c.r) return false;
+        } else if (inBox(this.footprints[-k - 1]!, x, z, 0)) return false;
+      }
+    }
     return true;
+  }
+
+  /** Index colliders and footprints into the grid used by walkable(). */
+  private buildColliderGrid(): void {
+    this.colliderGrid.clear();
+    const add = (k: number, x0: number, z0: number, x1: number, z1: number): void => {
+      for (let cx = Math.floor(x0 / COLLIDER_CELL); cx <= Math.floor(x1 / COLLIDER_CELL); cx++) {
+        for (let cz = Math.floor(z0 / COLLIDER_CELL); cz <= Math.floor(z1 / COLLIDER_CELL); cz++) {
+          const key = gridKey(cx, cz);
+          let list = this.colliderGrid.get(key);
+          if (!list) this.colliderGrid.set(key, (list = []));
+          list.push(k);
+        }
+      }
+    };
+    this.colliders.forEach((c, k) => add(k, c.x - c.r, c.z - c.r, c.x + c.r, c.z + c.r));
+    this.footprints.forEach((f, k) => {
+      const r = Math.max(Math.abs(f.minX), Math.abs(f.maxX), Math.abs(f.minZ), Math.abs(f.maxZ)) * 1.42;
+      add(-k - 1, f.x - r, f.z - r, f.x + r, f.z + r);
+    });
+  }
+
+  /** A round obstacle for walkers. */
+  private collider(x: number, z: number, r: number): void {
+    this.colliders.push({ x, z, r });
   }
 
   /** Which island (if any) contains the point (inset shrinks the rim). */
@@ -1042,7 +1078,32 @@ export class FirstSnowScene {
   private place(id: string, x: number, z: number, rot = 0, scale = 1, sway = 0, seed = 0, tint = 0xffffffff): Entity | null {
     const mesh = this.meshIds.get(id);
     if (mesh === undefined) return null;
+    this.obstacleFor(id, x, z, rot, scale);
     return this.spawn(mesh, x, this.walkHeight(x, z), z, rot, scale, sway, seed, tint);
+  }
+
+  /** Walk-around shapes per prop kind (trunks rather than canopies; the bench only by its backrest). */
+  private obstacleFor(id: string, x: number, z: number, rot: number, scale: number): void {
+    const round: Record<string, number> = {
+      pine_a: 0.42, pine_b: 0.4, pine_c: 0.42, fir_a: 0.45, fir_b: 0.42, spruce_a: 0.45, holly_a: 0.35, topiary_a: 0.3,
+      roundtree_a: 0.2, roundtree_b: 0.2, birch_a: 0.14, poplar_a: 0.2, shrub_a: 0.3, shrub_b: 0.32,
+      streetlamp_a: 0.16, lantern_a: 0.14, signpost_a: 0.12, snowman_a: 0.55, brazier_a: 0.5, rock_a: 0.4, rock_b: 0.35,
+      rock_c: 0.5, stump_a: 0.3, sled_a: 0.35, gift_a: 0.22, gift_b: 0.2, gift_c: 0.2, haybale_a: 0.5, scarecrow_a: 0.14,
+      herotree_a: 1.7, reindeer_a: 0.35,
+    };
+    const r = round[id];
+    if (r !== undefined) {
+      this.collider(x, z, r * scale);
+      return;
+    }
+    if (id === 'bench_a') this.footprints.push({ x, z, rot, minX: -0.72 * scale, maxX: 0.72 * scale, minZ: -0.3 * scale, maxZ: -0.12 * scale });
+    else if (id === 'lightpoles_a') {
+      // only the two poles block; people walk under the string of lights
+      for (const sx of [-1.62, 1.62]) {
+        const [ox, oz] = rotate(sx * scale, 0, rot);
+        this.collider(x + ox, z + oz, 0.12);
+      }
+    } else if (['stall_a', 'busstop_a', 'woodpile_a', 'gardenbed_a', 'picket_a'].includes(id)) this.footprint(id, x, z, rot, scale, 0.05);
   }
 
   private placeWithSockets(
@@ -1059,6 +1120,7 @@ export class FirstSnowScene {
     if (mesh === undefined) return;
     const y0 = this.walkHeight(x, z);
     this.spawn(mesh, x, y0, z, rot, scale);
+    if (!this.meshes[id]?.sockets.some((sk) => sk.name === 'socket_smoke') || id === 'brazier_a') this.obstacleFor(id, x, z, rot, scale);
     if (id === 'herotree_a') this.tall.push({ x, z, top: y0 + (this.meshes[id]?.bounds.max[1] ?? 7) * scale, r: 2.2 * scale });
     for (const sk of this.meshes[id]?.sockets ?? []) {
       const [sx, sy, sz] = sk.position;
@@ -1182,6 +1244,11 @@ export class FirstSnowScene {
     this.renderer.frame.setLightData(this.lightOut, keep);
     if (lerped) this.restore();
   }
+}
+
+const COLLIDER_CELL = 2;
+function gridKey(cx: number, cz: number): number {
+  return (cx + 4096) * 8192 + (cz + 4096);
 }
 
 /** Point inside an oriented footprint box (with padding). */

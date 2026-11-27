@@ -1,0 +1,76 @@
+{
+  "id": "villager_m",
+  "title": "Villager M",
+  "family": "villager",
+  "triangles": 2328,
+  "bounds_blender_zup": {
+    "min": [
+      -0.313,
+      -0.268,
+      0.001
+    ],
+    "max": [
+      0.313,
+      0.268,
+      1.335
+    ]
+  },
+  "size": [
+    0.626,
+    0.536,
+    1.334
+  ],
+  "sockets": [],
+  "materials": [
+    "rig_arml_sleeve_m",
+    "rig_armr_sleeve_m",
+    "rig_body_button_m",
+    "rig_body_coat_m",
+    "rig_body_collar_m",
+    "rig_body_scarf_m",
+    "rig_body_trim_m",
+    "rig_forearml_cuff_m",
+    "rig_forearml_mitten_m",
+    "rig_forearml_sleeve_m",
+    "rig_forearmr_cuff_m",
+    "rig_forearmr_mitten_m",
+    "rig_forearmr_sleeve_m",
+    "rig_head_cheek_m",
+    "rig_head_eyes_m",
+    "rig_head_hair_m",
+    "rig_head_hat_m",
+    "rig_head_hatcuff_m",
+    "rig_head_mouth_m",
+    "rig_head_pom_m",
+    "rig_head_shine_m",
+    "rig_head_skin_m",
+    "rig_legl_trousers_m",
+    "rig_legr_trousers_m",
+    "rig_pelvis_button_m",
+    "rig_pelvis_coat_m",
+    "rig_pelvis_trim_m",
+    "rig_shinl_blade_m",
+    "rig_shinl_lace_m",
+    "rig_shinl_skate_m",
+    "rig_shinl_skatesole_m",
+    "rig_shinl_trousers_m",
+    "rig_shinr_blade_m",
+    "rig_shinr_lace_m",
+    "rig_shinr_skate_m",
+    "rig_shinr_skatesole_m",
+    "rig_shinr_trousers_m"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    150,
+    3800
+  ],
+  "ground_radius": 0.8,
+  "height": 1.33,
+  "glb_bytes": 96592,
+  "glb_sha256": "70f4185f20e6105d2848d7e9f697df5f3029c79edd888e1b14f2067f075823b0"
+}

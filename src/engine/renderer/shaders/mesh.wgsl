@@ -93,6 +93,7 @@ const MODE_LIE = 14u;   // lying on the back making a snow angel (v = weight, ph
 const MODE_PECK = 15u;  // birds: quick pecks at the ground (v = weight)
 const MODE_RIDE = 16u;  // pedalling a bicycle (v = weight, phase = crank angle)
 const MODE_PASSENGER = 17u; // riding side-saddle on a rear rack, one hand on the rider (v = weight)
+const MODE_GALLOP = 18u; // four-legged flying gallop (reindeer): forelegs reach, hind legs push (v = intensity)
 
 struct Pose {
   legL: f32, legR: f32, kneeL: f32, kneeR: f32, legLz: f32, legRz: f32,
@@ -277,6 +278,17 @@ fn pose_for(mode: u32, v: f32, ph: f32, t: f32, p2: f32, seed: f32) -> Pose {
     P.armR = -0.4 * w; P.elbowR = -1.0 * w;                       // right hand on the lap
     P.headYaw = (0.55 + glance * 0.4) * w; P.head = 0.04 * w; P.spineRoll = 0.06 * w;
     P.hair = 0.18 * w; P.skirt = -0.85 * w;
+  } else if (mode == MODE_GALLOP) {
+    let w = min(v, 1.0);
+    // rotary gallop: the forelegs (left bones) reach forward together, the hind legs (right bones) drive back
+    P.legL = (-0.5 + 0.7 * sin(ph)) * w;
+    P.legR = (0.4 + 0.7 * sin(ph + 2.4)) * w;
+    P.kneeL = 0.95 * max(0.0, sin(ph + 1.2)) * w;
+    P.kneeR = (0.2 + 0.75 * max(0.0, -sin(ph + 2.0))) * w;
+    P.spine = 0.07 * sin(ph + 0.6) * w;
+    P.head = -0.12 * sin(ph + 1.0) * w + glance * 0.15 * (1.0 - w);
+    P.headYaw = glance * 0.2 * (1.0 - w);
+    P.bob = 0.025 * sin(ph * 2.0) * w;
   } else if (mode == MODE_CROUCH) {
     let w = min(v, 1.0);
     P.legL = -1.1 * w; P.legR = -1.0 * w; P.kneeL = 1.9 * w; P.kneeR = 1.8 * w;

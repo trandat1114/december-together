@@ -112,7 +112,13 @@ fn warm_at(w: vec3f) -> vec3f {
   let corner = quad_corner(vi);
   var size = p.pos.w * sqrt(max(1.0, S.extent.x / 15.0));
   if (fg) { size *= 2.6; }
-  let w = p.pos.xyz + (F.camRight.xyz * corner.x + F.camUp.xyz * corner.y) * size;
+  var w = p.pos.xyz + (F.camRight.xyz * corner.x + F.camUp.xyz * corner.y) * size;
+  // strong wind: stretch flakes along their motion so a blizzard reads as driving snow
+  let windy = clamp(length(S.wind.xy) - 0.4, 0.0, 2.0);
+  if (windy > 0.0) {
+    let dir = normalize(vec3f(S.wind.x, -0.8 * S.wind.w, S.wind.y));
+    w += dir * corner.y * size * windy * 1.8;
+  }
   o.clip = F.viewProj * vec4f(w, 1.0);
   o.uv = corner;
   // fade at the wrap boundaries so flakes never pop

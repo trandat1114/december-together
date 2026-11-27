@@ -60,9 +60,12 @@ const SPARKLES = 40;
 const BEADS = 96;
 const GIFT_POOL = 24;
 const REINDEER_SCALE = 0.62;
+/** height of the sleigh floor (where Santa stands) above the sleigh origin; seated origin is 0.435 */
+const SLEIGH_FLOOR = 0.6;
+const SEAT_Y = 0.435;
 const SANTA_SCALE = 0.72;
 
-type Phase = 'leg' | 'hover' | 'standUp' | 'hop' | 'sink' | 'inside' | 'rise' | 'hopBack' | 'sitDown';
+type Phase = 'leg' | 'hover' | 'standUp' | 'step' | 'perch' | 'sink' | 'inside' | 'rise' | 'climbOut' | 'wave' | 'stepBack' | 'sitDown';
 
 /** Leather rein bead (0.24 long along +Z) with a brass stud. */
 export function buildReinBead(): MeshData {
@@ -98,6 +101,9 @@ export class SantaFlight {
   private readonly sparkles: { e: Entity; age: number; x: number; y: number; z: number; on: boolean }[] = [];
   private readonly beads: Entity[] = [];
   private readonly gifts: Entity[] = [];
+  private carry: Entity | null = null;
+  private carrying = false;
+  private hoverBob = 1;
   private giftNext = 0;
   // lead point and its planned path
   private lx: number;
@@ -129,6 +135,7 @@ export class SantaFlight {
   private santaRot = 0;
   private santaMode: number = RIG.SIT;
   private santaValue = 1;
+  private santaPhase = 0;
   private hidden = false;
   private currentState: SantaState = 'flying';
   private readonly scratch = new Float32Array(4);
@@ -157,7 +164,10 @@ export class SantaFlight {
     this.santa = make(spec.santa, SANTA_SCALE, true);
     for (let i = 0; i < SPARKLES; i++) this.sparkles.push({ e: make(spec.sparkle, 0, false, 0), age: 0, x: 0, y: -50, z: 0, on: false });
     if (spec.rein !== undefined) for (let i = 0; i < BEADS; i++) this.beads.push(make(spec.rein, 1, false, 0));
-    if (spec.gifts?.length) for (let i = 0; i < GIFT_POOL; i++) this.gifts.push(make(spec.gifts[i % spec.gifts.length]!, 0, false, 0));
+    if (spec.gifts?.length) {
+      for (let i = 0; i < GIFT_POOL; i++) this.gifts.push(make(spec.gifts[i % spec.gifts.length]!, 0, false, 0));
+      this.carry = make(spec.gifts[0]!, 0.5, false, 0);
+    }
     [this.lx, this.ly, this.lz] = spec.start;
     // prime the trail behind the start so the team is laid out from the first frame
     for (let k = 0; k < TRAIL_LEN; k++) this.pushTrail(this.lx, this.ly, this.lz - (TRAIL_LEN - 1 - k) * TRAIL_STEP);
@@ -236,10 +246,11 @@ export class SantaFlight {
     const fl = Math.hypot(fx, fz) || 1;
     fx /= fl;
     fz /= fl;
-    // hover beside the chimney, a little towards the street, just above the ridge
-    const hy = Math.max(cy + 0.2, roof.roofY + 0.35);
-    const sx = cx + fx * 0.75;
-    const sz = cz + fz * 0.75;
+    // hover right beside the chimney (side-on, facing the street) with the sleigh floor level with the flue rim,
+    // so Santa can step straight across onto the rim and back
+    const hy = cy - SLEIGH_FLOOR;
+    const sx = cx - fz * 0.82;
+    const sz = cz + fx * 0.82;
     this.hover = [sx, hy, sz];
     this.hoverDir = [fx, fz];
     // the lead stops SLEIGH_BACK ahead of the sleigh along the street direction
@@ -402,45 +413,72 @@ export class SantaFlight {
   }
 
   // ------------------------------------------------------------------------------------------ the visit
+  /**
+   * Grounded choreography (owner: "how does he fly back up from the chimney — too fake"): stand up in the sleigh,
+   * carry a present across onto the flue rim, slide down with the arms up, pull back up hand over hand, crouch on
+   * the rim, stand and wave, step back into the sleigh and sit. Santa's feet are always on the sleigh floor, on the
+   * rim, or inside the flue; the sleigh waits right beside the chimney with its floor level with the rim.
+   */
   private atHouse(dt: number, k: number): void {
     this.timer -= dt * k;
     const roof = this.spec.rooftops[this.order[this.visit % this.order.length]!]!;
     const [cx, cy, cz] = roof.chimney;
-    const seat = this.seat();
+    const seat = this.seat(SEAT_Y);
+    const stand = this.seat(SLEIGH_FLOOR, 0.05);
+    const u = (total: number): number => 1 - Math.max(0, this.timer) / total;
+    const walk = (from: [number, number, number], to: [number, number, number], total: number, carry: boolean): void => {
+      const t = smooth(u(total));
+      const px = this.santaX;
+      const pz = this.santaZ;
+      this.santaX = from[0] + (to[0] - from[0]) * t;
+      this.santaZ = from[2] + (to[2] - from[2]) * t;
+      this.santaY = from[1] + (to[1] - from[1]) * t + Math.sin(Math.PI * t) * 0.06;
+      this.santaRot = Math.atan2(to[0] - from[0], to[2] - from[2]);
+      const d = Math.hypot(this.santaX - px, this.santaZ - pz);
+      this.santaPhase += (d / (0.42 * SANTA_SCALE)) * Math.PI;
+      this.santaMode = carry ? RIG.HOLD : RIG.WALK;
+      this.santaValue = Math.min(0.45, (d / Math.max(1e-4, dt)) * 0.55);
+    };
     switch (this.phase) {
       case 'hover':
-        if (this.timer <= 0) this.next('standUp', 0.5);
+        if (this.timer <= 0) this.next('standUp', 0.7);
         break;
-      case 'standUp':
+      case 'standUp': {
+        const t = smooth(u(0.7));
+        this.santaX = seat[0] + (stand[0] - seat[0]) * t;
+        this.santaY = seat[1] + (stand[1] - seat[1]) * t;
+        this.santaZ = seat[2] + (stand[2] - seat[2]) * t;
+        let dr = Math.atan2(cx - stand[0], cz - stand[2]) - this.santaRot;
+        dr -= Math.round(dr / (Math.PI * 2)) * Math.PI * 2;
+        this.santaRot += dr * Math.min(1, dt * 5);
         this.santaMode = RIG.SIT;
-        this.santaValue = Math.max(0, this.timer / 0.5);
-        if (this.timer <= 0) this.next('hop', 0.9);
-        break;
-      case 'hop':
-      case 'hopBack': {
-        const u = 1 - Math.max(0, this.timer) / 0.9;
-        const s = smooth(u);
-        const [fx, fy, fz] = this.phase === 'hop' ? seat : [cx, cy, cz];
-        const [tx, ty, tz] = this.phase === 'hop' ? [cx, cy, cz] : seat;
-        this.santaX = fx + (tx - fx) * s;
-        this.santaZ = fz + (tz - fz) * s;
-        this.santaY = fy + (ty - fy) * s + Math.sin(Math.PI * u) * 0.45;
-        this.santaRot = Math.atan2(tx - fx, tz - fz);
-        this.santaMode = RIG.CHEER;
-        this.santaValue = Math.sin(Math.PI * u) * 0.6;
-        if (this.timer <= 0) this.next(this.phase === 'hop' ? 'sink' : 'sitDown', this.phase === 'hop' ? 1.2 : 0.5);
+        this.santaValue = 1 - t;
+        this.carrying = t > 0.6;
+        if (this.timer <= 0) this.next('step', 1.1);
         break;
       }
+      case 'step':
+        walk(stand, [cx, cy, cz], 1.1, true);
+        if (this.timer <= 0) this.next('perch', 0.45);
+        break;
+      case 'perch':
+        this.santaMode = RIG.HOLD;
+        this.santaValue = 0;
+        if (this.timer <= 0) this.next('sink', 1.3);
+        break;
       case 'sink': {
-        const u = 1 - Math.max(0, this.timer) / 1.2;
+        const t = u(1.3);
         this.santaX = cx;
         this.santaZ = cz;
-        this.santaY = cy - 1.35 * smooth(u);
-        this.santaMode = RIG.WAVE;
-        this.santaValue = 1 - u;
+        this.santaY = cy - 1.45 * smooth(t);
+        // arms up to squeeze into the flue (CHEER with a fixed phase: no hops)
+        this.santaMode = t < 0.15 ? RIG.HOLD : RIG.CHEER;
+        this.santaValue = t < 0.15 ? 0 : Math.min(0.6, (t - 0.15) * 3);
+        this.santaPhase = 0;
         this.currentState = 'delivering';
         if (this.timer <= 0) {
           this.hidden = true;
+          this.carrying = false;
           this.dropGift(roof);
           this.next('inside', 3.2);
         }
@@ -449,30 +487,64 @@ export class SantaFlight {
       case 'inside':
         if (this.timer <= 0) {
           this.hidden = false;
-          this.next('rise', 1.2);
+          this.next('rise', 1.5);
         }
         break;
       case 'rise': {
-        const u = 1 - Math.max(0, this.timer) / 1.2;
+        // hand over hand: arms up on the rim, the body comes up in two pulls
+        const t = u(1.5);
+        const pulls = Math.min(1, t * 2) * 0.5 + Math.max(0, t * 2 - 1) * 0.5;
         this.santaX = cx;
         this.santaZ = cz;
-        this.santaY = cy - 1.35 * (1 - smooth(u));
-        this.santaMode = RIG.WAVE;
-        this.santaValue = Math.min(1, u * 1.5);
-        this.santaRot = Math.atan2(this.hoverDir[0] + 0.7, this.hoverDir[1] + 0.7);
+        this.santaY = cy - 1.45 + 0.95 * smooth(pulls);
+        this.santaMode = RIG.CHEER;
+        this.santaValue = 0.55;
+        this.santaPhase = 0;
+        this.santaRot = Math.atan2(stand[0] - cx, stand[2] - cz);
         this.currentState = 'ascending';
-        if (this.timer <= 0) this.next('hopBack', 0.9);
+        if (this.timer <= 0) this.next('climbOut', 0.9);
         break;
       }
-      case 'sitDown':
+      case 'climbOut': {
+        // haul up onto the rim (crouched), then straighten
+        const t = u(0.9);
+        this.santaY = cy - 0.5 + 0.5 * smooth(Math.min(1, t * 1.6));
+        this.santaMode = RIG.CROUCH;
+        this.santaValue = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
+        if (this.timer <= 0) this.next('wave', 0.9);
+        break;
+      }
+      case 'wave': {
+        this.santaMode = RIG.WAVE;
+        this.santaValue = Math.sin(Math.PI * u(0.9));
+        this.santaPhase += dt * 3;
+        let dr = Math.atan2(1, 1) - this.santaRot;
+        dr -= Math.round(dr / (Math.PI * 2)) * Math.PI * 2;
+        this.santaRot += dr * Math.min(1, dt * 5);
+        if (this.timer <= 0) this.next('stepBack', 1.0);
+        break;
+      }
+      case 'stepBack':
+        walk([cx, cy, cz], stand, 1.0, false);
+        if (this.timer <= 0) this.next('sitDown', 0.7);
+        break;
+      case 'sitDown': {
+        const t = smooth(u(0.7));
+        this.santaX = stand[0] + (seat[0] - stand[0]) * t;
+        this.santaY = stand[1] + (seat[1] - stand[1]) * t;
+        this.santaZ = stand[2] + (seat[2] - stand[2]) * t;
+        let dr = this.sleighHeading() - this.santaRot;
+        dr -= Math.round(dr / (Math.PI * 2)) * Math.PI * 2;
+        this.santaRot += dr * Math.min(1, dt * 6);
         this.santaMode = RIG.SIT;
-        this.santaValue = 1 - Math.max(0, this.timer) / 0.5;
+        this.santaValue = t;
         if (this.timer <= 0) {
           this.visit++;
           this.phase = 'leg';
           this.planLeg();
         }
         break;
+      }
       default:
         break;
     }
@@ -483,11 +555,16 @@ export class SantaFlight {
     this.timer = time;
   }
 
-  private seat(): [number, number, number] {
+  private sleighHeading(): number {
+    return this.c.Transform.rotY[entityIndex(this.sleigh)]!;
+  }
+
+  /** A point in the sleigh at the given height above its origin (the seat is 0.2 behind the centre). */
+  private seat(height: number, back = 0.2): [number, number, number] {
     const s = entityIndex(this.sleigh);
     const T = this.c.Transform;
     const h = T.rotY[s]!;
-    return [T.x[s]! - Math.sin(h) * 0.2, T.y[s]! + 0.43, T.z[s]! - Math.cos(h) * 0.2];
+    return [T.x[s]! - Math.sin(h) * back, T.y[s]! + height, T.z[s]! - Math.cos(h) * back];
   }
 
   // ------------------------------------------------------------------------------------------ pose the team
@@ -499,7 +576,8 @@ export class SantaFlight {
     // sleigh
     this.sampleTrail(SLEIGH_BACK, o);
     const si = entityIndex(this.sleigh);
-    const sleighY = o[1]! + Math.sin(bobT) * 0.12;
+    this.hoverBob += ((this.phase === 'leg' ? 1 : 0.15) - this.hoverBob) * Math.min(1, dt * 2);
+    const sleighY = o[1]! + Math.sin(bobT) * 0.12 * this.hoverBob;
     T.x[si] = o[0]!;
     T.y[si] = sleighY;
     T.z[si] = o[2]!;
@@ -516,14 +594,15 @@ export class SantaFlight {
       const h = o[3]!;
       T.x[e] = o[0]! + Math.cos(h) * side;
       T.z[e] = o[2]! - Math.sin(h) * side;
-      T.y[e] = o[1]! + 0.12 + Math.sin(this.gallop * 2 + i * 0.7) * 0.05 + Math.sin(bobT + 0.6) * 0.1;
+      T.y[e] = o[1]! + 0.12 + (Math.sin(this.gallop + i * 0.7) * 0.05 + Math.sin(bobT + 0.6) * 0.1) * this.hoverBob;
       T.rotY[e] = h;
-      S.amplitude[e] = rigAmplitude(RIG.WALK, 0.38 + 0.37 * Math.min(1, this.speed / SPEED) + (this.phase === 'leg' ? 0 : 0.12));
-      S.phase[e] = this.gallop + i * 0.43;
+      // flying gallop, easing to a gentle paw in the air while hovering
+      S.amplitude[e] = rigAmplitude(RIG.GALLOP, 0.25 + 0.75 * Math.min(1, this.speed / SPEED));
+      S.phase[e] = this.gallop + i * 0.35;
     }
     // Santa: riding on the seat, or at the chimney during a visit
     const se = entityIndex(this.santa);
-    const riding = this.phase === 'leg' || this.phase === 'hover' || this.phase === 'standUp' || this.phase === 'sitDown';
+    const riding = this.phase === 'leg' || this.phase === 'hover';
     if (riding) {
       this.santaX = sx - Math.sin(sh) * 0.2;
       this.santaY = sleighY + 0.43;
@@ -539,8 +618,20 @@ export class SantaFlight {
     T.z[se] = this.santaZ;
     T.rotY[se] = this.santaRot;
     S.amplitude[se] = rigAmplitude(this.santaMode as typeof RIG.SIT, this.santaValue);
-    S.phase[se] = this.time * 2;
+    S.phase[se] = this.santaPhase;
     this.c.Renderable.flags[se] = this.hidden ? 0 : 0b11;
+    // the present in Santa's arms (HOLD keeps the hands at the chest, in front)
+    if (this.carry) {
+      const ci = entityIndex(this.carry);
+      const show = this.carrying && !this.hidden;
+      this.c.Renderable.flags[ci] = show ? 0b11 : 0;
+      if (show) {
+        T.x[ci] = this.santaX + Math.sin(this.santaRot) * 0.2;
+        T.y[ci] = this.santaY + 0.36;
+        T.z[ci] = this.santaZ + Math.cos(this.santaRot) * 0.2;
+        T.rotY[ci] = this.santaRot;
+      }
+    }
     this.layoutReins(sx, sleighY, sz, sh, riding);
     void dt;
   }
