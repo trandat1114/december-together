@@ -20,6 +20,8 @@ export interface TerrainLayout {
   flatLineR?: number;
   /** floating island (reference: low-poly floating diorama): frozen shelf ring + faceted rock underside */
   float?: { shelf: number; depth: number };
+  /** surface colours of a snowless island (world v3: the tropical sand); default is snow */
+  ground?: { base: string; hi: string; packed: string; lip: string };
 }
 
 /** Irregular rim radius of an island (shared by the terrain and the world plan before terrains exist). */
@@ -160,6 +162,17 @@ export class Terrain {
   /**
    * Round "winter model" diorama: polar snow surface, a rounded snow lip, faceted earth strata and a wooden plinth.
    */
+  /** the surface palette: snow, or the layout's own ground (sand) */
+  private palette?: { base: Rgb8; hi: Rgb8; packed: Rgb8; lip: Rgb8; cls: number };
+  private get colors(): { base: Rgb8; hi: Rgb8; packed: Rgb8; lip: Rgb8; cls: number } {
+    if (this.palette) return this.palette;
+    const G = this.layout.ground;
+    this.palette = G
+      ? { base: hexToRgb8(G.base), hi: hexToRgb8(G.hi), packed: hexToRgb8(G.packed), lip: hexToRgb8(G.lip), cls: MATERIAL.stone }
+      : { base: SNOW, hi: SNOW_HI, packed: PACKED, lip: LIP, cls: MATERIAL.snow };
+    return this.palette;
+  }
+
   buildMesh(rings = 60, segments = 144): MeshData {
     const b = new MeshBuilder();
     const L = this.layout;
@@ -176,12 +189,12 @@ export class Terrain {
       const packed = 1 - smoothstep(L.pathWidth * 0.4, L.pathWidth * 1.1, pd);
       const ridge = smoothstep(-0.05, 0.25, fbm(x * 0.7, z * 0.7, L.seed + 31, 2));
       return [0, 1, 2].map((k) => {
-        const base = SNOW[k]! + (SNOW_HI[k]! - SNOW[k]!) * ridge * 0.3;
-        return Math.round(base + (PACKED[k]! - base) * packed * 0.55);
+        const base = this.colors.base[k]! + (this.colors.hi[k]! - this.colors.base[k]!) * ridge * 0.3;
+        return Math.round(base + (this.colors.packed[k]! - base) * packed * 0.55);
       }) as unknown as Rgb8;
     };
     // snow surface (centre + rings)
-    const centre = b.vertex([0, this.height(0, 0), 0], normalAt(0, 0), snowColor(0, 0), MATERIAL.snow);
+    const centre = b.vertex([0, this.height(0, 0), 0], normalAt(0, 0), snowColor(0, 0), this.colors.cls);
     const ringStart: number[] = [];
     const edge: { x: number; z: number; y: number; r: number; a: number }[] = [];
     for (let i = 1; i <= rings; i++) {
@@ -194,7 +207,7 @@ export class Terrain {
         const x = Math.cos(a) * r;
         const z = Math.sin(a) * r;
         const y = this.height(x, z);
-        b.vertex([x, y, z], normalAt(x, z), snowColor(x, z), MATERIAL.snow);
+        b.vertex([x, y, z], normalAt(x, z), snowColor(x, z), this.colors.cls);
         if (i === rings) edge.push({ x, z, y, r: R, a });
       }
     }
@@ -225,8 +238,8 @@ export class Terrain {
       return b.build();
     }
     const bands: { dr0: number; y0: (e: (typeof edge)[number]) => number; dr1: number; y1: (e: (typeof edge)[number]) => number; c: (j: number) => Rgb8; cls: number }[] = [
-      { dr0: 0, y0: (e) => e.y, dr1: 0.14, y1: (e) => e.y - 0.12, c: () => LIP, cls: MATERIAL.snow },
-      { dr0: 0.14, y0: (e) => e.y - 0.12, dr1: 0.16, y1: (e) => e.y - 0.34, c: () => LIP, cls: MATERIAL.snow },
+      { dr0: 0, y0: (e) => e.y, dr1: 0.14, y1: (e) => e.y - 0.12, c: () => this.colors.lip, cls: this.colors.cls },
+      { dr0: 0.14, y0: (e) => e.y - 0.12, dr1: 0.16, y1: (e) => e.y - 0.34, c: () => this.colors.lip, cls: this.colors.cls },
       { dr0: 0.16, y0: (e) => e.y - 0.34, dr1: 0.1, y1: () => -0.75, c: (j) => (j % 3 === 0 ? EARTH_B : EARTH_A), cls: MATERIAL.stone },
       { dr0: 0.1, y0: () => -0.75, dr1: 0.14, y1: () => -1.15, c: (j) => (j % 4 === 1 ? EARTH_A : EARTH_B), cls: MATERIAL.stone },
       { dr0: 0.14, y0: () => -1.15, dr1: 0.42, y1: () => -1.15, c: () => PLINTH_TOP, cls: MATERIAL.wood },
@@ -273,8 +286,8 @@ export class Terrain {
       }
     };
     const E = (j: number): (typeof edge)[number] => edge[j]!;
-    band((j) => P(E(j), 0, E(j).y), (j) => P(E(j), 0.18, E(j).y - 0.16), () => LIP, MATERIAL.snow);
-    band((j) => P(E(j), 0.18, E(j).y - 0.16), (j) => P(E(j), 0.24, -0.32), () => LIP, MATERIAL.snow);
+    band((j) => P(E(j), 0, E(j).y), (j) => P(E(j), 0.18, E(j).y - 0.16), () => this.colors.lip, this.colors.cls);
+    band((j) => P(E(j), 0.18, E(j).y - 0.16), (j) => P(E(j), 0.24, -0.32), () => this.colors.lip, this.colors.cls);
     // frozen shelf (flat ring, faces up) and its icy side
     band((j) => P(E(j), 0.24, -0.32), (j) => P(E(j), shelf, -0.32), () => SHELF, MATERIAL.ice);
     band((j) => P(E(j), shelf, -0.32), (j) => P(E(j), shelf + 0.05, -0.85), () => SHELF_SIDE, MATERIAL.stone);

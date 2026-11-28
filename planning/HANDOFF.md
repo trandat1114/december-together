@@ -14,10 +14,10 @@ This is the single entry point for whoever continues the work. Read it first, th
 | Purpose | Command |
 |---|---|
 | Typecheck | `npx tsc --noEmit` (or `node node_modules/typescript/bin/tsc --noEmit`) |
-| Unit tests | `node tools/vitest.mjs run` (21 files / 89 tests at checkpoint 865d8bc) |
+| Unit tests | `node tools/vitest.mjs run` (21 files / 90 tests) |
 | E2E (headed WebGPU, Edge) | `DT_PORT=5191 npx playwright test` (6 pass, 1 skipped) |
 | Build | `npm run build` |
-| Blender asset | `"<Blender>/blender.exe" -b --factory-startup --python tools/asset-factory/build.py -- --family <f> --variant <v> --views iso --ortho <n> --target-z <z>`, then `python tools/asset-factory/manifest.py` |
+| Blender asset (Blender 5.3; on the owner's PC at `C:/Program Files (x86)/Steam/steamapps/common/Blender/blender.exe`) | `"<Blender>/blender.exe" -b --factory-startup --python tools/asset-factory/build.py -- --family <f> --variant <v> --views iso --ortho <n> --target-z <z>`, then `python tools/asset-factory/manifest.py` |
 | Screenshots | Make a temporary spec that calls `window.__dt.setView(x, z, zoom)` and `page.screenshot`; delete the spec afterwards. |
 
 Dev bridge (`window.__dt`, dev builds only):
@@ -39,8 +39,8 @@ Dev bridge (`window.__dt`, dev builds only):
 | Villager AI (needs, activities, carols, slide, carousel ride, snowman build, swing, duel, feed, skate, escape-road) | `src/game/villagers.ts`, `src/game/pathfind.ts`, `src/game/town.ts` (walk graphs) |
 | Crowds and ambient life | `audience.ts` (carol crowd), `promenade.ts` (strollers), `campfire.ts` (picnic circle), `pigeons.ts`, `bicycles.ts`, `leaves.ts`, `santa.ts` |
 | Traffic v2 (checkpoint 865d8bc) | `src/game/traffic/laneGraph.ts`, `src/game/traffic/traffic.ts`; old `src/game/vehicles.ts` kept for regression |
-| Rail (checkpoint 865d8bc) | `src/game/rail/rail.ts` (fixed blocks), `src/game/rail/railMesh.ts` (track, station, train meshes) |
-| World v3 procedural meshes | `src/game/worldV3.ts` (mall, eco reserve, tropical biome, wildlife) |
+| Rail | `src/game/rail/rail.ts` (fixed blocks, multi-car consists on bogies, `carPositions`/`aheadPoints` for level crossings), `src/game/rail/railMesh.ts` (rim route, track, station, crossing signs) |
+| World v3 | `src/game/worldV3.ts` (tunnel mountain with portals, parking lot, forecourt); in `firstSnow.ts`: `layoutMall`, `layoutEcoIsland`, `layoutTropicalIsland`, `railTunnel`, `wildlife`, `fitAround`/`rectFree`; assets in `tools/asset-factory/worldv3.py` (mall_a, palm_a/b, beachhut_a, parasol_a, deer_a, fox_a, rabbit_a) and `transit.py` (train_a/b) |
 | Wiring | `src/game/life.ts` (who spawns), `src/main.ts` (camera, weather, dev bridge) |
 | Shaders | `src/engine/renderer/shaders/mesh.wgsl` (rig poses, bulbs twinkle cls 11, NaN-safe normals), `sky.wgsl` |
 | Asset factory | `tools/asset-factory/*.py`; runtime GLBs in `assets/runtime`, manifest in `assets/manifest.json` |
@@ -59,23 +59,30 @@ Dev bridge (`window.__dt`, dev builds only):
   - Snowman yards (BUILD activity); picnic lawn with campfire circle; reindeer pens that wander; falling leaves.
 - **Villagers:**
   - Needs-driven AI (DT-17a) with fixes: turn budget, pose blending, seated height on benches and FEED, idle separation, head-on pass-through, escape off carriageways, junction asphalt not walkable, skaters walk to the ice.
-- **Traffic v2 and rail (owner checkpoint 865d8bc):**
+- **Traffic v2 and rail:**
   - 40 vehicles on a lane graph with A*, reservations and pedestrian yielding.
-  - Two red trains on fixed blocks round the town, with a station.
-  - First-pass mall, eco and tropical islands.
+  - Lane graph fix (2026-11-28): junction connectors enter and leave at the mouth in the right lanes, cul-de-sacs turn back, and destinations come only from the largest strongly connected part. Before: 187/200 routes failed and A* re-ran every sub-step (36 fps). After: 0 failures, about 120 fps. A unit test guards it.
+  - Railway on the main island rim: double track, rails flush at level crossings, crossing signs with red lamps.
+  - Station at 205° aligned to the track; two red trains (Blender loco + 3 cars each, cars on bogies); cars yield to trains at crossings.
+  - Rail tunnel: a mountain with portals over the tracks at the back of the main island (bearing chosen clear of crossings and the station).
+- **World v3 islands (2026-11-28):**
+  - Each new island: a straight link from the boulevard over its bridge into a roundabout (r 6).
+  - Mall (r 22): Blender mall facing the camera over a forecourt, two parking lots with parked cars, an open-air Christmas market, a tree with presents.
+  - Tropical: sand ground, turquoise lagoon, palms, tiki bar with torches, parasols with loungers; snow particles fade out over the island (`WeatherEffects.setClearZone`).
+  - Eco reserve: the island road tunnels through a mountain (portals found from the ring road), ranger lodge, 5 deer, 3 foxes and 6 rabbits wandering (rabbits hop).
 - **Docs:** MODEL_CHECKLIST, DECOR_RULES, DT-20 camera-rotation plan (awaiting approval), DT-21 plan.
 
 ## 5. Open work (priority order, each with acceptance)
-Status key: ☐ todo · ◐ partial. Update this table when you finish something.
+Status key: ☐ todo · ◐ partial · ✓ done. Update this table when you finish something.
 
 | # | Task | Status | Acceptance |
 |---|---|---|---|
-| 1 | **New islands placement and road links.** Keep the new islands clear of others. Link each by a straight radial road spur from the boulevard (T-junction at right angles) over its bridge to a small roundabout or loop on the island. | ☐ | No island overlaps another (centre distance > r1 + r2 + 6). Every bridge carries a road. The lane graph reaches every island. Screenshots of each link. |
-| 2 | **Tropical island.** A real warm biome: sand beach, palms (new asset), a turquoise lagoon with reef and fish/turtles, beach huts. Local climate bubble: no snowfall, no snow caps, warm light inside its radius. | ◐ (placeholder sand ring) | Close and far screenshots show no snow on the island; snow particles skip it; it reads as summer at night with warm lights. |
-| 3 | **Mall island.** A proper mall (Blender asset: glass atrium, storefronts, signage, lights), car park with parked cars, plaza; shoppers via villager SHOP spots. | ◐ (box mesh) | Asset passes MODEL_CHECKLIST; villagers visit; cars park/route there. |
-| 4 | **Eco reserve island.** Mountain mass with a **rail + road tunnel** (portals); forest and trails; animals: deer, fox, rabbit, birds, bear (simple rigged or bobbing meshes that wander); ranger hut; reserve signs. | ◐ (silhouette wildlife, cone mountain) | Animals wander without leaving the island; tunnels are used by the train and cars; no clipping. |
+| 1 | **New islands placement and road links.** Keep the new islands clear of others. Link each by a straight radial road spur from the boulevard (T-junction at right angles) over its bridge to a small roundabout or loop on the island. | ✓ (links and rings; the lane graph reaches every island) | No island overlaps another (centre distance > r1 + r2 + 6). Every bridge carries a road. The lane graph reaches every island. Screenshots of each link. |
+| 2 | **Tropical island.** A real warm biome: sand beach, palms (new asset), a turquoise lagoon with reef and fish/turtles, beach huts. Local climate bubble: no snowfall, no snow caps, warm light inside its radius. | ◐ (done: sand, lagoon, palms, tiki bar, parasols, no snowfall. Todo: reef, fish/turtles, the icy shelf ring of the floating base, warm light tint, villagers) | Close and far screenshots show no snow on the island; snow particles skip it; it reads as summer at night with warm lights. |
+| 3 | **Mall island.** A proper mall (Blender asset: glass atrium, storefronts, signage, lights), car park with parked cars, plaza; shoppers via villager SHOP spots. | ◐ (done: mall_a, forecourt, parking, market. Todo: shoppers (no villagers on the new islands yet), cars that drive into the lots) | Asset passes MODEL_CHECKLIST; villagers visit; cars park/route there. |
+| 4 | **Eco reserve island.** Mountain mass with a **rail + road tunnel** (portals); forest and trails; animals: deer, fox, rabbit, birds, bear (simple rigged or bobbing meshes that wander); ranger hut; reserve signs. | ◐ (done: road tunnel, lodge, deer/fox/rabbit wander; the rail tunnel is on the main rim instead. Todo: birds, bear, gravel trails, reserve signs) | Animals wander without leaving the island; tunnels are used by the train and cars; no clipping. |
 | 5 | **Traffic v2 polish.** Cubic Bézier turn connectors (smooth turns through junctions); real two-lane arterials with lane change and overtake (MOBIL-like, ≥ 8 m from junctions); roundabout one-way with yield; vehicles never overlap or deadlock. | ◐ (straight connectors, bounded lateral overtake) | Unit: no overlap, no NaN, heading rate ≤ 3 rad/s. Headed 4-minute probe: no vehicle still for more than 20 s (bus dwell excepted). |
-| 6 | **Rail v2.** Station on a chosen island (owner: "nhà ga chính ở đảo tùy chọn"); passing loop and single-track sections with section locking; tunnel through the eco mountain; bridges or viaducts between islands; level crossings with barriers or grade separation where rail meets road. | ◐ (two parallel loops, shared station) | 1-hour simulation: never the same block, no deadlock, stops within 0.2 m. Headed screenshots of tunnel, station and a crossing. |
+| 6 | **Rail v2.** Station on a chosen island (owner: "nhà ga chính ở đảo tùy chọn"); passing loop and single-track sections with section locking; tunnel through the eco mountain; bridges or viaducts between islands; level crossings with barriers or grade separation where rail meets road. | ◐ (done: rim double track, station on the main island, tunnel, crossing signs, consists. Todo: barriers that lower, passing loop and section locking, the 1-hour block probe) | 1-hour simulation: never the same block, no deadlock, stops within 0.2 m. Headed screenshots of tunnel, station and a crossing. |
 | 7 | **Network-wide road smoothness.** Minimum centre-line radius 10 m on arterials and 6 m on locals; no sharp kinks at bridge ends; every road end meets another at 75°–105°. Fix the thin light sliver at strongly curved corners (`buildCorner` fill vs curb). | ☐ | Automated check over `NET.roads` (radius / angle report) plus screenshots of every junction. |
 | 8 | **Re-layout houses and vignettes** after 1–7 (DECOR_RULES): door zones clear; nothing on roads; gifts only round real trees. | ☐ | Screenshot pass at zoom 1.6 over all islands; no rule violation. |
 | 9 | **Verification debt.** Watch the main-island snowball fight in the browser (kids at the forts); bench sitting heights on all bench types; Tũn and Su separation; pedestrians never on carriageways (probe: count people with `NET.onRoad` and not on a crossing). | ☐ | Probe numbers and screenshots in the report. |

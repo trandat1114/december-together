@@ -1,0 +1,42 @@
+{
+  "id": "rabbit_a",
+  "title": "Reserve rabbit",
+  "family": "rabbit",
+  "triangles": 320,
+  "bounds_blender_zup": {
+    "min": [
+      -0.095,
+      -0.2,
+      0.0
+    ],
+    "max": [
+      0.095,
+      0.204,
+      0.425
+    ]
+  },
+  "size": [
+    0.19,
+    0.404,
+    0.425
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_fur_dark",
+    "fabric_fur_pink",
+    "fabric_fur_rabbit",
+    "fabric_fur_white"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    60,
+    1000
+  ],
+  "ground_radius": 0.5,
+  "glb_bytes": 12432,
+  "glb_sha256": "1192e625ddf3516e063647d4a5fda585938602739b732b38631349f3b41c5ca3"
+}

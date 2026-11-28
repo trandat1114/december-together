@@ -14,7 +14,7 @@ const SNOW_CENTER_Y = 2;
 const SMOKE_PER_EMITTER = 56;
 const MAX_EMITTERS = 8;
 const PARTICLE_BYTES = 32;
-const SIM_BYTES = 16 * 5 + 16 * MAX_EMITTERS;
+const SIM_BYTES = 16 * 5 + 16 * MAX_EMITTERS + 16;
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -43,6 +43,7 @@ export class WeatherEffects implements PassContributor {
   private preset: SnowPreset = 'cozy';
   private snowCount: number = SNOW_PRESETS.cozy;
   private emitters: [number, number, number][] = [];
+  private clearZone: [number, number, number, number] = [0, 0, 0, 0];
   private readonly sim = new Float32Array(SIM_BYTES / 4);
   private readonly device: GPUDevice;
   private readonly simBuffer: GPUBuffer;
@@ -185,6 +186,11 @@ export class WeatherEffects implements PassContributor {
     this.emitters = points.slice(0, MAX_EMITTERS);
   }
 
+  /** A snowless climate zone (the tropical island): flakes fade out inside radius, over a soft edge. */
+  setClearZone(x: number, z: number, radius: number, soft: number): void {
+    this.clearZone = [x, z, Math.max(0, radius), Math.max(0.01, soft)];
+  }
+
   /** Advance simulation parameters (called once per rendered frame). */
   update(dt: number, time: number, camera: IsoCamera): void {
     this.dt = Math.min(dt, 0.1);
@@ -211,6 +217,7 @@ export class WeatherEffects implements PassContributor {
       const e = this.emitters[i] ?? [0, -100, 0];
       s.set([e[0], e[1], e[2], 0], 20 + i * 4);
     }
+    s.set(this.clearZone, 20 + MAX_EMITTERS * 4);
     this.device.queue.writeBuffer(this.simBuffer, 0, s);
     const p = enc.beginComputePass({ label: 'weather' });
     p.setBindGroup(0, this.computeGroup);

@@ -1,0 +1,43 @@
+{
+  "id": "parasol_a",
+  "title": "Beach parasol with loungers",
+  "family": "parasol",
+  "triangles": 236,
+  "bounds_blender_zup": {
+    "min": [
+      -1.17,
+      -1.17,
+      0.0
+    ],
+    "max": [
+      1.17,
+      1.7,
+      2.15
+    ]
+  },
+  "size": [
+    2.34,
+    2.87,
+    2.15
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_lounger",
+    "fabric_parasol",
+    "fabric_parasol_white",
+    "fabric_towel",
+    "wood_lounger"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    3,
+    2
+  ],
+  "tri_budget": [
+    80,
+    2000
+  ],
+  "ground_radius": 1.9,
+  "glb_bytes": 21080,
+  "glb_sha256": "c1ac6ab3510e0190f709b8e645478304e8b01d6d24bd9f7f86f9b0f16893267d"
+}

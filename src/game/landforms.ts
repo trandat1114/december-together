@@ -215,7 +215,10 @@ export class Landforms {
   }
 
   /** Flat frozen pond sheet with a bright rim line (TUNIC-like water edge, in ice). */
-  buildIce(segments = 64): MeshData {
+  /** The frozen pond; `colors` turns it into open water (the tropical lagoon). */
+  buildIce(segments = 64, colors?: { body: string; rim: string }): MeshData {
+    const body = colors ? hexToRgb8(colors.body) : ICE;
+    const rim = colors ? hexToRgb8(colors.rim) : ICE_RIM;
     const b = new MeshBuilder();
     const p = this.pond;
     if (!p) return b.build();
@@ -228,15 +231,15 @@ export class Landforms {
       const lz = Math.sin(a) * p.rz * scale;
       return [p.cx + lx * c - lz * s, yy, p.cz + lx * s + lz * c];
     };
-    const centre = b.vertex([p.cx, y, p.cz], [0, 1, 0], ICE, MATERIAL.ice);
+    const centre = b.vertex([p.cx, y, p.cz], [0, 1, 0], body, MATERIAL.ice);
     const ring = b.vertexCount;
-    for (let k = 0; k < segments; k++) b.vertex(pt(k, 0.82, y), [0, 1, 0], ICE, MATERIAL.ice);
+    for (let k = 0; k < segments; k++) b.vertex(pt(k, 0.82, y), [0, 1, 0], body, MATERIAL.ice);
     for (let k = 0; k < segments; k++) b.tri(centre, ring + ((k + 1) % segments), ring + k);
     // bright rim band hugging the bank
     for (let k = 0; k < segments; k++) {
       const k1 = (k + 1) % segments;
-      b.flatTri(pt(k, 0.8, y + 0.006), pt(k1, 0.8, y + 0.006), pt(k1, 0.87, y + 0.03), ICE_RIM, MATERIAL.ice);
-      b.flatTri(pt(k, 0.8, y + 0.006), pt(k1, 0.87, y + 0.03), pt(k, 0.87, y + 0.03), ICE_RIM, MATERIAL.ice);
+      b.flatTri(pt(k, 0.8, y + 0.006), pt(k1, 0.8, y + 0.006), pt(k1, 0.87, y + 0.03), rim, MATERIAL.ice);
+      b.flatTri(pt(k, 0.8, y + 0.006), pt(k1, 0.87, y + 0.03), pt(k, 0.87, y + 0.03), rim, MATERIAL.ice);
     }
     return b.build();
   }

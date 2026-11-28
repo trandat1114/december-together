@@ -35,9 +35,13 @@ import {
   buildLawn,
   buildStones,
   buildBlanket,
+  ISLAND_RING_R,
+  ROAD_WALK,
+  ROAD_WIDTH,
   islandById,
   islandLayout,
   islandPolar,
+  islandRingCentre,
   polar,
   type IslandKind,
   type IslandSpec,
@@ -45,7 +49,7 @@ import {
 import { RIG, rigAmplitude, rigTint } from './rig';
 import { ROAD_Y, RoadNet, WALK_Y } from './roads';
 import { buildCrossingSigns, buildRailStation, buildRailTrack, buildTrainMesh, RAIL_ROUTE, RAIL_ROUTE_INNER, RAIL_STATION } from './rail/railMesh';
-import { buildEcoReserveMesh, buildMallMesh, buildTropicalBiome, buildWildlifeMesh } from './worldV3';
+import { buildForecourt, buildParkingLot, buildTunnelMountain, findPortals, insideMountain, type MountainSpec } from './worldV3';
 import { Terrain, type TerrainLayout } from './terrain';
 
 /**
@@ -67,6 +71,7 @@ export const SCENE_ASSETS = [
   'snowman_b', 'snowman_c', 'snowman_d', 'snowman_e', 'carousel_a', 'cafetable_a',
   'slide_a', 'seesaw_a', 'springrider_a', 'springrider_b', 'candycart_a', 'carouselhorse_a', 'campfire_a', 'logbench_a',
   'stall_b', 'stall_c', 'stall_d', 'cornrow_a', 'pumpkins_a', 'train_a', 'train_b',
+  'mall_a', 'palm_a', 'palm_b', 'beachhut_a', 'parasol_a', 'deer_a', 'fox_a', 'rabbit_a',
 ] as const;
 
 /** rotY that makes a model's +Z front face the point (tx, tz) from (x, z). */
@@ -185,6 +190,17 @@ const fieldFlats = (list: [number, number, number, number][], id: IslandKind = '
     return { x, z, r: Math.hypot(w, d) / 2 / 0.75 + 0.4 };
   });
 
+/** World v3 tropical island: its lagoon lies beyond the roundabout, on the camera side (local to the island centre). */
+const LAGOON = (() => {
+  const I = islandById('tropical');
+  const [rx, rz] = islandRingCentre('tropical');
+  const L = Math.hypot(I.cx, I.cz) || 1;
+  const ux = I.cx / L;
+  const uz = I.cz / L;
+  const d = ISLAND_RING_R + ROAD_WIDTH / 2 + ROAD_WALK + 1.4 + 3.6;
+  return { cx: rx + ux * d - I.cx, cz: rz + uz * d - I.cz, rx: 6.4, rz: 3.6, rot: Math.atan2(ux, -uz), depth: 0.45 };
+})();
+
 const EXTRA: Partial<Record<IslandKind, Partial<TerrainLayout>>> = {
   main: {
     flats: [{ x: 0, z: 0, r: 46 }, ...fieldFlats(MAIN_FIELDS)],
@@ -197,9 +213,14 @@ const EXTRA: Partial<Record<IslandKind, Partial<TerrainLayout>>> = {
   },
   // the farm island is farmland: flat all over so the plots, rows and greenhouses sit level
   farm: { flats: [{ x: 0, z: 0, r: 19 }] },
-  mall: { flats: [{ x: 0, z: 0, r: 15 }] },
+  mall: { flats: [{ x: 0, z: 0, r: 19 }] },
   eco: { flats: [{ x: 0, z: 0, r: 18 }] },
-  tropical: { flats: [{ x: 0, z: 0, r: 18 }] },
+  // warm sand instead of snow, and a turquoise lagoon (owner: a Hawaii climate even at Christmas)
+  tropical: {
+    flats: [{ x: 0, z: 0, r: 18 }],
+    pond: LAGOON,
+    ground: { base: '#E4CB98', hi: '#F2E0B6', packed: '#D3B783', lip: '#DABF8C' },
+  },
   lake: { pond: { cx: localRot('lake', 150, 4)[0], cz: localRot('lake', 150, 4)[1], rx: 6.6, rz: 4.4, rot: -0.5, depth: 0.45 } },
   forest: {
     mesas: [{ cx: localRot('forest', 232, 6.2)[0], cz: localRot('forest', 232, 6.2)[1], r: 3.6, h: 1.8, seed: 9 }],
@@ -376,10 +397,6 @@ export class FirstSnowScene {
     this.lightQuery = createQuery(this.world, [this.c.Transform, this.c.Light]);
     for (const [id, mesh] of Object.entries(meshes)) this.meshIds.set(id, renderer.addMesh(mesh, id));
     this.meshIds.set('train_red', renderer.addMesh(buildTrainMesh(), 'train-red'));
-    this.meshIds.set('mall-v3', renderer.addMesh(buildMallMesh(), 'mall-v3'));
-    this.meshIds.set('eco-v3', renderer.addMesh(buildEcoReserveMesh(), 'eco-v3'));
-    this.meshIds.set('tropical-v3', renderer.addMesh(buildTropicalBiome(), 'tropical-v3'));
-    this.meshIds.set('wildlife-v3', renderer.addMesh(buildWildlifeMesh(), 'wildlife-v3'));
     for (const id of SCENE_ASSETS) if (!meshes[id]) this.missing.push(id);
 
     // ground, sea of clouds, bridges and roads
@@ -388,12 +405,9 @@ export class FirstSnowScene {
       const T = TERRAINS[spec.id];
       const big = spec.id === 'main';
       this.spawn(renderer.addMesh(T.buildMesh(big ? 150 : 48, big ? 340 : 120), `terrain-${spec.id}`), spec.cx, 0, spec.cz);
-      if (T.layout.pond) this.spawn(renderer.addMesh(T.land.buildIce(), `ice-${spec.id}`), spec.cx, 0, spec.cz);
+      if (T.layout.pond) this.spawn(renderer.addMesh(spec.id === 'tropical' ? T.land.buildIce(64, { body: '#36AEBF', rim: '#A6ECE2' }) : T.land.buildIce(), `ice-${spec.id}`), spec.cx, 0, spec.cz);
       if (T.layout.mesas?.length) this.spawn(renderer.addMesh(T.land.buildCliffs(), `cliffs-${spec.id}`), spec.cx, 0, spec.cz);
       if (T.layout.paths.length) this.spawn(renderer.addMesh(T.buildPathStones(), `paths-${spec.id}`), spec.cx, 0, spec.cz);
-      if (spec.id === 'mall') this.spawn(this.meshIds.get('mall-v3')!, spec.cx, 0, spec.cz);
-      if (spec.id === 'eco') this.spawn(this.meshIds.get('eco-v3')!, spec.cx, 0, spec.cz);
-      if (spec.id === 'tropical') this.spawn(this.meshIds.get('tropical-v3')!, spec.cx, 0, spec.cz);
     }
     const bb = new MeshBuilder();
     const lanterns: [number, number, number][] = [];
@@ -408,6 +422,7 @@ export class FirstSnowScene {
     this.footprints.push({ x: RAIL_STATION.x, z: RAIL_STATION.z, rot: RAIL_STATION.rot, minX: -7.6, maxX: 7.6, minZ: -2.3, maxZ: 2.5 });
     this.keepouts.push({ x: RAIL_STATION.x, z: RAIL_STATION.z, r: 8.5 });
     this.spawn(renderer.addMesh(buildCrossingSigns(railCrossings()), 'rail-crossings'), 0, 0, 0);
+    this.railTunnel();
     for (const [x, y, z] of lanterns) {
       const id = this.meshIds.get('lantern_a');
       if (id === undefined) continue;
@@ -449,6 +464,9 @@ export class FirstSnowScene {
     }
     this.isl = islandById('main');
     weather.setSmokeEmitters(this.pickSmoke());
+    // no snow falls on the tropical island (its own climate)
+    const tropic = islandById('tropical');
+    weather.setClearZone(tropic.cx, tropic.cz, tropic.radius + 1, 6);
     this.buildColliderGrid();
     this.batches = new InstanceBatches(this.world.capacity, 256);
   }
@@ -1367,51 +1385,354 @@ export class FirstSnowScene {
     this.orchard(P(12.4, 10.6), 2, 3, (Math.atan2(uz, ux) * 180) / Math.PI);
   }
 
-  /** World-v3 shopping island: a compact mall plaza with parking, storefronts and a transit path. */
-  private layoutMall(): void {
-    const I = this.isl;
-    const S = this.islandSpots.mall!;
-    S.hub = [I.cx, I.cz];
-    this.spawn(this.renderer.addMesh(buildRoundPlaza(13, 6101), 'mall-plaza'), I.cx, 0.12, I.cz);
-    this.house('toyshop_a', I.cx - 4.8, I.cz + 2.4, 0, 1.05);
-    this.house('postoffice_a', I.cx + 4.8, I.cz + 2.4, Math.PI, 1.0);
-    this.place('stall_b', I.cx - 6.0, I.cz - 5.0, 0.1, 0.9);
-    this.place('stall_c', I.cx, I.cz - 5.4, -0.1, 0.9);
-    this.place('stall_d', I.cx + 6.0, I.cz - 5.0, -0.1, 0.9);
-    for (const [x, z] of [[-8, -8], [8, -8], [-8, 8], [8, 8]] as [number, number][]) this.lamp(I.cx + x, I.cz + z);
-    this.stonePath([[I.cx, I.cz + 13], [I.cx, I.cz + 8], [I.cx, I.cz + 4]], 6102);
+  /** A new island's frame: its roundabout centre, the axis out from the town (u) and across it (t). */
+  private ringFrame(id: IslandKind): { rx: number; rz: number; ux: number; uz: number; tx: number; tz: number; outer: number } {
+    const I = islandById(id);
+    const [rx, rz] = islandRingCentre(id);
+    const L = Math.hypot(I.cx, I.cz) || 1;
+    const ux = I.cx / L;
+    const uz = I.cz / L;
+    return { rx, rz, ux, uz, tx: -uz, tz: ux, outer: ISLAND_RING_R + ROAD_WIDTH / 2 + ROAD_WALK };
   }
 
-  /** World-v3 eco island: reserve marker, wildlife silhouettes, trails and the mountain portal. */
-  private layoutEcoIsland(): void {
-    const I = this.isl;
-    const S = this.islandSpots.eco!;
-    S.hub = [I.cx, I.cz + 7];
-    const wildlife = this.meshIds.get('wildlife-v3');
-    if (wildlife !== undefined) {
-      for (const [x, z, rot] of [[-11, 4, 0.2], [-4, 11, 1.2], [5, 8, -0.5], [12, 0, 2.1], [-8, -5, 2.8], [7, -3, 0.8]] as [number, number, number][]) {
-        const wx = I.cx + x;
-        const wz = I.cz + z;
-        if (this.islandAt(wx, wz, 0.8)) this.spawn(wildlife, wx, this.walkHeight(wx, wz), wz, rot, 0.9);
+  /** A rectangle (local x, z extents, rotated) is on the island, off every road and clear of everything laid so far. */
+  private rectFree(x: number, z: number, rot: number, minX: number, maxX: number, minZ: number, maxZ: number, extra?: (x: number, z: number) => boolean): boolean {
+    for (let i = 0; i <= 5; i++) {
+      for (let j = 0; j <= 4; j++) {
+        const [ox, oz] = rotate(minX + ((maxX - minX) * i) / 5, minZ + ((maxZ - minZ) * j) / 4, rot);
+        const wx = x + ox;
+        const wz = z + oz;
+        if (!this.islandAt(wx, wz, 1.2) || NET.paved(wx, wz, 0.25) || this.onSpan(wx, wz, 1) || nearRail(wx, wz, 0.5)) return false;
+        if (this.keepouts.some((k) => Math.hypot(wx - k.x, wz - k.z) < k.r * 0.85)) return false;
+        if (this.footprints.some((f) => inBox(f, wx, wz, 0.3))) return false;
+        if (extra?.(wx, wz)) return false;
       }
     }
-    this.place('stump_a', I.cx - 11, I.cz - 9, 0.2, 1);
-    this.place('woodpile_a', I.cx + 10, I.cz + 8, -0.3, 0.9);
-    this.place('rock_a', I.cx - 13, I.cz + 10, 0.4, 1.2);
-    this.stonePath([[I.cx - 16, I.cz - 8], [I.cx - 8, I.cz - 3], [I.cx, I.cz], [I.cx, I.cz - 10]], 6111);
-    this.lamp(I.cx, I.cz + 10);
+    return true;
   }
 
-  /** World-v3 tropical island: a local warm biome with palms, lagoon edge and a small beach hut. */
+  /**
+   * Somewhere round a new island's roundabout for a building facing it: tries every bearing and distance, keeps the
+   * spots that fit, and prefers fronts the camera sees (it looks from +x+z) and spots close to the road.
+   */
+  private fitAround(F: ReturnType<FirstSnowScene['ringFrame']>, ext: [number, number, number, number], dMin: number, dMax: number, extra?: (x: number, z: number) => boolean, prefer?: (x: number, z: number) => number, turns: number[] = [0]): [number, number, number] | null {
+    let best: [number, number, number] | null = null;
+    let bestScore = -Infinity;
+    for (let deg = 0; deg < 360; deg += 7.5) {
+      const a = (deg * Math.PI) / 180;
+      for (let d = dMin; d <= dMax; d += 0.5) {
+        const x = F.rx + Math.cos(a) * d;
+        const z = F.rz + Math.sin(a) * d;
+        for (const turn of turns) {
+          // the front looks at the roundabout, or turned a little away from it towards the camera
+          const rot = facing(x, z, F.rx, F.rz) + turn;
+          // the camera looks from +x+z and the moon lights the +x faces: fronts turned that way read best
+          const cam = Math.sin(rot) * 0.8 + Math.cos(rot) * 0.6;
+          const score = cam * 3 - Math.abs(turn) * 0.8 - d * 0.08 + (prefer?.(x, z) ?? 0);
+          if (score <= bestScore) continue;
+          if (!this.rectFree(x, z, rot, ext[0], ext[1], ext[2], ext[3], extra)) continue;
+          best = [x, z, rot];
+          bestScore = score;
+        }
+      }
+    }
+    return best;
+  }
+
+  /** World-v3 shopping island: the mall facing its roundabout over a paved forecourt, parking either side. */
+  private layoutMall(): void {
+    const S = this.islandSpots.mall!;
+    const F = this.ringFrame('mall');
+    S.hub = [F.rx, F.rz];
+    const m = this.meshes['mall_a'];
+    if (!m) return;
+    const scale = 0.85;
+    const b = m.bounds;
+    const fore = 2.8;
+    const spot = this.fitAround(F, [b.min[0] * scale - 0.3, b.max[0] * scale + 0.3, b.min[2] * scale - 0.3, b.max[2] * scale + fore], F.outer + b.max[2] * scale + 0.4, F.outer + 12, undefined, undefined, [0, -0.45, 0.45, -0.9, 0.9, -1.57, 1.57]);
+    if (!spot) return;
+    const [x, z, rot] = spot;
+    this.placeWithSockets('mall_a', x, z, rot, scale, { lightRadius: 4.2, lightIntensity: 1.6 }, 0);
+    this.footprint('mall_a', x, z, rot, scale);
+    // the forecourt before the doors: a tree with presents, benches, lamps; shoppers gather here
+    const [fx0, fz0] = rotate(0, b.max[2] * scale + fore / 2 - 0.2, rot);
+    const fx = x + fx0;
+    const fz = z + fz0;
+    this.spawn(this.renderer.addMesh(buildForecourt((b.max[0] - b.min[0]) * scale, fore + 1.6, 6101), 'mall-forecourt'), x + rotate(0, b.max[2] * scale - 0.4, rot)[0], this.walkHeight(fx, fz), z + rotate(0, b.max[2] * scale - 0.4, rot)[1], rot);
+    S.hub = [fx, fz];
+    this.footprints.push({ x, z, rot, minX: b.min[0] * scale, maxX: b.max[0] * scale, minZ: b.min[2] * scale, maxZ: b.max[2] * scale + fore });
+    for (const side of [-1, 1]) {
+      const [lx, lz] = rotate(side * ((b.max[0] - b.min[0]) * scale * 0.5 - 0.5), b.max[2] * scale + fore - 0.4, rot);
+      this.lamp(x + lx, z + lz);
+    }
+    const [tx, tz] = rotate(((b.max[0] - b.min[0]) * scale) * 0.5 + 1.6, b.max[2] * scale - 0.6, rot);
+    this.place('fir_b', x + tx, z + tz, 0.3, 0.95, 0.3, 4);
+    for (let k = 0; k < 5; k++) {
+      const a = k * 1.25;
+      this.place((['gift_a', 'gift_b', 'gift_c'] as const)[k % 3]!, x + tx + Math.cos(a) * 1.0, z + tz + Math.sin(a) * 1.0, a, 0.9);
+    }
+    // an open-air Christmas market on the open ground the camera sees: stalls in an arc round a lit tree, benches
+    const mk = this.fitAround(F, [-5.5, 5.5, -3.5, 3.5], F.outer + 4.5, F.outer + 13, undefined, (px, pz) => -Math.hypot(px - x, pz - z) * 0.05 + (px - F.rx + pz - F.rz) * 0.03);
+    if (mk) {
+      const [kx, kz, krot] = mk;
+      this.placeWithSockets('herotree_a', kx, kz, krot, 0.5, { lightRadius: 2.4, lightIntensity: 1.1 }, 1.2);
+      const stalls = ['stall_b', 'stall_c', 'stall_d', 'stall_b'];
+      stalls.forEach((id, k) => {
+        const a = -1.05 + k * 0.7;
+        const [ox, oz] = rotate(Math.sin(a) * 4.2, -Math.cos(a) * 3.0, krot);
+        this.placeWithSockets(id, kx + ox, kz + oz, facing(kx + ox, kz + oz, kx, kz), 0.9, { lightRadius: 2.0, lightIntensity: 0.9 }, 0);
+      });
+      for (const sx of [-1, 1]) {
+        const [ox, oz] = rotate(sx * 3.4, 1.9, krot);
+        this.bench(kx + ox, kz + oz, facing(kx + ox, kz + oz, kx, kz));
+      }
+      const [ax, az] = rotate(-4.6, 1.2, krot);
+      const [bx, bz] = rotate(4.6, 1.2, krot);
+      this.placeWithSockets('lightpoles_a', kx + (ax + bx) / 2, kz + (az + bz) / 2, krot + Math.PI / 2, 0.85, { lightRadius: 2.0, lightIntensity: 0.7 }, 0);
+      this.keepouts.push({ x: kx, z: kz, r: 5 });
+    }
+    // parking either side of the mall, bays nosing in from an aisle on the roundabout side
+    const car = [this.meshIds.get('car_a'), this.meshIds.get('van_a')].filter((v): v is number => v !== undefined);
+    const rnd = mulberry32(611);
+    const lotL = 9;
+    const lotD = 4.6;
+    let lots = 0;
+    for (let tries = 0; tries < 2; tries++) {
+      const lot = this.fitAround(F, [-lotL / 2 - 0.2, lotL / 2 + 0.2, -lotD / 2 - 0.2, lotD / 2 + 0.2], F.outer + lotD / 2 + 0.4, F.outer + 9, undefined, (px, pz) => -Math.hypot(px - x, pz - z) * 0.25);
+      if (!lot) break;
+      const [px, pz, prot] = lot;
+      this.spawn(this.renderer.addMesh(buildParkingLot(lotL, lotD, 4), `mall-parking-${lots}`), px, this.walkHeight(px, pz), pz, prot);
+      this.footprints.push({ x: px, z: pz, rot: prot, minX: -lotL / 2, maxX: lotL / 2, minZ: -lotD / 2, maxZ: lotD / 2 });
+      for (let k = 0; k < 4; k++) {
+        if (rnd() < 0.25 || !car.length) continue;
+        const [cx, cz] = rotate(-lotL / 2 + (k + 0.5) * (lotL / 4), -lotD * 0.22, prot);
+        this.spawn(car[Math.floor(rnd() * car.length)]!, px + cx, this.walkHeight(px + cx, pz + cz) + 0.07, pz + cz, prot + Math.PI);
+      }
+      lots++;
+    }
+  }
+
+  /** World-v3 eco reserve: a mountain the island road tunnels through, forest round it and animals roaming. */
+  private layoutEcoIsland(): void {
+    const S = this.islandSpots.eco!;
+    const F = this.ringFrame('eco');
+    S.hub = [F.rx, F.rz];
+    const ring = NET.roads.find((r) => r.spec.id === 'ring_eco');
+    const mcx = F.rx + F.ux * 6.4;
+    const mcz = F.rz + F.uz * 6.4;
+    const spec: MountainSpec = {
+      radius: 7.4,
+      wall: 3.0,
+      peaks: [[F.ux * 1.6, F.uz * 1.6, 6.8, 6.8], [F.ux * 0.5 + F.tx * 3.4, F.uz * 0.5 + F.tz * 3.4, 4.4, 4.4], [F.ux * 1.2 - F.tx * 3.2, F.uz * 1.2 - F.tz * 3.2, 4.2, 3.6]],
+      portals: [],
+      seed: 131,
+    };
+    if (ring) spec.portals = findPortals(spec, ring.samples.map((p) => [p.x - mcx, p.z - mcz] as [number, number]), true, ROAD_WIDTH + 2 * ROAD_WALK + 0.5, 2.7);
+    this.spawn(this.renderer.addMesh(buildTunnelMountain(spec), 'eco-mountain'), mcx, 0, mcz);
+    this.keepouts.push({ x: mcx, z: mcz, r: spec.radius + 0.8 });
+    const inMountain = (x: number, z: number): boolean => insideMountain(spec, x - mcx, z - mcz, 0.9);
+    // a ranger lodge by the roundabout, a sign and a lamp at the gate
+    const lodge = this.meshes['cottage_b'];
+    if (lodge) {
+      const b = lodge.bounds;
+      const at = this.fitAround(F, [b.min[0] - 0.3, b.max[0] + 0.3, b.min[2] - 0.3, b.max[2] + 0.6], F.outer + b.max[2] + 0.5, F.outer + 6, inMountain);
+      if (at) this.house('cottage_b', at[0], at[1], at[2], 0.95);
+    }
+    // the animals: deer, foxes and rabbits wandering the reserve between the trees
+    const I = this.isl;
+    const free = (x: number, z: number): boolean => !!this.islandAt(x, z, 1.4) && !NET.paved(x, z, 0.7) && !inMountain(x, z) && !this.footprints.some((f) => inBox(f, x, z, 0.4));
+    const rnd = mulberry32(1311);
+    const herd: { e: Entity; speed: number; hop: number }[] = [];
+    for (const [id, n, speed, hop, sc] of [['deer_a', 5, 0.55, 0, 0.9], ['fox_a', 3, 0.7, 0, 1.0], ['rabbit_a', 6, 0.9, 0.12, 1.1]] as [string, number, number, number, number][]) {
+      const mesh = this.meshIds.get(id);
+      if (mesh === undefined) continue;
+      for (let k = 0, tries = 0; k < n && tries < 80; tries++) {
+        const a = rnd() * Math.PI * 2;
+        const d = Math.sqrt(rnd()) * (I.radius - 2.5);
+        const x = I.cx + Math.cos(a) * d;
+        const z = I.cz + Math.sin(a) * d;
+        if (!free(x, z)) continue;
+        herd.push({ e: this.spawn(mesh, x, this.walkHeight(x, z), z, rnd() * Math.PI * 2, sc), speed, hop });
+        k++;
+      }
+    }
+    this.wildlife(herd, free, I.cx, I.cz, I.radius - 2.5, 1312);
+  }
+
+  /** Wild animals stroll between random spots, stop to graze or look about, and stroll on; rabbits hop. */
+  private wildlife(animals: { e: Entity; speed: number; hop: number }[], free: (x: number, z: number) => boolean, cx: number, cz: number, r: number, seed: number): void {
+    const rnd = mulberry32(seed);
+    const T = this.c.Transform;
+    const st = animals.map(() => ({ tx: 0, tz: 0, wait: rnd() * 5, phase: rnd() * 6 }));
+    const pick = (k: number): void => {
+      const s = st[k]!;
+      const i = entityIndex(animals[k]!.e);
+      for (let tries = 0; tries < 12; tries++) {
+        // mostly short hops from where it stands, sometimes a longer walk across the reserve
+        const far = rnd() < 0.3;
+        const a = rnd() * Math.PI * 2;
+        const d = far ? Math.sqrt(rnd()) * r : 1.5 + rnd() * 3;
+        const x = far ? cx + Math.cos(a) * d : T.x[i]! + Math.cos(a) * d;
+        const z = far ? cz + Math.sin(a) * d : T.z[i]! + Math.sin(a) * d;
+        if (free(x, z)) {
+          s.tx = x;
+          s.tz = z;
+          return;
+        }
+      }
+      s.tx = T.x[i]!;
+      s.tz = T.z[i]!;
+    };
+    this.tickers.push((dt, _t, reducedMotion) => {
+      animals.forEach((A, k) => {
+        const i = entityIndex(A.e);
+        const s = st[k]!;
+        const x = T.x[i]!;
+        const z = T.z[i]!;
+        let lift = 0;
+        if (s.wait > 0) {
+          s.wait -= dt;
+          if (s.wait <= 0) pick(k);
+        } else {
+          const dx = s.tx - x;
+          const dz = s.tz - z;
+          const d = Math.hypot(dx, dz);
+          if (d < 0.1) s.wait = 2 + rnd() * 7;
+          else {
+            const want = Math.atan2(dx, dz);
+            let dr = want - T.rotY[i]!;
+            dr -= Math.round(dr / (Math.PI * 2)) * Math.PI * 2;
+            T.rotY[i] = T.rotY[i]! + Math.sign(dr) * Math.min(Math.abs(dr), 2.4 * dt);
+            const v = Math.abs(dr) < 0.5 ? A.speed * (reducedMotion ? 0.5 : 1) : 0.04;
+            const step = Math.min(d, v * dt);
+            const nx = x + Math.sin(T.rotY[i]!) * step;
+            const nz = z + Math.cos(T.rotY[i]!) * step;
+            if (!free(nx, nz)) s.wait = 0.4;
+            else {
+              T.x[i] = nx;
+              T.z[i] = nz;
+              s.phase += (step / (A.hop > 0 ? 0.32 : 0.45)) * Math.PI;
+              lift = Math.abs(Math.sin(s.phase)) * (A.hop > 0 ? A.hop : 0.025);
+            }
+          }
+        }
+        T.y[i] = this.walkHeight(T.x[i]!, T.z[i]!) + lift;
+      });
+    });
+  }
+
+  /** World-v3 tropical island: sand, a turquoise lagoon, palms, a tiki bar and parasols; no snow falls here. */
   private layoutTropicalIsland(): void {
     const I = this.isl;
     const S = this.islandSpots.tropical!;
-    S.hub = [I.cx, I.cz];
-    this.place('cottage_b', I.cx, I.cz + 11, Math.PI, 0.85);
-    this.place('bench_a', I.cx - 5, I.cz + 7, 0.4, 0.9);
-    this.place('rock_b', I.cx + 11, I.cz - 8, -0.2, 0.9);
-    this.placeWithSockets('brazier_a', I.cx - 10, I.cz - 9, 0, 0.8, { lightRadius: 2.6, lightIntensity: 1.1, hex: '#FFB86B', flicker: 0.15 }, 0.8);
-    this.lamp(I.cx, I.cz + 5);
+    const F = this.ringFrame('tropical');
+    const lx = I.cx + LAGOON.cx;
+    const lz = I.cz + LAGOON.cz;
+    S.hub = [lx, lz];
+    const c = Math.cos(LAGOON.rot);
+    const sn = Math.sin(LAGOON.rot);
+    const lagoon = (x: number, z: number, pad: number): number => {
+      const dx = x - lx;
+      const dz = z - lz;
+      const along = (dx * c + dz * sn) / (LAGOON.rx + pad);
+      const across = (-dx * sn + dz * c) / (LAGOON.rz + pad);
+      return Math.hypot(along, across);
+    };
+    const wet = (x: number, z: number): boolean => lagoon(x, z, 0.6) < 1;
+    // the tiki bar by the lagoon, facing the roundabout and the camera
+    const hut = this.meshes['beachhut_a'];
+    if (hut) {
+      const b = hut.bounds;
+      const at = this.fitAround(F, [b.min[0] - 0.2, b.max[0] + 0.2, b.min[2] - 0.2, b.max[2] + 0.4], F.outer + b.max[2] + 0.4, F.outer + 8, wet, (x, z) => -Math.abs(lagoon(x, z, 0) - 1.6) * 0.6);
+      if (at) this.placeWithSockets('beachhut_a', at[0], at[1], at[2], 1, { lightRadius: 2.6, lightIntensity: 1.3, hex: '#FFB86B', flicker: 0.15 }, 0);
+    }
+    const rnd = mulberry32(1511);
+    const sandFree = (x: number, z: number, pad: number): boolean =>
+      !!this.islandAt(x, z, 1.0) && !NET.paved(x, z, 0.8) && lagoon(x, z, pad) >= 1 && !this.footprints.some((f) => inBox(f, x, z, 0.5)) && !this.keepouts.some((k) => Math.hypot(x - k.x, z - k.z) < k.r * 0.7);
+    // parasols on the lagoon shore (the side the camera sees), loungers turned to the water
+    let parasols = 0;
+    for (let k = 0; k < 24 && parasols < 3; k++) {
+      const a = LAGOON.rot + (k / 24) * Math.PI * 2;
+      const ex = Math.cos(a) * LAGOON.rx * 1.32;
+      const ez = Math.sin(a) * LAGOON.rz * 1.55;
+      const x = lx + ex * c - ez * sn;
+      const z = lz + ex * sn + ez * c;
+      if ((x - lx + z - lz) < 0 || !sandFree(x, z, 1.1)) continue;
+      if (!this.rectFree(x, z, 0, -1.3, 1.3, -1.3, 1.3)) continue;
+      this.place('parasol_a', x, z, Math.atan2(x - lx, z - lz), 0.9);
+      this.keepouts.push({ x, z, r: 1.6 });
+      parasols++;
+    }
+    // palms: a fringe round the lagoon and groves along the shore of the island
+    for (let k = 0, made = 0; k < 120 && made < 26; k++) {
+      let x: number;
+      let z: number;
+      if (made < 10) {
+        const a = rnd() * Math.PI * 2;
+        const f = 1.3 + rnd() * 0.5;
+        const ex = Math.cos(a) * LAGOON.rx * f;
+        const ez = Math.sin(a) * LAGOON.rz * f;
+        x = lx + ex * c - ez * sn;
+        z = lz + ex * sn + ez * c;
+      } else {
+        const a = rnd() * Math.PI * 2;
+        const d = (I.radius - 2.2) * (0.62 + rnd() * 0.3);
+        x = I.cx + Math.cos(a) * d;
+        z = I.cz + Math.sin(a) * d;
+      }
+      if (!sandFree(x, z, 0.7) || Math.hypot(x - F.rx, z - F.rz) < F.outer + 0.8) continue;
+      this.place(rnd() < 0.5 ? 'palm_a' : 'palm_b', x, z, rnd() * Math.PI * 2, 0.85 + rnd() * 0.35, 0.25, rnd());
+      this.keepouts.push({ x, z, r: 0.9 });
+      made++;
+    }
+    for (let k = 0; k < 5; k++) {
+      const a = rnd() * Math.PI * 2;
+      const ex = Math.cos(a) * LAGOON.rx * 1.08;
+      const ez = Math.sin(a) * LAGOON.rz * 1.12;
+      const x = lx + ex * c - ez * sn;
+      const z = lz + ex * sn + ez * c;
+      if (this.islandAt(x, z, 1) && !NET.paved(x, z, 0.6)) this.place(k % 2 ? 'rock_b' : 'rock_a', x, z, rnd() * 6, 0.6 + rnd() * 0.4);
+    }
+  }
+
+  /**
+   * The railway runs through a mountain at the back of the main island (owner: a tunnel scene for the train): picks the
+   * bearing clear of every level crossing and the station, and opens a portal where each end of the double track runs in.
+   */
+  private railTunnel(): void {
+    const N = RAIL_ROUTE.length;
+    const avoid = [...railCrossings().map(([x, z]) => Math.atan2(z, x)), Math.atan2(RAIL_STATION.z, RAIL_STATION.x)];
+    const gapTo = (a: number): number => Math.min(...avoid.map((b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))));
+    let best = -1;
+    let bestGap = 0;
+    for (let deg = 240; deg <= 310; deg += 2) {
+      const a = (deg * Math.PI) / 180;
+      const g = gapTo(a);
+      if (g > bestGap) {
+        bestGap = g;
+        best = a;
+      }
+    }
+    if (best < 0 || bestGap < (13 * Math.PI) / 180) return;
+    const i = ((Math.round((best / (Math.PI * 2)) * N) % N) + N) % N;
+    const mid = (k: number): [number, number] => {
+      const o = RAIL_ROUTE[(k + N) % N]!;
+      const n = RAIL_ROUTE_INNER[(k + N) % N]!;
+      return [(o[0] + n[0]) / 2, (o[1] + n[1]) / 2];
+    };
+    const [cx, cz] = mid(i);
+    const [ax, az] = mid(i - 2);
+    const [bx, bz] = mid(i + 2);
+    const tl = Math.hypot(bx - ax, bz - az) || 1;
+    const rot = Math.atan2(-(bz - az) / tl, (bx - ax) / tl);
+    const spec: MountainSpec = { radius: 5.2, wall: 2.6, stretch: 1.45, peaks: [[0, 1.2, 6.4, 5.6], [-4.2, 0.4, 3.8, 3.4], [4.4, 1.6, 3.6, 3.9]], portals: [], seed: 77 };
+    const line = Array.from({ length: N }, (_, k) => {
+      const [x, z] = mid(k);
+      return rotate(x - cx, z - cz, -rot);
+    });
+    spec.portals = findPortals(spec, line, true, 4.9, 2.5);
+    this.spawn(this.renderer.addMesh(buildTunnelMountain(spec), 'rail-mountain'), cx, 0, cz, rot);
+    this.keepouts.push({ x: cx, z: cz, r: spec.radius * (spec.stretch ?? 1) + 1.2 });
   }
 
   /** A gravel path of flat stepping stones along a polyline (two staggered rows). */
@@ -1876,7 +2197,7 @@ export class FirstSnowScene {
       roundtree_a: 0.2, roundtree_b: 0.2, birch_a: 0.14, poplar_a: 0.2, shrub_a: 0.3, shrub_b: 0.32,
       streetlamp_a: 0.16, lantern_a: 0.14, signpost_a: 0.12, snowman_a: 0.55, brazier_a: 0.5, rock_a: 0.4, rock_b: 0.35,
       rock_c: 0.5, stump_a: 0.3, sled_a: 0.35, gift_a: 0.22, gift_b: 0.2, gift_c: 0.2, haybale_a: 0.5, scarecrow_a: 0.14,
-      herotree_a: 1.7, herotree_b: 1.75, reindeer_a: 0.35,
+      herotree_a: 1.7, herotree_b: 1.75, reindeer_a: 0.35, palm_a: 0.2, palm_b: 0.2,
     };
     const r = round[id];
     if (r !== undefined) {
@@ -1890,7 +2211,7 @@ export class FirstSnowScene {
         const [ox, oz] = rotate(sx * scale, 0, rot);
         this.collider(x + ox, z + oz, 0.12);
       }
-    } else if (['stall_a', 'stall_b', 'stall_c', 'stall_d', 'busstop_a', 'woodpile_a', 'gardenbed_a', 'picket_a', 'cornrow_a', 'pumpkins_a'].includes(id)) this.footprint(id, x, z, rot, scale, 0.05);
+    } else if (['stall_a', 'stall_b', 'stall_c', 'stall_d', 'busstop_a', 'woodpile_a', 'gardenbed_a', 'picket_a', 'cornrow_a', 'pumpkins_a', 'beachhut_a', 'parasol_a'].includes(id)) this.footprint(id, x, z, rot, scale, 0.05);
   }
 
   private placeWithSockets(

@@ -40,7 +40,7 @@ export const ISLANDS: IslandSpec[] = [
   { id: 'lake', name: 'Hồ Băng', ...at(158, 108), radius: 14.5, seed: 41, depth: 14 },
   { id: 'farm', name: 'Nông Trại', ...at(133, 101), radius: 21, seed: 81, depth: 17 },
   // world v3: the new islands sit in the open gaps of the ring of islands (front-right, front, back), never overlapping
-  { id: 'mall', name: 'Trung tâm mua sắm', ...at(22, 101), radius: 18, seed: 111, depth: 17 },
+  { id: 'mall', name: 'Trung tâm mua sắm', ...at(22, 103), radius: 22, seed: 111, depth: 19 },
   { id: 'eco', name: 'Khu bảo tồn sinh thái', ...at(245, 101), radius: 23, seed: 131, depth: 23 },
   { id: 'tropical', name: 'Đảo Nhiệt đới', ...at(78, 104), radius: 21, seed: 151, depth: 18 },
 ];

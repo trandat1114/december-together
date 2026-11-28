@@ -1,0 +1,43 @@
+{
+  "id": "palm_b",
+  "title": "Tall leaning palm",
+  "family": "palm",
+  "triangles": 1348,
+  "bounds_blender_zup": {
+    "min": [
+      -3.732,
+      -2.524,
+      -0.015
+    ],
+    "max": [
+      1.18,
+      2.516,
+      5.091
+    ]
+  },
+  "size": [
+    4.913,
+    5.039,
+    5.106
+  ],
+  "sockets": [],
+  "materials": [
+    "leaf_palm",
+    "leaf_palm_dark",
+    "wood_coconut",
+    "wood_palm_ring",
+    "wood_palm_trunk"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    2
+  ],
+  "tri_budget": [
+    200,
+    3000
+  ],
+  "ground_radius": 2.4,
+  "glb_bytes": 55076,
+  "glb_sha256": "7bf8cf627fdd2826b046c63c1ab0d9669c55fcfb96e0cb630b16c3fbc6f603e2"
+}
