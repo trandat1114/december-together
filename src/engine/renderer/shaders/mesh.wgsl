@@ -372,6 +372,18 @@ fn rig(v: VIn) -> Local {
   return o;
 }
 
+// Material class 13 spins about the local z axis through the mesh origin (the Ferris wheel); the CPU hangs the cabins
+// at the same angle: SPIN_RATE * time + instance phase (src/game/landmarks.ts mirrors it).
+const SPIN_RATE = 0.16;
+fn spin(v: VIn, l: Local) -> Local {
+  if (u32(round(v.col.a * 255.0)) != 13u) { return l; }
+  var o = l;
+  let a = F.camFwd.w * SPIN_RATE + v.i1.w;
+  o.p = rot_z(l.p, a);
+  o.n = rot_z(l.n, a);
+  return o;
+}
+
 fn instance_world(v: VIn, l: Local) -> vec3f {
   let c = cos(v.i0.w);
   let s = sin(v.i0.w);
@@ -396,7 +408,7 @@ fn instance_world(v: VIn, l: Local) -> vec3f {
 
 @vertex fn vs(v: VIn) -> VOut {
   var o: VOut;
-  let l = rig(v);
+  let l = spin(v, rig(v));
   let w = instance_world(v, l);
   o.clip = F.viewProj * vec4f(w, 1.0);
   o.wpos = w;
@@ -413,7 +425,7 @@ fn instance_world(v: VIn, l: Local) -> vec3f {
 }
 
 @vertex fn vs_shadow(v: VIn) -> @builtin(position) vec4f {
-  return F.lightViewProj * vec4f(instance_world(v, rig(v)), 1.0);
+  return F.lightViewProj * vec4f(instance_world(v, spin(v, rig(v))), 1.0);
 }
 
 fn shadow_factor(spos: vec3f) -> f32 {
@@ -439,7 +451,7 @@ fn shadow_factor(spos: vec3f) -> f32 {
   let n = hash13(texel);
   var amp = 0.07;
   if (cls == 1u) { amp = 0.025; }           // snow: calm
-  if (cls == 3u || cls == 8u || cls == 9u || cls == 10u || cls == 11u) { amp = 0.0; } // glass / smoke / ice / flame / bulbs
+  if (cls == 3u || (cls >= 8u && cls <= 12u)) { amp = 0.0; } // glass / smoke / ice / flame / bulbs / water
   albedo *= 1.0 + (n - 0.5) * amp;
   // wood planks: faint horizontal banding
   if (cls == 5u) { albedo *= 0.94 + 0.06 * step(0.5, fract(in.wpos.y * 5.0 + hash13(floor(in.wpos * 2.0)) * 0.3)); }
@@ -468,6 +480,20 @@ fn shadow_factor(spos: vec3f) -> f32 {
     }
   }
   light += warm;
+
+  // northern lights: slow broad bands of faint green-teal light drift over the upward faces
+  if (F.aurora.x > 0.0) {
+    let t = F.camFwd.w;
+    let band = 0.5 + 0.5 * sin(in.wpos.x * 0.035 - in.wpos.z * 0.021 + t * 0.07 + sin(in.wpos.z * 0.05 + t * 0.05) * 1.6);
+    let hue = mix(vec3f(0.012, 0.05, 0.034), vec3f(0.035, 0.018, 0.05), 0.5 + 0.5 * sin(F.aurora.y + in.wpos.x * 0.01));
+    light += hue * F.aurora.x * band * band * clamp(N.y * 0.7 + 0.3, 0.0, 1.0);
+  }
+  // a warm climate bubble (tropical island): summer-night light, peach moon, warm bounce from the sand
+  var warmZone = 0.0;
+  if (F.climate.z > 0.0) {
+    warmZone = 1.0 - smoothstep(F.climate.z, F.climate.z + F.climate.w, length(in.wpos.xz - F.climate.xy));
+    light = mix(light, light * vec3f(1.22, 1.02, 0.74) + vec3f(0.07, 0.045, 0.02), warmZone);
+  }
 
   var color = albedo * light;
 
@@ -502,8 +528,37 @@ fn shadow_factor(spos: vec3f) -> f32 {
     }
   }
 
+  if (cls == 12u) {
+    // lagoon water (tropical island) at night: dark teal depths that keep their colour, sky and moon reflection,
+    // drifting caustics, and bioluminescent plankton as accents only: a glowing line where the water meets the sand
+    // (emissive alpha carries the strength, highest at the shore), slow luminous swells and sparse round specks.
+    let t = F.camFwd.w;
+    let V = -F.camFwd.xyz;
+    let p = in.wpos.xz;
+    let w1 = sin(p.x * 1.9 + t * 0.8 + sin(p.y * 1.4 + t * 0.55) * 1.6);
+    let w2 = sin(p.y * 2.3 - t * 0.65 + sin(p.x * 1.1 - t * 0.45) * 1.9);
+    let caust = pow(clamp(0.5 + 0.25 * (w1 + w2), 0.0, 1.0), 4.0);
+    let skyRefl = mix(F.skyAmb.rgb * 1.8, vec3f(0.10, 0.18, 0.34), 0.5);
+    color = mix(albedo * light * 0.75, skyRefl, 0.3) + albedo * caust * 0.12;
+    let Rm = reflect(F.moonDir.xyz, N);
+    color += F.moonColor.rgb * F.moonDir.w * pow(max(dot(Rm, V), 0.0), 60.0) * 0.6;
+    let glow = in.emi.a * 255.0 / 16.0;
+    let shore = smoothstep(0.6, 1.5, glow);
+    let swell = pow(0.5 + 0.5 * sin(dot(p, vec2f(0.7, 0.5)) * 1.1 - t * 0.7 + w1 * 0.5), 8.0);
+    let q = p * 2.6;
+    let cell = floor(q);
+    let h = hash13(vec3f(cell, 7.0));
+    let off = vec2f(hash13(vec3f(cell, 3.0)), hash13(vec3f(cell, 5.0))) * 0.6 + 0.2;
+    let dot0 = 1.0 - smoothstep(0.03, 0.11, length(fract(q) - off));
+    let speck = step(0.9, h) * dot0 * pow(max(0.0, sin(t * (0.5 + h) + h * 60.0)), 4.0);
+    let plankton = vec3f(0.12, 0.80, 0.90);
+    color += plankton * (shore * (0.55 + 0.45 * sin(t * 1.3 + p.x * 0.8 + p.y * 0.6)) * 0.5 + glow * swell * 0.22 + speck * 0.9);
+  }
+
   // emissive (window glass, lamps, bulbs); flames flicker
   var es = in.emi.a * 255.0 / 16.0;
+  if (cls == 12u) { es = 0.0; }
+  if (cls == 13u) { es *= 0.85 + 0.15 * sin(F.camFwd.w * 1.5); } // the wheel's bulbs breathe together
   if (cls == 10u) {
     let t = F.camFwd.w;
     es *= 0.72 + 0.18 * sin(t * 11.0 + in.wpos.y * 9.0) + 0.1 * sin(t * 23.0 + in.wpos.x * 13.0);

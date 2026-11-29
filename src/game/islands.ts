@@ -323,11 +323,11 @@ export function islandLayout(spec: IslandSpec, roadLines: [number, number][][], 
 const STONE: Rgb8[] = [hexToRgb8('#8C88A3'), hexToRgb8('#807C97'), hexToRgb8('#9792AB')];
 const STONE_DARK = hexToRgb8('#6C6886');
 const SNOW = hexToRgb8('#DCE7F1');
-const PUFF = hexToRgb8('#8C95C6');
-const PUFF_TOP = hexToRgb8('#BCC4EA');
+const PUFF = hexToRgb8('#6A74AC');
+const PUFF_TOP = hexToRgb8('#97A0D4');
 /** Moonlit glow so far-below clouds read as soft vapour, not dark rocks (emissive rgb + strength/16). */
-const PUFF_GLOW = [130, 140, 200, 2];
-const PUFF_GLOW_TOP = [170, 180, 230, 4];
+const PUFF_GLOW = [110, 120, 190, 1];
+const PUFF_GLOW_TOP = [150, 160, 220, 2];
 
 function cloudTri(b: MeshBuilder, a: V3, c1: V3, c2: V3, color: Rgb8, glow: readonly number[]): void {
   const ux = c1[0] - a[0], uy = c1[1] - a[1], uz = c1[2] - a[2];

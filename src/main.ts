@@ -8,7 +8,7 @@ import { GpuTimer, Profiler } from './engine/profiler';
 import { AmbientDrift } from './game/ambientDrift';
 import { loadAssets } from './game/assets';
 import { createAudio } from './game/audio';
-import { FirstSnowScene, SCENE_ASSETS, applyBlueHour } from './game/firstSnow';
+import { FirstSnowScene, NET, SCENE_ASSETS, applyBlueHour } from './game/firstSnow';
 import { entityIndex } from './engine/ecs';
 import { SNOW_PRESETS } from './engine/effects/particles';
 import { installLife } from './game/life';
@@ -34,6 +34,16 @@ interface DevBridge {
   activities?: () => Record<string, number>;
   snowmen?: () => number[][];
   cars?: () => number[];
+  /** dev: longest continuous wait any vehicle has had (the traffic deadlock breaker replans at 8 s) */
+  trafficWait?: () => number;
+  /** dev: villagers on a carriageway away from zebra crossings ([x, z, onBridge] each) */
+  onRoad?: () => number[];
+  onRoadWhy?: () => string[];
+  /** dev: traffic probe numbers (longest standstill, passes, breaker uses, cars in junction boxes) */
+  traffic?: () => Record<string, number> | null;
+  trafficDiag?: () => unknown[];
+  bikesXZ?: () => number[][];
+  trafficWorst?: () => unknown;
   /** Dev-only: RMS level of the master bus (0..1) to verify audio is produced. */
   audioLevel?: () => number;
   /** Dev-only: exercise the device-loss recovery path. */
@@ -150,6 +160,8 @@ async function boot(onLost: LostHandler): Promise<void> {
       weather.fallScale = weatherNow.fall;
       weather.setSnowCount(Math.round(SNOW_PRESETS[hud.settings.snowPreset] * weatherNow.snow));
       renderer.frame.setVec('wind', weather.wind[0], weather.wind[1], weatherNow.storm, 1);
+      // northern lights fade behind the clouds of a storm; their hue drifts slowly between green and violet
+      renderer.frame.setVec('aurora', Math.max(0, 1 - 0.9 * weatherNow.storm), time * 0.021, 0, 0);
       // fog, snow volume and shadow fit scale with the zoom so the far islands stay readable when zoomed out
       const wide = 0.95 / Math.min(0.95, camera.current.zoom);
       renderer.frame.setVec('fogParams', 14 * wide * weatherNow.fog, 23 * wide * weatherNow.fog, 1 / 2048, 0);
@@ -172,7 +184,8 @@ async function boot(onLost: LostHandler): Promise<void> {
         villagers: (life?.villagers.entities.length ?? 0) + (life?.islanders.reduce((n, v) => n + v.entities.length, 0) ?? 0),
         santa: life?.santa?.state ?? 'none',
         vehicles: life?.vehicles?.entities.length ?? 0,
-        trains: life?.rail?.trainCount ?? 0,
+        trains: (life?.rail?.trainCount ?? 0) + (life?.islandRail?.trainCount ?? 0),
+        riding: life?.commuters?.riding ?? 0,
         snow: weather.activeSnowParticles,
         smoke: weather.activeSmokeParticles,
         lights: renderer.frame.lightCount,
@@ -267,11 +280,42 @@ async function boot(onLost: LostHandler): Promise<void> {
     };
     bridge.snowmen = () => scene.snowmanSites.map((s) => [s.x, s.z, scene.c.Renderable.flags[entityIndex(s.entity)] ?? 0, scene.c.Transform.scale[entityIndex(s.entity)] ?? 0]);
     bridge.cars = () => {
-      const xz = new Float32Array(32);
-      const h = new Float32Array(16);
+      // every vehicle (the probe needs all 40, not the first 16)
+      const total = life?.vehicles?.entities.length ?? 0;
+      const xz = new Float32Array(total * 2);
+      const h = new Float32Array(total);
       const n = life?.vehicles?.positions(xz, h) ?? 0;
       return Array.from(xz.subarray(0, n * 2));
     };
+    bridge.trafficWait = () => life?.vehicles?.maxWaitingSeconds ?? 0;
+    // villagers standing on a carriageway away from any zebra crossing: [x, z, onBridge, activity code] each
+    const zebras = NET.crossings.map((cr) => {
+      const road = NET.roads.find((r) => r.spec.id === cr.road);
+      const p = road?.samples.reduce((best, q) => (Math.abs(q.s - cr.s) < Math.abs(best.s - cr.s) ? q : best), road.samples[0]!);
+      return p ? [p.x, p.z] : [1e9, 1e9];
+    });
+    const onRoadWhy: string[] = [];
+    bridge.onRoadWhy = () => onRoadWhy;
+    bridge.onRoad = () => {
+      const out: number[] = [];
+      onRoadWhy.length = 0;
+      for (const v of life ? [life.villagers, ...life.islanders] : []) {
+        v.entities.forEach((e, k) => {
+          const i = entityIndex(e);
+          const x = scene.c.Transform.x[i]!;
+          const z = scene.c.Transform.z[i]!;
+          if (!(NET.onRoad(x, z) || NET.onJunctionAsphalt(x, z))) return;
+          if (zebras.some(([cx, cz]) => Math.hypot(x - cx!, z - cz!) < 2.4)) return;
+          out.push(x, z, scene.onSpan(x, z) ? 1 : 0);
+          onRoadWhy.push(v.debug(k).activity);
+        });
+      }
+      return out;
+    };
+    bridge.traffic = () => (life?.vehicles?.stats ?? null) as Record<string, number> | null;
+    bridge.trafficDiag = () => life?.vehicles?.diagnose() ?? [];
+    bridge.bikesXZ = () => life?.bikes?.debug() ?? [];
+    bridge.trafficWorst = () => (life?.vehicles && life.vehicles.worst >= 0 ? life.vehicles.diagnose()[life.vehicles.worst] : null);
     bridge.audioLevel = () => audio.getLevel();
     bridge.simulateDeviceLoss = () => {
       simulatedLoss = true;

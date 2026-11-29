@@ -44,6 +44,11 @@ const SHELF = hexToRgb8('#9ECBE2');
 const SHELF_SIDE = hexToRgb8('#6F97B5');
 const ROCK: Rgb8[] = [hexToRgb8('#B88E8C'), hexToRgb8('#A07E8E'), hexToRgb8('#8A7896'), hexToRgb8('#776E92'), hexToRgb8('#66628A'), hexToRgb8('#585682')];
 const ICICLE = hexToRgb8('#BFE3F2');
+const WET_SAND = hexToRgb8('#C9AE7C');
+const REEF_FOAM = hexToRgb8('#BFEFE6');
+const REEF_SHALLOW = hexToRgb8('#45C4C4');
+const REEF_DEEP = hexToRgb8('#2C8DAA');
+const REEF_SIDE = hexToRgb8('#2E6F8C');
 const STONES: Rgb8[] = [hexToRgb8('#8F969F'), hexToRgb8('#9C9893'), hexToRgb8('#878E9A'), hexToRgb8('#A39C92')];
 
 function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): [number, number] {
@@ -288,9 +293,32 @@ export class Terrain {
     const E = (j: number): (typeof edge)[number] => edge[j]!;
     band((j) => P(E(j), 0, E(j).y), (j) => P(E(j), 0.18, E(j).y - 0.16), () => this.colors.lip, this.colors.cls);
     band((j) => P(E(j), 0.18, E(j).y - 0.16), (j) => P(E(j), 0.24, -0.32), () => this.colors.lip, this.colors.cls);
-    // frozen shelf (flat ring, faces up) and its icy side
-    band((j) => P(E(j), 0.24, -0.32), (j) => P(E(j), shelf, -0.32), () => SHELF, MATERIAL.ice);
-    band((j) => P(E(j), shelf, -0.32), (j) => P(E(j), shelf + 0.05, -0.85), () => SHELF_SIDE, MATERIAL.stone);
+    // frozen shelf (flat ring, faces up) and its icy side; a warm island has a ring of shallow glowing reef water
+    const warm = !!L.ground;
+    if (warm) {
+      // wet sand where the waves reach, then the reef water: foam, shallows and a deeper blue edge, all softly glowing
+      band((j) => P(E(j), 0.24, -0.32), (j) => P(E(j), 0.34, -0.36), () => WET_SAND, MATERIAL.stone);
+      const water = (dr0: number, dr1: number, c: Rgb8, g: number): void => {
+        for (let j = 0; j < n; j++) {
+          const j1 = (j + 1) % n;
+          const em = [60, 220, 235, Math.round(g * 16)];
+          const v = (e: (typeof edge)[number], dr: number): number => b.vertex(P(e, dr, -0.38), [0, 1, 0], c, MATERIAL.water, em);
+          const a0 = v(E(j), dr0);
+          const a1 = v(E(j1), dr0);
+          const b0 = v(E(j), dr1);
+          const b1 = v(E(j1), dr1);
+          b.tri(a0, b1, b0);
+          b.tri(a0, a1, b1);
+        }
+      };
+      water(0.34, 0.55, REEF_FOAM, 1.1);
+      water(0.55, shelf * 0.6, REEF_SHALLOW, 0.55);
+      water(shelf * 0.6, shelf, REEF_DEEP, 0.3);
+      band((j) => P(E(j), shelf, -0.38), (j) => P(E(j), shelf + 0.05, -0.85), () => REEF_SIDE, MATERIAL.stone);
+    } else {
+      band((j) => P(E(j), 0.24, -0.32), (j) => P(E(j), shelf, -0.32), () => SHELF, MATERIAL.ice);
+      band((j) => P(E(j), shelf, -0.32), (j) => P(E(j), shelf + 0.05, -0.85), () => SHELF_SIDE, MATERIAL.stone);
+    }
     // faceted rock cone: rings shrink with depth; facets grouped in threes for big planes
     // bulging upper strata, then a long taper (reads below the island from the isometric camera)
     const rings = [
@@ -325,9 +353,9 @@ export class Terrain {
     const tip = [0, -0.85 - depth, 0];
     const last = rings.length - 1;
     for (let j = 0; j < n; j++) b.flatTri(ringPt(last, j), ringPt(last, (j + 1) % n), tip, ROCK[ROCK.length - 1]!, MATERIAL.stone);
-    // icicles hanging from the shelf edge
+    // icicles hanging from the shelf edge (none on a warm island)
     for (let j = 0; j < n; j += 2) {
-      if (rnd() < 0.45) continue;
+      if (warm || rnd() < 0.45) continue;
       const e = E(j);
       const q = P(e, shelf + 0.02, 0);
       const x = q[0]!;

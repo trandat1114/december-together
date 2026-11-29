@@ -214,6 +214,45 @@ export class Landforms {
     }
   }
 
+  /**
+   * Open lagoon water (warm islands): rings from a deep centre to turquoise shallows and a foam line at the bank, as
+   * material class 12 (reflections, caustics, bioluminescent glow strongest along the shore).
+   */
+  buildLagoon(segments = 72): MeshData {
+    const b = new MeshBuilder();
+    const p = this.pond;
+    if (!p) return b.build();
+    const y = -p.depth + 0.16;
+    const c = Math.cos(p.rot);
+    const s = Math.sin(p.rot);
+    const pt = (k: number, scale: number): number[] => {
+      const a = (k / segments) * Math.PI * 2;
+      const lx = Math.cos(a) * p.rx * scale;
+      const lz = Math.sin(a) * p.rz * scale;
+      return [p.cx + lx * c - lz * s, y, p.cz + lx * s + lz * c];
+    };
+    const up = [0, 1, 0];
+    // the bank meets the water at about 0.82 of the radii (pondDepth), so the shallows and the glowing foam line sit there
+    const rings: [number, Rgb8, number][] = [[0, hexToRgb8('#17587A'), 0.1], [0.4, hexToRgb8('#1F7896'), 0.2], [0.62, hexToRgb8('#2C9AB0'), 0.35], [0.74, hexToRgb8('#45BFC2'), 0.9], [0.8, hexToRgb8('#9EE6DA'), 1.7], [0.92, hexToRgb8('#C6F2E6'), 1.8]];
+    const em = (g: number): number[] => [60, 220, 235, Math.round(g * 16)];
+    const centre = b.vertex([p.cx, y, p.cz], up, rings[0]![1], MATERIAL.water, em(rings[0]![2]));
+    let prev: number[] = [];
+    for (let r = 1; r < rings.length; r++) {
+      const [scale, col, g] = rings[r]!;
+      const ring = Array.from({ length: segments }, (_, k) => b.vertex(pt(k, scale), up, col, MATERIAL.water, em(g)));
+      for (let k = 0; k < segments; k++) {
+        const k1 = (k + 1) % segments;
+        if (r === 1) b.tri(centre, ring[k1]!, ring[k]!);
+        else {
+          b.tri(prev[k]!, ring[k1]!, ring[k]!);
+          b.tri(prev[k]!, prev[k1]!, ring[k1]!);
+        }
+      }
+      prev = ring;
+    }
+    return b.build();
+  }
+
   /** Flat frozen pond sheet with a bright rim line (TUNIC-like water edge, in ice). */
   /** The frozen pond; `colors` turns it into open water (the tropical lagoon). */
   buildIce(segments = 64, colors?: { body: string; rim: string }): MeshData {

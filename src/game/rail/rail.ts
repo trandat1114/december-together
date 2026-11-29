@@ -5,6 +5,8 @@ export interface RailTrackSpec {
   points: readonly (readonly [number, number])[];
   closed: boolean;
   blocks?: number;
+  /** rail head height for an elevated line (a viaduct); otherwise the ground */
+  height?: number;
 }
 
 export interface RailStationSpec {
@@ -24,6 +26,8 @@ export interface TrainSpec {
   cars?: { mesh: number; length: number }[];
   /** gap between cars */
   gap?: number;
+  /** body tint (sRGB packed ABGR) for every car */
+  tint?: number;
 }
 
 /** Height of the rail head above the ground (railMesh.ts builds the track to this). */
@@ -47,6 +51,8 @@ interface TrainState {
   speed: number;
   dwell: number;
   waiting: number;
+  /** the station the train is standing at, if any */
+  stationId: string | null;
 }
 
 const EPSILON = 1e-5;
@@ -110,6 +116,30 @@ export class RailSystem {
     return count;
   }
 
+  /** The train standing at a station right now (doors open), or -1; and the seconds it will still stand there. */
+  dwellingAt(stationId: string): number {
+    return this.trains.findIndex((train) => train.stationId === stationId && train.dwell > 0.6);
+  }
+
+  dwellLeft(train: number): number {
+    return this.trains[train]?.dwell ?? 0;
+  }
+
+  /** Centres (x, z) of one train's cars; returns how many were written. */
+  trainCars(train: number, out: Float32Array): number {
+    const t = this.trains[train];
+    if (!t) return 0;
+    let n = 0;
+    for (const car of t.cars) {
+      if ((n + 1) * 2 > out.length) break;
+      const i = entityIndex(car.entity);
+      out[n * 2] = this.c.Transform.x[i]!;
+      out[n * 2 + 1] = this.c.Transform.z[i]!;
+      n += 1;
+    }
+    return n;
+  }
+
   blockOwners(trackId: string): readonly number[] {
     const blocks = this.tracks.find((track) => track.spec.id === trackId)?.blocks;
     return blocks ? Array.from(blocks) : [];
@@ -140,12 +170,12 @@ export class RailSystem {
     consist.forEach((car, k) => {
       const entity = this.world.create();
       addComponent(this.c.Transform, entity, { x: 0, y: 0, z: 0, rotY: 0, scale: 1 });
-      addComponent(this.c.Renderable, entity, { mesh: car.mesh, flags: 0b11, tint: 0xffffffff });
+      addComponent(this.c.Renderable, entity, { mesh: car.mesh, flags: 0b11, tint: spec.tint ?? 0xffffffff });
       if (k > 0) back += consist[k - 1]!.length / 2 + gap + car.length / 2;
       cars.push({ entity, length: car.length, back });
     });
     const start = spec.startT ?? ((index + 0.5) / Math.max(1, trainCount));
-    return { spec, entity: cars[0]!.entity, cars, track, distance: wrap(start * track.length, track.length), speed: 0, dwell: 0, waiting: 0 };
+    return { spec, entity: cars[0]!.entity, cars, track, distance: wrap(start * track.length, track.length), speed: 0, dwell: 0, waiting: 0, stationId: null };
   }
 
   /** Every car's x, z (for road traffic to keep clear of level crossings); returns the count written. */
@@ -200,6 +230,7 @@ export class RailSystem {
     if (train.dwell > 0) {
       train.dwell = Math.max(0, train.dwell - dt);
       train.speed = approach(train.speed, 0, 4 * dt);
+      if (train.dwell === 0) train.stationId = null;
       return;
     }
     if (blocked) {
@@ -219,6 +250,7 @@ export class RailSystem {
       train.distance = station.distance;
       train.dwell = Math.max(0, station.dwell);
       train.speed = 0;
+      train.stationId = station.id;
     } else train.distance = nextDistance;
   }
 
@@ -265,7 +297,7 @@ export class RailSystem {
       const index = entityIndex(car.entity);
       this.c.Transform.x[index] = x;
       this.c.Transform.z[index] = z;
-      this.c.Transform.y[index] = this.ground(x, z) + RAIL_TOP;
+      this.c.Transform.y[index] = (train.track.spec.height ?? this.ground(x, z)) + RAIL_TOP;
       this.c.Transform.rotY[index] = Math.atan2(f.x - r.x, f.z - r.z);
     }
   }

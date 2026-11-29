@@ -49,7 +49,28 @@ import {
 import { RIG, rigAmplitude, rigTint } from './rig';
 import { ROAD_Y, RoadNet, WALK_Y } from './roads';
 import { buildCrossingSigns, buildRailStation, buildRailTrack, buildTrainMesh, RAIL_ROUTE, RAIL_ROUTE_INNER, RAIL_STATION } from './rail/railMesh';
-import { buildForecourt, buildParkingLot, buildTunnelMountain, findPortals, insideMountain, type MountainSpec } from './worldV3';
+import { buildForecourt, buildParkingLot, buildTunnelMountain, findPortals, insideMountain, mountainHeight, type MountainSpec } from './worldV3';
+import {
+  BALLOON_PALETTES,
+  CABIN_TINTS,
+  FERRIS,
+  buildBalloon,
+  buildFerrisCabin,
+  buildFerrisFrame,
+  buildFerrisWheel,
+  buildLightTunnel,
+  buildLookoutTower,
+  buildReserveSign,
+  buildSandcastle,
+  buildTikiTorch,
+  buildTurtle,
+  ferrisCabinPivot,
+} from './landmarks';
+import { BALLOON_ROUTES, balloonPose } from './balloons';
+import { DECK_HALF, ISLAND_LINE, LINE_Y, PLATFORM_HALF, PLATFORM_TOP, PLATFORM_W, buildLineStation, buildViaduct, inLineStation, nearIslandLine } from './rail/islandLine';
+import type { CommuterStation } from './commuters';
+import { stringLights } from './meshKit';
+import { hexToRgb8 } from '../engine/renderer/meshBuilder';
 import { Terrain, type TerrainLayout } from './terrain';
 
 /**
@@ -96,7 +117,29 @@ for (const [road, isl, deg, r] of CROSSINGS) {
   const [x, z] = isl === 'main' ? polar(deg, r) : islandPolar(isl, deg, r);
   let best = R.samples[0]!;
   for (const p of R.samples) if (Math.hypot(p.x - x, p.z - z) < Math.hypot(best.x - x, best.z - z)) best = p;
-  NET.crossings.push({ road, s: best.s });
+  NET.crossings.push({ road, s: clearOfCorners(R, best.s) });
+}
+
+/**
+ * Slide a zebra along its road (the least distance either way) until both of its ends stand on real sidewalk, clear
+ * of a junction's curb-return asphalt (owner: wide junctions for long vehicles moved the corners out).
+ */
+function clearOfCorners(R: NonNullable<ReturnType<typeof NET.road>>, s0: number): number {
+  const off = R.half + R.spec.walk / 2;
+  const ok = (s: number): boolean => {
+    if (s < 0.5 || s > R.length - 0.5) return R.spec.closed;
+    const p = R.at(((s % R.length) + R.length) % R.length);
+    return [1, -1].every((side) => {
+      const x = p.x - p.tz * off * side;
+      const z = p.z + p.tx * off * side;
+      return !NET.onJunctionAsphalt(x, z) && !NET.onRoad(x, z, 0.1);
+    });
+  };
+  for (let d = 0; d <= 8; d += 0.35) {
+    if (ok(s0 + d)) return s0 + d;
+    if (ok(s0 - d)) return s0 - d;
+  }
+  return s0;
 }
 
 /** Road centre lines near an island (for terrain flattening). */
@@ -231,10 +274,27 @@ const EXTRA: Partial<Record<IslandKind, Partial<TerrainLayout>>> = {
 export const TERRAINS = Object.fromEntries(ISLANDS.map((spec) => [spec.id, new Terrain(islandLayout(spec, spec.id === 'main' ? [...linesNear(spec), [...RAIL_ROUTE], [...RAIL_ROUTE_INNER]] : linesNear(spec), EXTRA[spec.id] ?? {}))])) as Record<IslandKind, Terrain>;
 
 /** Distance from (x, z) to the nearer railway track centre line is under 1.1 + margin (keep things off the tracks). */
+/** Near the ground railway on the main island rim only (the Island Line viaduct is above it). */
+function nearGroundRail(x: number, z: number, margin: number): boolean {
+  const reach = 1.1 + margin;
+  if (Math.hypot(x, z) < 40) return false;
+  for (const route of [RAIL_ROUTE, RAIL_ROUTE_INNER]) {
+    for (let i = 0; i < route.length; i += 1) {
+      const a = route[i]!;
+      const b = route[(i + 1) % route.length]!;
+      if (Math.abs(a[0] - x) > reach + 3 && Math.abs(b[0] - x) > reach + 3) continue;
+      if (segDistance(x, z, a[0], a[1], b[0], b[1]) < reach) return true;
+    }
+  }
+  return false;
+}
+
 export function nearRail(x: number, z: number, margin: number): boolean {
   const reach = 1.1 + margin;
   const r = Math.hypot(x, z);
   if (r < 40) return false;
+  // nothing tall under the Island Line viaduct, and its stations' stairs stay clear
+  if (nearIslandLine(x, z, Math.min(4, 1.7 + margin)) || inLineStation(x, z, 0.3 + margin * 0.5)) return true;
   for (const route of [RAIL_ROUTE, RAIL_ROUTE_INNER]) {
     for (let i = 0; i < route.length; i += 1) {
       const a = route[i]!;
@@ -264,14 +324,14 @@ export function railCrossings(): [number, number, number, number, number][] {
       const q = S[i + 1]!;
       const mx = (p.x + q.x) / 2;
       const mz = (p.z + q.z) / 2;
-      if (!nearRail(mx, mz, -0.9)) continue;
+      if (!nearGroundRail(mx, mz, -0.9)) continue;
       if (out.some(([x, z]) => Math.hypot(x - mx, z - mz) < 4.5)) continue;
       // the middle of the double track along this road
       let sx = 0;
       let sz = 0;
       let n = 0;
       for (let k = Math.max(0, i - 12); k < Math.min(S.length, i + 12); k += 1) {
-        if (nearRail(S[k]!.x, S[k]!.z, -0.6)) {
+        if (nearGroundRail(S[k]!.x, S[k]!.z, -0.6)) {
           sx += S[k]!.x;
           sz += S[k]!.z;
           n += 1;
@@ -405,7 +465,7 @@ export class FirstSnowScene {
       const T = TERRAINS[spec.id];
       const big = spec.id === 'main';
       this.spawn(renderer.addMesh(T.buildMesh(big ? 150 : 48, big ? 340 : 120), `terrain-${spec.id}`), spec.cx, 0, spec.cz);
-      if (T.layout.pond) this.spawn(renderer.addMesh(spec.id === 'tropical' ? T.land.buildIce(64, { body: '#36AEBF', rim: '#A6ECE2' }) : T.land.buildIce(), `ice-${spec.id}`), spec.cx, 0, spec.cz);
+      if (T.layout.pond) this.spawn(renderer.addMesh(spec.id === 'tropical' ? T.land.buildLagoon() : T.land.buildIce(), `ice-${spec.id}`), spec.cx, 0, spec.cz);
       if (T.layout.mesas?.length) this.spawn(renderer.addMesh(T.land.buildCliffs(), `cliffs-${spec.id}`), spec.cx, 0, spec.cz);
       if (T.layout.paths.length) this.spawn(renderer.addMesh(T.buildPathStones(), `paths-${spec.id}`), spec.cx, 0, spec.cz);
     }
@@ -413,7 +473,9 @@ export class FirstSnowScene {
     const lanterns: [number, number, number][] = [];
     SPANS.forEach((e, i) => lanterns.push(...buildBridge(bb, e, 700 + i)));
     this.spawn(renderer.addMesh(bb.build(), 'bridges'), 0, 0, 0);
-    this.spawn(renderer.addMesh(NET.build((x, z) => this.onSpan(x, z)), 'roads'), 0, 0, 0);
+    const tropicIsl = islandById('tropical');
+    const inTropic = (x: number, z: number): boolean => Math.hypot(x - tropicIsl.cx, z - tropicIsl.cz) < tropicIsl.radius + 2;
+    this.spawn(renderer.addMesh(NET.build((x, z) => this.onSpan(x, z) || inTropic(x, z)), 'roads'), 0, 0, 0);
     // the railway: two tracks near the rim (rails flush where roads cross), the station, crossing signs
     const onRoad = (x: number, z: number): boolean => NET.onRoad(x, z, 0.35);
     this.spawn(renderer.addMesh(buildRailTrack(RAIL_ROUTE, true, onRoad), 'rail-track'), 0, 0, 0);
@@ -423,6 +485,7 @@ export class FirstSnowScene {
     this.keepouts.push({ x: RAIL_STATION.x, z: RAIL_STATION.z, r: 8.5 });
     this.spawn(renderer.addMesh(buildCrossingSigns(railCrossings()), 'rail-crossings'), 0, 0, 0);
     this.railTunnel();
+    this.islandLine();
     for (const [x, y, z] of lanterns) {
       const id = this.meshIds.get('lantern_a');
       if (id === undefined) continue;
@@ -467,8 +530,16 @@ export class FirstSnowScene {
     // no snow falls on the tropical island (its own climate)
     const tropic = islandById('tropical');
     weather.setClearZone(tropic.cx, tropic.cz, tropic.radius + 1, 6);
+    renderer.frame.setVec('climate', tropic.cx, tropic.cz, tropic.radius + 0.5, 5);
+    this.balloons();
     this.buildColliderGrid();
     this.batches = new InstanceBatches(this.world.capacity, 256);
+  }
+
+  /** Model bounds of a loaded asset (body sizes for traffic). */
+  meshBounds(id: string): { min: number[]; max: number[] } | undefined {
+    const b = this.meshes[id]?.bounds;
+    return b ? { min: [...b.min], max: [...b.max] } : undefined;
   }
 
   meshId(id: string): number | undefined {
@@ -1510,6 +1581,85 @@ export class FirstSnowScene {
       }
       lots++;
     }
+    // the island's signature: a Christmas Ferris wheel on the open ground, and a tunnel of light arches beside it
+    const wheel = this.ferrisWheel(F, x, z);
+    const tl = 8;
+    const nearWheel = wheel ? (px: number, pz: number): number => -Math.abs(Math.hypot(px - wheel[0], pz - wheel[1]) - 7) * 0.4 : undefined;
+    const nearBench = (px: number, pz: number): boolean => this.benchSpots.some(([bx, bz]) => Math.hypot(bx - px, bz - pz) < 1.2);
+    const tunnel = this.fitAround(F, [-tl / 2 - 0.4, tl / 2 + 0.4, -1.7, 1.7], F.outer + 2, F.outer + 13, nearBench, nearWheel, [0, 0.4, -0.4, 0.8, -0.8]);
+    if (tunnel) {
+      const [ux, uz, urot] = tunnel;
+      this.spawn(this.renderer.addMesh(buildLightTunnel(tl, 6), 'mall-light-tunnel'), ux, this.walkHeight(ux, uz), uz, urot);
+      this.footprints.push({ x: ux, z: uz, rot: urot, minX: -tl / 2 - 0.1, maxX: tl / 2 + 0.1, minZ: -1.45, maxZ: -1.15 });
+      this.footprints.push({ x: ux, z: uz, rot: urot, minX: -tl / 2 - 0.1, maxX: tl / 2 + 0.1, minZ: 1.15, maxZ: 1.45 });
+      for (const sx of [-1, 1]) {
+        const [ox, oz] = rotate(sx * tl * 0.3, 0, urot);
+        this.light(ux + ox, 1.8, uz + oz, 3.2, 0.9, 0.08, '#FFD08A');
+      }
+      this.islandSpots.mall!.tunnel = [ux, uz];
+    }
+  }
+
+  /**
+   * A Christmas Ferris wheel (landmarks.ts): the frame stands on a boarding deck, the wheel turns in the vertex shader
+   * (material class 13) and twelve cabins hang level from its cross-bars, moved here at the same angle each step.
+   * The axle is turned towards the camera so the wheel reads as a lit ring from the whole-world view.
+   */
+  private ferrisWheel(F: ReturnType<FirstSnowScene['ringFrame']>, mx: number, mz: number): [number, number] | null {
+    const scale = 0.92;
+    const ext: [number, number, number, number] = [-4.5 * scale, 4.5 * scale, -2.5 * scale, 2.6 * scale];
+    const turns = [-1.2, -0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9, 1.2, Math.PI];
+    // the open ground away from the mall and the roundabout, so the wheel neither hides the road nor crowds the doors
+    const open = (px: number, pz: number): number => Math.min(15, Math.hypot(px - mx, pz - mz)) * 0.35 + Math.min(11, Math.hypot(px - F.rx, pz - F.rz)) * 0.3;
+    const at = this.fitAround(F, ext, F.outer + 6, F.outer + 15, undefined, open, turns);
+    if (!at) return null;
+    const [x, z, rot] = at;
+    const y = this.walkHeight(x, z);
+    this.spawn(this.renderer.addMesh(buildFerrisFrame(), 'ferris-frame'), x, y, z, rot, scale);
+    this.spawn(this.renderer.addMesh(buildFerrisWheel(), 'ferris-wheel'), x, y + FERRIS.hubY * scale, z, rot, scale);
+    const cabinMesh = this.renderer.addMesh(buildFerrisCabin(), 'ferris-cabin');
+    const cabins = Array.from({ length: FERRIS.cabins }, (_, k) => this.spawn(cabinMesh, x, y, z, rot, scale, 0, 0, CABIN_TINTS[k % CABIN_TINTS.length]));
+    const c = Math.cos(rot);
+    const sn = Math.sin(rot);
+    const T = this.c.Transform;
+    const hang = (time: number): void => {
+      for (let k = 0; k < cabins.length; k++) {
+        const [px, py] = ferrisCabinPivot(k, time);
+        const i = entityIndex(cabins[k]!);
+        T.x[i] = x + c * px * scale;
+        T.y[i] = y + py * scale;
+        T.z[i] = z - sn * px * scale;
+      }
+    };
+    hang(0);
+    this.tickers.push((_dt, time) => hang(time));
+    this.footprints.push({ x, z, rot, minX: ext[0], maxX: ext[1], minZ: ext[2], maxZ: ext[3] });
+    this.keepouts.push({ x, z, r: 5.2 });
+    this.light(x, y + FERRIS.hubY * scale, z, 7.5, 1.3, 0);
+    this.light(x, y + 1.4, z, 4.8, 1.1, 0.05);
+    this.tall.push({ x, z, top: y + (FERRIS.hubY + FERRIS.radius + 1.6) * scale, r: 6 });
+    this.islandSpots.mall!.wheel = [x, z];
+    return [x, z];
+  }
+
+  /** Hot-air balloons drifting in wide loops over the archipelago, burners glowing (balloons.ts). */
+  private balloons(): void {
+    const meshes = BALLOON_PALETTES.map((p, k) => this.renderer.addMesh(buildBalloon(p), `balloon-${k}`));
+    const T = this.c.Transform;
+    const list = BALLOON_ROUTES.map((r, k) => {
+      const [x, y, z, rot] = balloonPose(r, 0);
+      return { r, e: this.spawn(meshes[k % meshes.length]!, x, y, z, rot, 0.85) };
+    });
+    this.tickers.push((_dt, time) => {
+      for (const b of list) {
+        const i = entityIndex(b.e);
+        const [x, y, z, rot] = balloonPose(b.r, time);
+        T.x[i] = x;
+        T.y[i] = y;
+        T.z[i] = z;
+        T.rotY[i] = rot;
+      }
+    });
   }
 
   /** World-v3 eco reserve: a mountain the island road tunnels through, forest round it and animals roaming. */
@@ -1521,9 +1671,9 @@ export class FirstSnowScene {
     const mcx = F.rx + F.ux * 6.4;
     const mcz = F.rz + F.uz * 6.4;
     const spec: MountainSpec = {
-      radius: 7.4,
-      wall: 3.0,
-      peaks: [[F.ux * 1.6, F.uz * 1.6, 6.8, 6.8], [F.ux * 0.5 + F.tx * 3.4, F.uz * 0.5 + F.tz * 3.4, 4.4, 4.4], [F.ux * 1.2 - F.tx * 3.2, F.uz * 1.2 - F.tz * 3.2, 4.2, 3.6]],
+      radius: 8.2,
+      wall: 3.4,
+      peaks: [[F.ux * 2.2, F.uz * 2.2, 7.6, 9.2], [F.ux * 0.6 + F.tx * 3.8, F.uz * 0.6 + F.tz * 3.8, 5.0, 5.6], [F.ux * 1.4 - F.tx * 3.6, F.uz * 1.4 - F.tz * 3.6, 4.8, 4.6]],
       portals: [],
       seed: 131,
     };
@@ -1557,6 +1707,36 @@ export class FirstSnowScene {
       }
     }
     this.wildlife(herd, free, I.cx, I.cz, I.radius - 2.5, 1312);
+    // pines climb the lower slopes of the mountain (never over a portal), so it reads as a wooded massif
+    const pines = ['pine_a', 'pine_b', 'spruce_a', 'pine_c'].map((id) => this.meshIds.get(id)).filter((v): v is number => v !== undefined);
+    const snowLine = spec.wall + Math.max(...spec.peaks.map((p) => p[3])) * 0.5;
+    const trnd = mulberry32(1317);
+    for (let k = 0, made = 0; k < 220 && made < 26 && pines.length; k++) {
+      const a = trnd() * Math.PI * 2;
+      const f = 0.32 + trnd() * 0.48;
+      const lx = Math.cos(a) * spec.radius * 0.84 * f;
+      const lz = Math.sin(a) * spec.radius * 0.84 * f;
+      if (spec.portals.some((p) => Math.hypot(lx - p.x, lz - p.z) < 3.2)) continue;
+      const h = mountainHeight(spec, lx, lz);
+      if (h > snowLine - 0.6 || h < spec.wall + 0.3) continue;
+      this.spawn(pines[Math.floor(trnd() * pines.length)]!, mcx + lx, h - 0.15, mcz + lz, trnd() * 6.28, (0.55 + trnd() * 0.3) * TREE_SCALE, 0.3, trnd(), foliageTint(trnd));
+      made++;
+    }
+    // a ranger lookout tower on open ground, lit at the top, and a carved reserve sign at the gate
+    const nearMountain = (px: number, pz: number): number => -Math.abs(Math.hypot(px - mcx, pz - mcz) - 12) * 0.3;
+    const tower = this.fitAround(F, [-1.5, 1.5, -1.5, 1.5], F.outer + 5, F.outer + 15, inMountain, nearMountain);
+    if (tower) {
+      const [tx, tz, trot] = tower;
+      const ty = this.walkHeight(tx, tz);
+      this.spawn(this.renderer.addMesh(buildLookoutTower(), 'eco-lookout'), tx, ty, tz, trot, 1);
+      this.footprints.push({ x: tx, z: tz, rot: trot, minX: -1.4, maxX: 1.4, minZ: -1.4, maxZ: 1.5 });
+      this.keepouts.push({ x: tx, z: tz, r: 2 });
+      this.light(tx, ty + 5.9, tz, 3.6, 1.2, 0.04);
+      this.tall.push({ x: tx, z: tz, top: ty + 7.3, r: 1.6 });
+      S.lookout = [tx, tz];
+    }
+    const signAt = this.fitAround(F, [-0.8, 0.8, -0.2, 0.3], F.outer + 0.6, F.outer + 3, inMountain);
+    if (signAt) this.spawn(this.renderer.addMesh(buildReserveSign(), 'eco-sign'), signAt[0], this.walkHeight(signAt[0], signAt[1]), signAt[1], signAt[2]);
   }
 
   /** Wild animals stroll between random spots, stop to graze or look about, and stroll on; rabbits hop. */
@@ -1664,6 +1844,7 @@ export class FirstSnowScene {
       parasols++;
     }
     // palms: a fringe round the lagoon and groves along the shore of the island
+    const palms: [number, number, number][] = [];
     for (let k = 0, made = 0; k < 120 && made < 26; k++) {
       let x: number;
       let z: number;
@@ -1681,7 +1862,8 @@ export class FirstSnowScene {
         z = I.cz + Math.sin(a) * d;
       }
       if (!sandFree(x, z, 0.7) || Math.hypot(x - F.rx, z - F.rz) < F.outer + 0.8) continue;
-      this.place(rnd() < 0.5 ? 'palm_a' : 'palm_b', x, z, rnd() * Math.PI * 2, 0.85 + rnd() * 0.35, 0.25, rnd());
+      const ps = 0.85 + rnd() * 0.35;
+      if (this.place(rnd() < 0.5 ? 'palm_a' : 'palm_b', x, z, rnd() * Math.PI * 2, ps, 0.25, rnd())) palms.push([x, z, ps]);
       this.keepouts.push({ x, z, r: 0.9 });
       made++;
     }
@@ -1691,7 +1873,113 @@ export class FirstSnowScene {
       const ez = Math.sin(a) * LAGOON.rz * 1.12;
       const x = lx + ex * c - ez * sn;
       const z = lz + ex * sn + ez * c;
-      if (this.islandAt(x, z, 1) && !NET.paved(x, z, 0.6)) this.place(k % 2 ? 'rock_b' : 'rock_a', x, z, rnd() * 6, 0.6 + rnd() * 0.4);
+      if (this.islandAt(x, z, 1) && !NET.paved(x, z, 0.6)) this.place(k % 2 ? 'palm_b' : 'palm_a', x, z, rnd() * 6, 0.7 + rnd() * 0.25, 0.25, rnd());
+    }
+    // a tall palm crowns the roundabout island
+    this.place('palm_a', F.rx, F.rz, 0.7, 1.25, 0.25, 0.4);
+    this.beachNight(lx, lz, c, sn, sandFree, palms);
+  }
+
+  /**
+   * A summer night on the tropical island: tiki torches ring the glowing lagoon, string lights hang between palms, a
+   * bonfire circle on the sand, a sandcastle, and sea turtles (some swimming at the surface, one resting on the beach).
+   */
+  private beachNight(lx: number, lz: number, c: number, sn: number, sandFree: (x: number, z: number, pad: number) => boolean, palms: [number, number, number][]): void {
+    const S = this.islandSpots.tropical!;
+    const rnd = mulberry32(1533);
+    const onEllipse = (a: number, fx: number, fz: number): [number, number] => {
+      const ex = Math.cos(a) * LAGOON.rx * fx;
+      const ez = Math.sin(a) * LAGOON.rz * fz;
+      return [lx + ex * c - ez * sn, lz + ex * sn + ez * c];
+    };
+    // torches round the lagoon, mostly on the camera side
+    const torch = this.renderer.addMesh(buildTikiTorch(), 'tiki-torch');
+    let torches = 0;
+    for (let k = 0; k < 18 && torches < 9; k++) {
+      const [x, z] = onEllipse(LAGOON.rot + (k / 18) * Math.PI * 2, 1.2, 1.3);
+      if (!sandFree(x, z, 0.4) || this.footprints.some((f) => inBox(f, x, z, 0.4))) continue;
+      const y = this.walkHeight(x, z);
+      this.spawn(torch, x, y, z, rnd() * 6, 1);
+      this.light(x, y + 2.1, z, 2.6, 1.1, 0.25, FIRE_HEX);
+      this.colliders.push({ x, z, r: 0.15 });
+      torches++;
+    }
+    // string lights between neighbouring palms (trunks at about 2.3 m)
+    const sb = new MeshBuilder();
+    const used = new Set<number>();
+    const bulbs = ['#FFE1A2', '#F6B85D', '#FF8F7A', '#9FE6B4', '#FFE1A2'].map(hexToRgb8);
+    let strands = 0;
+    for (let i = 0; i < palms.length && strands < 7; i++) {
+      if (used.has(i)) continue;
+      const [ax, az, as] = palms[i]!;
+      let best = -1;
+      let bestD = Infinity;
+      for (let j = 0; j < palms.length; j++) {
+        if (j === i || used.has(j)) continue;
+        const d = Math.hypot(palms[j]![0] - ax, palms[j]![1] - az);
+        if (d > 2.4 && d < 5.2 && d < bestD) {
+          best = j;
+          bestD = d;
+        }
+      }
+      if (best < 0) continue;
+      const [bx, bz, bs] = palms[best]!;
+      used.add(i);
+      used.add(best);
+      stringLights(sb, [ax, this.walkHeight(ax, az) + 2.2 * as, az], [bx, this.walkHeight(bx, bz) + 2.2 * bs, bz], 0.35, Math.round(bestD * 2.2), bulbs, hexToRgb8('#3A3A40'), 4.5, 0.085);
+      strands++;
+    }
+    if (strands) this.spawn(this.renderer.addMesh(sb.build(), 'tropical-string-lights'), 0, 0, 0);
+    // bonfire circle with log seats on open sand
+    const I = this.isl;
+    for (let k = 0; k < 40; k++) {
+      const a = rnd() * Math.PI * 2;
+      const d = (I.radius - 4) * (0.35 + rnd() * 0.55);
+      const x = I.cx + Math.cos(a) * d;
+      const z = I.cz + Math.sin(a) * d;
+      if (!sandFree(x, z, 1.6) || !this.rectFree(x, z, 0, -2.2, 2.2, -2.2, 2.2)) continue;
+      this.placeWithSockets('campfire_a', x, z, 0, 1, { lightRadius: 3.6, lightIntensity: 1.5, hex: FIRE_HEX, flicker: 0.3 }, 0);
+      for (let s = 0; s < 3; s++) {
+        const sa = 0.6 + s * 2.1;
+        const bx = x + Math.cos(sa) * 1.55;
+        const bz = z + Math.sin(sa) * 1.55;
+        this.place('logbench_a', bx, bz, facing(bx, bz, x, z), 0.9);
+      }
+      this.keepouts.push({ x, z, r: 2.4 });
+      S.bonfire = [x, z];
+      break;
+    }
+    // a sandcastle near the water's edge
+    const castle = this.renderer.addMesh(buildSandcastle(), 'sandcastle');
+    for (let k = 0; k < 24; k++) {
+      const [x, z] = onEllipse(rnd() * Math.PI * 2, 1.12 + rnd() * 0.12, 1.2 + rnd() * 0.15);
+      if (!sandFree(x, z, 0.3) || this.footprints.some((f) => inBox(f, x, z, 0.7))) continue;
+      this.spawn(castle, x, this.walkHeight(x, z) - 0.02, z, rnd() * 6, 0.9);
+      this.colliders.push({ x, z, r: 0.75 });
+      break;
+    }
+    // sea turtles: three glide round the lagoon at the surface, one rests on the sand
+    const turtle = this.renderer.addMesh(buildTurtle(), 'turtle');
+    const T = this.c.Transform;
+    const waterY = -LAGOON.depth + 0.16 - 0.2;
+    const swimmers = [0, 2.1, 4.2].map((ph, k) => ({ ph, f: 0.45 + k * 0.13, speed: (k % 2 ? -1 : 1) * (0.045 + k * 0.01), e: this.spawn(turtle, lx, waterY, lz, 0, 1.6) }));
+    this.tickers.push((_dt, time, reducedMotion) => {
+      for (const t of swimmers) {
+        const a = t.ph + time * t.speed * (reducedMotion ? 0.5 : 1);
+        const [x, z] = onEllipse(a, t.f, t.f);
+        const [nx, nz] = onEllipse(a + 0.05 * Math.sign(t.speed), t.f, t.f);
+        const i = entityIndex(t.e);
+        T.x[i] = x;
+        T.z[i] = z;
+        T.y[i] = waterY + Math.sin(time * 0.8 + t.ph) * 0.02;
+        T.rotY[i] = Math.atan2(nx - x, nz - z);
+      }
+    });
+    for (let k = 0; k < 20; k++) {
+      const [x, z] = onEllipse(rnd() * Math.PI * 2, 1.15, 1.25);
+      if (!sandFree(x, z, 0.3)) continue;
+      this.spawn(turtle, x, this.walkHeight(x, z), z, Math.atan2(lx - x, lz - z), 1.4);
+      break;
     }
   }
 
@@ -1733,6 +2021,56 @@ export class FirstSnowScene {
     spec.portals = findPortals(spec, line, true, 4.9, 2.5);
     this.spawn(this.renderer.addMesh(buildTunnelMountain(spec), 'rail-mountain'), cx, 0, cz, rot);
     this.keepouts.push({ x: cx, z: cz, r: spec.radius * (spec.stretch ?? 1) + 1.2 });
+  }
+
+  /** Island Line stations for the commuters (platform frame, stairs, linger spots near the foot). */
+  readonly lineStations: CommuterStation[] = [];
+
+  /**
+   * The Island Line (rail/islandLine.ts): the viaduct with its piers (colliders on the ground), the elevated track,
+   * and a station on each island with lit canopies and stairs; nothing is laid out under it afterwards (nearRail).
+   */
+  private islandLine(): void {
+    const ground = (x: number, z: number): number | null => (this.islandAt(x, z, 0.2) ? this.walkHeight(x, z) : null);
+    const clear = (x: number, z: number): boolean => !NET.paved(x, z, 0.45) && !NET.onJunctionAsphalt(x, z) && !this.onSpan(x, z, 1.5) && !nearGroundRail(x, z, 0.7) && !inLineStation(x, z, 0.5);
+    const { mesh, piers } = buildViaduct(ground, clear);
+    this.spawn(this.renderer.addMesh(mesh, 'island-line-viaduct'), 0, 0, 0);
+    for (const [x, z] of piers) this.colliders.push({ x, z, r: 0.55 });
+    this.spawn(this.renderer.addMesh(buildRailTrack(ISLAND_LINE.points as [number, number][], true), 'island-line-track'), 0, LINE_Y, 0);
+    const edge = DECK_HALF + PLATFORM_W;
+    for (const st of ISLAND_LINE.stations) {
+      const footY = this.walkHeight(st.foot[0], st.foot[1]);
+      const rot = Math.atan2(-st.tz, st.tx);
+      this.spawn(this.renderer.addMesh(buildLineStation(footY), `line-station-${st.island}`), st.x, LINE_Y, st.z, rot);
+      // canopy lamps and the lamp at the foot of the stairs
+      for (const u of [-3, 3]) this.light(st.x + st.tx * u + st.nx * (DECK_HALF + PLATFORM_W / 2), LINE_Y + 2.3, st.z + st.tz * u + st.nz * (DECK_HALF + PLATFORM_W / 2), 4.2, 1.1, 0.03);
+      this.light(st.foot[0], footY + 2.2, st.foot[1], 3, 0.9, 0.04);
+      // the stairs on the ground: walk round them; the landing stays clear
+      const su = PLATFORM_HALF - 0.8;
+      this.footprints.push({ x: st.x, z: st.z, rot, minX: su - 0.9, maxX: su + 0.9, minZ: edge - 0.3, maxZ: edge + 6.6 - 0.9 });
+      this.keepouts.push({ x: st.foot[0], z: st.foot[1], r: 2.4 });
+      // linger spots round the foot, each in a straight walkable line from it
+      const spots: [number, number][] = [];
+      for (let k = 0; k < 16 && spots.length < 4; k += 1) {
+        const a = (k / 16) * Math.PI * 2;
+        const d = 2.6 + (k % 3) * 1.6;
+        const x = st.foot[0] + Math.cos(a) * d;
+        const z = st.foot[1] + Math.sin(a) * d;
+        let ok = !!this.islandAt(x, z, 0.8);
+        for (let t = 0; ok && t <= 1; t += 0.08) {
+          const px = st.foot[0] + (x - st.foot[0]) * t;
+          const pz = st.foot[1] + (z - st.foot[1]) * t;
+          ok = !NET.paved(px, pz, 0.2) && !NET.onJunctionAsphalt(px, pz) && !inLineStation(px, pz, 0.1) && !piers.some(([qx, qz]) => Math.hypot(qx - px, qz - pz) < 0.8);
+        }
+        if (ok) spots.push([x, z]);
+      }
+      this.lineStations.push({
+        id: st.id, x: st.x, z: st.z, ux: st.tx, uz: st.tz, nx: st.nx, nz: st.nz, edge: DECK_HALF,
+        floorY: LINE_Y + PLATFORM_TOP, top: st.top, foot: st.foot, footY, spots: spots.length ? spots : [st.foot],
+      });
+      this.islandSpots[st.island] ??= {};
+      this.islandSpots[st.island]!.lineStation = st.foot;
+    }
   }
 
   /** A gravel path of flat stepping stones along a polyline (two staggered rows). */

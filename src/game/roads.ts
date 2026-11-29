@@ -235,6 +235,8 @@ export class RoadNet {
   private readonly dist: Float64Array;
 
   readonly junctions: Junction[] = [];
+  /** each corner's drawn asphalt outline and bounds (lazily, see cornerPolygon) */
+  private readonly cornerPolys = new Map<JunctionCorner, { poly: Float64Array; minX: number; maxX: number; minZ: number; maxZ: number }>();
 
   constructor(
     specs: RoadSpec[],
@@ -387,10 +389,11 @@ export class RoadNet {
     if (phi < 0.35 || phi > Math.PI - 0.15) return null;
     const walk = Math.max(B.spec.walk, M.spec.walk);
     if (walk <= 0) return null;
-    // acute corners of an oblique junction get a tighter fillet so the return stays short
-    const r = Math.max(walk * 0.6, Math.min(walk + 2.0, 3.8 * Math.tan(phi / 2)));
+    // wide curb returns (owner: long vehicles must not turn sharply); acute corners of an oblique junction get a
+    // tighter fillet so the return stays short
+    const r = Math.max(walk * 0.6, Math.min(walk + 3.5, 5.4 * Math.tan(phi / 2)));
     const tl = r / Math.tan(phi / 2);
-    if (tl > 6.5) return null;
+    if (tl > 8.5) return null;
     let bx = ubx + umx;
     let bz = ubz + umz;
     const bl = Math.hypot(bx, bz) || 1;
@@ -461,10 +464,19 @@ export class RoadNet {
   onJunctionAsphalt(x: number, z: number): boolean {
     for (const j of this.junctions) {
       for (const c of j.corners) {
-        const a = (x - c.cx) * c.ubx + (z - c.cz) * c.ubz;
-        const b = (x - c.cx) * c.umx + (z - c.cz) * c.umz;
-        if (a < -0.05 || b < -0.05 || a > c.tl + 0.2 || b > c.tl + 0.2) continue;
-        if (Math.hypot(x - c.ox, z - c.oz) > c.r - 0.05) return true;
+        const g = this.cornerPolygon(c);
+        if (x < g.minX || x > g.maxX || z < g.minZ || z > g.maxZ) continue;
+        // even-odd point in polygon
+        const P = g.poly;
+        let inside = false;
+        for (let i = 0, k = P.length - 2; i < P.length; k = i, i += 2) {
+          const xi = P[i]!;
+          const zi = P[i + 1]!;
+          const xk = P[k]!;
+          const zk = P[k + 1]!;
+          if (zi > z !== zk > z && x < ((xk - xi) * (z - zi)) / (zk - zi) + xi) inside = !inside;
+        }
+        if (inside) return true;
       }
     }
     return false;
@@ -667,10 +679,12 @@ export class RoadNet {
    * Curb return for one junction corner: filleted asphalt between the sharp corner and the arc, a curved curb and
    * a curved sidewalk band (with short lead-ins over the straight pavements so no gap shows), and an outer skirt.
    */
-  private buildCorner(b: MeshBuilder, c: JunctionCorner): void {
-    const yR = ROAD_Y + Math.max(c.arriving, c.main) * 0.002 + 0.003;
-    const yW = WALK_Y + Math.max(c.arriving, c.main) * 0.002 + 0.004;
-    // control point: where the two curb tangents (at the real tangent points) meet
+  /**
+   * The curb return of a junction corner: a quadratic Bezier from the tangent point on the arriving road's curb (b) to
+   * the one on the main road's curb (m), its control point where the two real curb tangents meet. The corner mesh and
+   * the asphalt test (onJunctionAsphalt) share it, so what looks like road is road.
+   */
+  private curbReturn(c: JunctionCorner): { kx: number; kz: number; P: (t: number) => [number, number] } {
     const ax = -c.tbx;
     const az = -c.tbz;
     const mx = -c.tmx;
@@ -687,11 +701,41 @@ export class RoadNet {
         kz = c.bz + az * t;
       }
     }
-    const segs = 12;
     const P = (t: number): [number, number] => {
       const u = 1 - t;
       return [u * u * c.bx + 2 * u * t * kx + t * t * c.mx, u * u * c.bz + 2 * u * t * kz + t * t * c.mz];
     };
+    return { kx, kz, P };
+  }
+
+  /** The corner's asphalt outline: the arriving curb from the sharp corner, the curb return, the main curb back. */
+  private cornerPolygon(c: JunctionCorner): { poly: Float64Array; minX: number; maxX: number; minZ: number; maxZ: number } {
+    const cached = this.cornerPolys.get(c);
+    if (cached) return cached;
+    const { P } = this.curbReturn(c);
+    const pts: number[] = [...c.bEdge];
+    for (let k = 1; k <= 16; k++) pts.push(...P(k / 16));
+    for (let k = c.mEdge.length - 4; k >= 0; k -= 2) pts.push(c.mEdge[k]!, c.mEdge[k + 1]!);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let k = 0; k < pts.length; k += 2) {
+      minX = Math.min(minX, pts[k]!);
+      maxX = Math.max(maxX, pts[k]!);
+      minZ = Math.min(minZ, pts[k + 1]!);
+      maxZ = Math.max(maxZ, pts[k + 1]!);
+    }
+    const out = { poly: Float64Array.from(pts), minX, maxX, minZ, maxZ };
+    this.cornerPolys.set(c, out);
+    return out;
+  }
+
+  private buildCorner(b: MeshBuilder, c: JunctionCorner): void {
+    const yR = ROAD_Y + Math.max(c.arriving, c.main) * 0.002 + 0.003;
+    const yW = WALK_Y + Math.max(c.arriving, c.main) * 0.002 + 0.004;
+    const { kx, kz, P } = this.curbReturn(c);
+    const segs = 12;
     const curve = Array.from({ length: segs + 1 }, (_, k) => {
       const t = k / segs;
       const [x, z] = P(t);

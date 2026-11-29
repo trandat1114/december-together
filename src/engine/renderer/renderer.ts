@@ -177,7 +177,8 @@ export class Renderer {
       layout: device.createPipelineLayout({ bindGroupLayouts: [skyBGL] }),
       vertex: { module: skyModule, entryPoint: 'vs' },
       fragment: { module: skyModule, entryPoint: 'fs', targets: [{ format: HDR }] },
-      depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'always' },
+      // drawn after the opaque meshes at the far plane: only pixels nothing covers run the (aurora) sky shader
+      depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'less-equal' },
       multisample: { count: this.sampleCount },
     });
     this.skyBindGroup = device.createBindGroup({ layout: skyBGL, entries: [{ binding: 0, resource: { buffer: this.frameBuffer } }] });
@@ -414,12 +415,12 @@ export class Renderer {
       depthStencilAttachment: { view: t.msaaDepth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' },
       timestampWrites: tw?.timestampWrites('main', 'both'),
     });
-    mp.setPipeline(this.skyPipeline);
-    mp.setBindGroup(0, this.skyBindGroup);
-    mp.draw(3);
     mp.setPipeline(this.meshPipeline);
     mp.setBindGroup(0, this.mainBindGroup);
     this.drawMeshes(mp, true);
+    mp.setPipeline(this.skyPipeline);
+    mp.setBindGroup(0, this.skyBindGroup);
+    mp.draw(3);
     for (const c of this.contributors) c.draw(mp);
     mp.end();
 

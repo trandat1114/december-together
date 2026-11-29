@@ -33,6 +33,11 @@ interface Bike {
   /** seconds stopped behind a car; then the bike goes round it for a moment (no car/bike stand-off) */
   wait: number;
   ghost: number;
+  /** what it stopped for last (diagnostics): 0 nothing, 1 car, 2 person, 3 bike */
+  held: number;
+  /** seconds held by someone standing in the way, then seconds edging round them */
+  peopleWait: number;
+  edge: number;
 }
 
 const SADDLE_Y = 0.535;
@@ -73,7 +78,7 @@ export class Bicycles {
       this.riders.push(rider);
       if (passenger) this.passengers.push(passenger);
       const total = cum[n]!;
-      const b: Bike = { spec, bike, rider, passenger, cum, total, s: total * spec.startT, v: spec.speed, heading: 0, crank: 0, bellCooldown: 2, x: 0, z: 0, wait: 0, ghost: 0 };
+      const b: Bike = { spec, bike, rider, passenger, cum, total, s: total * spec.startT, v: spec.speed, heading: 0, crank: 0, bellCooldown: 2, x: 0, z: 0, wait: 0, ghost: 0, held: 0, peopleWait: 0, edge: 0 };
       this.locate(b);
       b.heading = this.tangent(b);
       this.bikes.push(b);
@@ -82,6 +87,11 @@ export class Bicycles {
   }
 
   /** Bike positions (x, z) for cars to give way to. */
+  /** Diagnostics: x, z, speed and what each bike is holding back for (0 none, 1 car, 2 person, 3 bike). */
+  debug(): number[][] {
+    return this.bikes.map((b) => [Math.round(b.x * 10) / 10, Math.round(b.z * 10) / 10, Math.round(b.v * 100) / 100, b.held, Math.round(b.ghost * 10) / 10]);
+  }
+
   positions(out: Float32Array): number {
     let n = 0;
     for (const b of this.bikes) {
@@ -107,7 +117,8 @@ export class Bicycles {
           const dz = xs[i * 2 + 1]! - b.z;
           const along = dx * fx + dz * fz;
           const lateral = Math.abs(-dx * fz + dz * fx);
-          if (along > 0.3 && along < 4 && lateral < 0.75) {
+          // people only when on the carriageway in front of the wheel (someone waiting at the kerb is 0.6 m out)
+          if (along > 0.3 && along < 4 && lateral < (isPerson ? 0.5 : 0.75)) {
             ahead = Math.min(ahead, along);
             if (isPerson) person = Math.min(person, along);
             else carAhead = Math.min(carAhead, along);
@@ -116,7 +127,16 @@ export class Bicycles {
       };
       if (b.ghost > 0) b.ghost -= dt;
       else scan(cars, carCount, false);
-      scan(people, peopleCount, true);
+      // after ringing for a moment the rider edges round someone standing in the way (people never step aside)
+      if (b.edge > 0) b.edge -= dt;
+      else scan(people, peopleCount, true);
+      if (b.v < 0.05 && person < 1.3) {
+        b.peopleWait += dt;
+        if (b.peopleWait > 2.5) {
+          b.edge = 2.5;
+          b.peopleWait = 0;
+        }
+      } else b.peopleWait = 0;
       if (b.v < 0.05 && carAhead < 3) {
         b.wait += dt;
         if (b.wait > 3) {
@@ -131,6 +151,7 @@ export class Bicycles {
         const along = dx * fx + dz * fz;
         if (along > 0.3 && along < 3 && Math.abs(-dx * fz + dz * fx) < 0.6) ahead = Math.min(ahead, along);
       }
+      b.held = ahead >= 3.2 ? 0 : ahead === carAhead ? 1 : ahead === person ? 2 : 3;
       const cruise = b.spec.speed * (reducedMotion ? 0.7 : 1);
       const target = ahead < 1.1 ? 0 : ahead < 3.2 ? cruise * ((ahead - 1.1) / 2.1) : cruise;
       b.v += Math.max(-2.2 * dt, Math.min(0.9 * dt, target - b.v));

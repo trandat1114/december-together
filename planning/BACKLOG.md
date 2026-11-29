@@ -26,6 +26,8 @@ Status as of 2026-11-27 (evidence: [REPORT-2026-11-27.md](REPORT-2026-11-27.md))
 | DT-18 | P1 Claude | DT-13 | Public community feasibility gate only: verified costs, moderation and privacy; default local; implement only after owner approval |
 | DT-19 | P0 release gate / Claude | DT-13; completed P1 selected for release | Build/typecheck/tests, licenses, HTTPS Pages subpath, actual hardware smoke, screenshots, known limitations; owner approves release |
 | DT-20 | P1 Codex + Claude | DT-13 | 3D camera rotation (45° snap, optional free rotate, Q/E/R, right-drag, twist, compass) per [DT-20-camera-rotate.md](DT-20-camera-rotate.md); content audit for all view directions; owner approves ART_BIBLE §2 change first |
+| DT-23 | P1 Claude | DT-21 | Traffic v3, people on sidewalks, wide junctions, Island Line with stations and commuters per [REPORT-2026-11-29.md](REPORT-2026-11-29.md); owner review |
+| DT-22 | P1 Claude | DT-21 | Signature landmark and night-light identity per island (aurora, balloons, Ferris wheel, bioluminescent lagoon, rebuilt eco massif) per [REPORT-2026-11-29.md](REPORT-2026-11-29.md); owner art review |
 | DT-21 | P1 / recovery checkpoint | owner scope approval | World-v3 scaffolding, directed traffic first pass, fixed-block double rail loop, three new procedural islands, local evidence; complete passing-loop/tunnel/long-duration traffic probe and owner review |
 
 ## Target windows

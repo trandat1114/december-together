@@ -1,4 +1,6 @@
+import { fbm } from '../engine/math/random';
 import { MATERIAL, MeshBuilder, hexToRgb8, type MeshData, type Rgb8 } from '../engine/renderer/meshBuilder';
+import { face, hash, obox, quad, type V3 } from './meshKit';
 
 /**
  * World v3 procedural pieces that must fit the road network exactly (the Blender assets cover the rest):
@@ -16,44 +18,6 @@ const ASPHALT = hexToRgb8('#4A4C5E');
 const ASPHALT_EDGE = hexToRgb8('#8E8CA0');
 const PAINT = hexToRgb8('#E8E6EE');
 const TILE: Rgb8[] = [hexToRgb8('#B6B2C4'), hexToRgb8('#ABA7BA'), hexToRgb8('#BEBACB')];
-
-type V3 = readonly number[];
-
-/** A triangle whose normal is turned towards `hint` (no back-face culling in the renderer, but lighting needs it). */
-function face(b: MeshBuilder, p0: V3, p1: V3, p2: V3, color: Rgb8, cls: number, hint: V3): void {
-  const ux = p1[0]! - p0[0]!, uy = p1[1]! - p0[1]!, uz = p1[2]! - p0[2]!;
-  const vx = p2[0]! - p0[0]!, vy = p2[1]! - p0[1]!, vz = p2[2]! - p0[2]!;
-  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-  if (nx * hint[0]! + ny * hint[1]! + nz * hint[2]! >= 0) b.flatTri(p0, p1, p2, color, cls);
-  else b.flatTri(p0, p2, p1, color, cls);
-}
-
-function quad(b: MeshBuilder, a: V3, c: V3, d: V3, e: V3, color: Rgb8, cls: number, hint: V3): void {
-  face(b, a, c, d, color, cls, hint);
-  face(b, a, d, e, color, cls, hint);
-}
-
-/** An oriented box: centre (x, z), long axis (tx, tz), half length hl, half width hw, from y0 to y1. */
-function obox(b: MeshBuilder, x: number, z: number, tx: number, tz: number, hl: number, hw: number, y0: number, y1: number, top: Rgb8, side: Rgb8, cls: number): void {
-  const nx = -tz;
-  const nz = tx;
-  const P = (u: number, v: number, y: number): number[] => [x + tx * u + nx * v, y, z + tz * u + nz * v];
-  const c = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]] as const;
-  quad(b, P(c[0][0], c[0][1], y1), P(c[1][0], c[1][1], y1), P(c[2][0], c[2][1], y1), P(c[3][0], c[3][1], y1), top, cls, [0, 1, 0]);
-  for (let k = 0; k < 4; k += 1) {
-    const [u0, v0] = c[k]!;
-    const [u1, v1] = c[(k + 1) % 4]!;
-    const mu = (u0 + u1) / 2;
-    const mv = (v0 + v1) / 2;
-    const hint = [tx * mu + nx * mv, 0, tz * mu + nz * mv];
-    quad(b, P(u0, v0, y0), P(u1, v1, y0), P(u1, v1, y1), P(u0, v0, y1), side, cls, hint);
-  }
-}
-
-function hash(n: number): number {
-  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return s - Math.floor(s);
-}
 
 export interface TunnelPortal {
   /** where the carriageway (or track) centre meets the cliff, local to the mountain centre */
@@ -117,71 +81,123 @@ export function findPortals(spec: MountainSpec, pts: readonly (readonly [number,
   return out;
 }
 
+/** Height of the mountain's upper surface at a local point (stretched frame), without the cliff. */
+export function mountainHeight(spec: MountainSpec, x: number, z: number): number {
+  let h = spec.wall + 0.35;
+  for (const [px, pz, pr, ph] of spec.peaks) {
+    const d = Math.hypot(x - px, z - pz) / pr;
+    if (d >= 1) continue;
+    // ridged noise breaks each peak into crags and gullies
+    const ridge = 1 - Math.abs(fbm(x * 0.42 + px, z * 0.42 + pz, spec.seed + 3, 3));
+    h = Math.max(h, spec.wall + ph * (1 - d) ** 1.45 * (0.78 + 0.32 * ridge));
+  }
+  return h + fbm(x * 0.8, z * 0.8, spec.seed + 11, 2) * 0.35;
+}
+
+/** Highest surface point (local), e.g. for a summit beacon. */
+export function mountainSummit(spec: MountainSpec): [number, number, number] {
+  let best: [number, number, number] = [0, mountainHeight(spec, 0, 0), 0];
+  for (const [px, pz, pr] of spec.peaks) {
+    for (let k = 0; k < 25; k += 1) {
+      const x = px + (hash(spec.seed + k) - 0.5) * pr * 0.4;
+      const z = pz + (hash(spec.seed * 3 + k) - 0.5) * pr * 0.4;
+      const y = mountainHeight(spec, x, z);
+      if (y > best[1]) best = [x, y, z];
+    }
+  }
+  return best;
+}
+
 /**
- * A mountain a road (or the railway) runs through: a steep faceted cliff ring, a craggy multi-peak top with snow
- * above the snow line, and at each portal a stone headwall with a dark arched opening facing out along the road.
- * Whatever runs inside is hidden by the rock, so vehicles vanish into one portal and come out of the other.
+ * A mountain a road (or the railway) runs through: a leaning, broken cliff band, then craggy ridged peaks meshed as
+ * evenly sized facets (rings with fewer points towards the top, zipped together, so no star of slivers at the
+ * summit), rock coloured by slope, snow on high ground and flat ledges, and at each portal a stone headwall with a
+ * dark arched opening facing out along the road. Whatever runs inside is hidden by the rock.
  */
 export function buildTunnelMountain(spec: MountainSpec): MeshData {
   const b = new MeshBuilder();
-  const N = 28;
+  const N = 40;
   const st = spec.stretch ?? 1;
   const rimR = (a: number): number => mountainRim(spec, a);
-  const base: [number, number][] = Array.from({ length: N }, (_, i) => {
-    const a = (i / N) * Math.PI * 2;
-    const r = rimR(a);
-    return [Math.cos(a) * r * st, Math.sin(a) * r];
-  });
-  // cliff: leans in a little, with a broken top edge
-  const topK = 0.86;
-  const topY = (i: number): number => spec.wall * (0.85 + 0.3 * hash(spec.seed + i));
+  const outline = (a: number, k: number): [number, number] => [Math.cos(a) * rimR(a) * st * k, Math.sin(a) * rimR(a) * k];
+  const topK = 0.84;
+  const midK = 0.95;
+  const topY = (i: number): number => spec.wall * (0.72 + 0.5 * hash(spec.seed + i * 1.7));
+  // cliff in two leaning bands with a broken top edge; facets grouped in pairs for big readable planes
   for (let i = 0; i < N; i += 1) {
     const j = (i + 1) % N;
-    const [x0, z0] = base[i]!;
-    const [x1, z1] = base[j]!;
+    const a0 = (i / N) * Math.PI * 2;
+    const a1 = (j / N) * Math.PI * 2;
+    const [x0, z0] = outline(a0, 1);
+    const [x1, z1] = outline(a1, 1);
+    const [m0x, m0z] = outline(a0, midK);
+    const [m1x, m1z] = outline(a1, midK);
+    const [t0x, t0z] = outline(a0, topK);
+    const [t1x, t1z] = outline(a1, topK);
     const out = [(x0 + x1) / 2, 0, (z0 + z1) / 2];
-    quad(b, [x0, -0.25, z0], [x1, -0.25, z1], [x1 * topK, topY(j), z1 * topK], [x0 * topK, topY(i), z0 * topK], CLIFF[i % CLIFF.length]!, MATERIAL.stone, out);
+    const my0 = topY(i) * 0.48;
+    const my1 = topY(j) * 0.48;
+    const shade = CLIFF[Math.floor(i / 2) % CLIFF.length]!;
+    quad(b, [x0, -0.25, z0], [x1, -0.25, z1], [m1x, my1, m1z], [m0x, my0, m0z], shade, MATERIAL.stone, out);
+    quad(b, [m0x, my0, m0z], [m1x, my1, m1z], [t1x, topY(j), t1z], [t0x, topY(i), t0z], ROCK[(Math.floor(i / 2) + 1) % ROCK.length]!, MATERIAL.stone, out);
   }
-  // the top: a polar grid from the cliff top to the centre, heights from the peaks
-  const height = (x: number, z: number, fallback: number): number => {
-    let h = fallback;
-    for (const [px, pz, pr, ph] of spec.peaks) {
-      const d = Math.hypot(x - px, z - pz) / pr;
-      if (d < 1) h = Math.max(h, spec.wall + ph * (1 - d) ** 1.25);
-    }
-    return h;
-  };
-  const rings = 6;
-  const grid: number[][][] = [];
-  for (let k = 0; k <= rings; k += 1) {
-    const t = 1 - k / rings;
-    const row: number[][] = [];
-    for (let i = 0; i < N; i += 1) {
-      const [bx, bz] = base[i]!;
-      const x = bx * topK * t;
-      const z = bz * topK * t;
-      const jitter = k > 0 && k < rings ? (hash(spec.seed * 7 + k * 31 + i) - 0.5) * 0.5 : 0;
-      const y = k === 0 ? topY(i) : height(x, z, spec.wall + 0.6 * k) + jitter;
-      row.push([x, y, z]);
-    }
-    grid.push(row);
-  }
-  const snowLine = spec.wall + Math.max(...spec.peaks.map((p) => p[3])) * 0.55;
+  // the upper surface: rings from the cliff top inwards, each with fewer points, zipped into even facets
+  const rings = 11;
+  const ring: { pts: number[][]; ang: number[] }[] = [];
   for (let k = 0; k < rings; k += 1) {
-    for (let i = 0; i < N; i += 1) {
-      const j = (i + 1) % N;
-      const a = grid[k]![i]!;
-      const c = grid[k]![j]!;
-      const d = grid[k + 1]![j]!;
-      const e = grid[k + 1]![i]!;
-      for (const tri of [[a, c, d], [a, d, e]] as V3[][]) {
-        const my = (tri[0]![1]! + tri[1]![1]! + tri[2]![1]!) / 3;
-        const snowy = my > snowLine || (my > snowLine - 1.2 && hash(i * 13 + k) > 0.5);
-        const color = snowy ? (hash(i + k * 5) > 0.5 ? SNOW : SNOW_SHADE) : ROCK[(i + k * 3) % ROCK.length]!;
-        face(b, tri[0]!, tri[1]!, tri[2]!, color, snowy ? MATERIAL.snow : MATERIAL.stone, [0, 1, 0]);
+    const t = 1 - k / rings;
+    const n = k === 0 ? N : Math.max(6, Math.round(N * t * 0.92));
+    const off = k === 0 ? 0 : hash(spec.seed * 5 + k) * ((Math.PI * 2) / n) * 0.9;
+    const pts: number[][] = [];
+    const ang: number[] = [];
+    for (let i = 0; i < n; i += 1) {
+      const a = off + (i / n) * Math.PI * 2;
+      if (k === 0) {
+        const [x, z] = outline(a, topK);
+        pts.push([x, topY(i), z]);
+      } else {
+        const tj = t * (1 + (hash(spec.seed * 7 + k * 31 + i) - 0.5) * 0.12);
+        const [x, z] = outline(a, topK * tj);
+        pts.push([x, mountainHeight(spec, x, z), z]);
+      }
+      ang.push(a);
+    }
+    ring.push({ pts, ang });
+  }
+  const snowLine = spec.wall + Math.max(...spec.peaks.map((p) => p[3])) * 0.5;
+  const facet = (p0: V3, p1: V3, p2: V3, seed: number): void => {
+    const ux = p1[0]! - p0[0]!, uy = p1[1]! - p0[1]!, uz = p1[2]! - p0[2]!;
+    const vx = p2[0]! - p0[0]!, vy = p2[1]! - p0[1]!, vz = p2[2]! - p0[2]!;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const up = Math.abs(ny) / (Math.hypot(nx, ny, nz) || 1);
+    const my = (p0[1]! + p1[1]! + p2[1]!) / 3;
+    const n = fbm(p0[0]! * 0.7, p0[2]! * 0.7, spec.seed + 23, 2);
+    const snowy = (my > snowLine + n * 1.4 && up > 0.4) || (up > 0.86 && my > spec.wall + 0.9);
+    const color = snowy ? (up > 0.72 ? SNOW : SNOW_SHADE) : up < 0.5 ? CLIFF[Math.floor(hash(seed) * CLIFF.length)]! : ROCK[Math.floor(hash(seed + 0.5) * ROCK.length)]!;
+    face(b, p0, p1, p2, color, snowy ? MATERIAL.snow : MATERIAL.stone, [0, 1, 0]);
+  };
+  for (let k = 0; k < rings - 1; k += 1) {
+    const A = ring[k]!;
+    const B = ring[k + 1]!;
+    const nA = A.pts.length;
+    const nB = B.pts.length;
+    const angA = (i: number): number => (i < nA ? A.ang[i]! : A.ang[i - nA]! + Math.PI * 2);
+    const angB = (j: number): number => (j < nB ? B.ang[j]! : B.ang[j - nB]! + Math.PI * 2);
+    let i = 0;
+    let j = 0;
+    while (i < nA || j < nB) {
+      if (j >= nB || (i < nA && angA(i + 1) <= angB(j + 1))) {
+        facet(A.pts[i % nA]!, A.pts[(i + 1) % nA]!, B.pts[j % nB]!, k * 101 + i);
+        i += 1;
+      } else {
+        facet(A.pts[i % nA]!, B.pts[(j + 1) % nB]!, B.pts[j % nB]!, k * 101 + j + 50);
+        j += 1;
       }
     }
   }
+  const last = ring[rings - 1]!.pts;
+  const apex = [0, mountainHeight(spec, 0, 0), 0];
+  for (let i = 0; i < last.length; i += 1) facet(last[i]!, last[(i + 1) % last.length]!, apex, 900 + i);
   // portals: a stone headwall standing proud of the cliff, an arch ring and a dark opening
   for (const p of spec.portals) {
     const len = Math.hypot(p.dx, p.dz) || 1;
@@ -193,8 +209,8 @@ export function buildTunnelMountain(spec: MountainSpec): MeshData {
     const cx = p.x - dx * 0.45;
     const cz = p.z - dz * 0.45;
     const hw = p.width / 2;
-    const wallW = hw + 1.1;
-    const wallH = Math.max(p.height + 1.0, spec.wall * 0.95);
+    const wallW = hw + 0.55;
+    const wallH = p.height + 0.75;
     const out = [-dx, 0, -dz];
     const P = (u: number, y: number, back = 0): number[] => [cx + ax * u + dx * back, y, cz + az * u + dz * back];
     // headwall with the opening cut out: left jamb, right jamb, lintel band (arched in steps)
@@ -214,9 +230,26 @@ export function buildTunnelMountain(spec: MountainSpec): MeshData {
     // jamb returns into the rock, the coping on top and a little snow
     for (const sgn of [-1, 1]) {
       quad(b, P(sgn * hw, 0, 0), P(sgn * hw, 0, 1.4), P(sgn * hw, p.height - 0.9, 1.4), P(sgn * hw, p.height - 0.9, 0), PORTAL_DARK, MATERIAL.stone, [ax * -sgn, 0, az * -sgn]);
-      quad(b, P(sgn * wallW, -0.1, 0), P(sgn * wallW, -0.1, 1.6), P(sgn * wallW, wallH, 1.6), P(sgn * wallW, wallH, 0), PORTAL_DARK, MATERIAL.stone, [ax * sgn, 0, az * sgn]);
+      quad(b, P(sgn * wallW, -0.1, 0), P(sgn * wallW, -0.1, 1.1), P(sgn * wallW, wallH, 1.1), P(sgn * wallW, wallH, 0), PORTAL_DARK, MATERIAL.stone, [ax * sgn, 0, az * sgn]);
+      // a rock shoulder leaning on each side of the headwall, so it sits in the mountain rather than on it
+      quad(b, P(sgn * wallW, -0.1, 0.1), P(sgn * (wallW + 1.3), -0.1, 1.2), P(sgn * (wallW + 0.5), wallH * 0.8, 1.3), P(sgn * wallW, wallH, 0.4), CLIFF[1]!, MATERIAL.stone, [ax * sgn - dx * 0.6, 0.4, az * sgn - dz * 0.6]);
     }
-    quad(b, P(-wallW - 0.1, wallH, -0.15), P(wallW + 0.1, wallH, -0.15), P(wallW + 0.1, wallH, 1.6), P(-wallW - 0.1, wallH, 1.6), SNOW, MATERIAL.snow, [0, 1, 0]);
+    quad(b, P(-wallW - 0.1, wallH, -0.15), P(wallW + 0.1, wallH, -0.15), P(wallW + 0.1, wallH, 1.1), P(-wallW - 0.1, wallH, 1.1), SNOW, MATERIAL.snow, [0, 1, 0]);
+    // a rock buttress from the headwall's back edge up into the slope, so the portal is cut into the mountain
+    const apexL = P(-hw * 0.4, 0, 4.2);
+    const apexR = P(hw * 0.4, 0, 4.2);
+    const ya = Math.max(wallH + 0.6, mountainHeight(spec, (apexL[0]! + apexR[0]!) / 2, (apexL[2]! + apexR[2]!) / 2) - 0.2);
+    apexL[1] = ya;
+    apexR[1] = ya;
+    const backL = P(-wallW, wallH, 1.1);
+    const backR = P(wallW, wallH, 1.1);
+    const footL = P(-(wallW + 1.3), -0.1, 1.2);
+    const footR = P(wallW + 1.3, -0.1, 1.2);
+    quad(b, backL, backR, apexR, apexL, ROCK[2]!, MATERIAL.stone, [-dx, 1.2, -dz]);
+    face(b, backL, apexL, footL, CLIFF[0]!, MATERIAL.stone, [-ax - dx * 0.5, 0.5, -az - dz * 0.5]);
+    face(b, backR, footR, apexR, CLIFF[2]!, MATERIAL.stone, [ax - dx * 0.5, 0.5, az - dz * 0.5]);
+    face(b, footL, apexL, P(-(wallW + 0.8), -0.1, 4.6), CLIFF[1]!, MATERIAL.stone, [-ax, 0.3, -az]);
+    face(b, footR, P(wallW + 0.8, -0.1, 4.6), apexR, CLIFF[1]!, MATERIAL.stone, [ax, 0.3, az]);
     quad(b, P(-wallW - 0.1, wallH - 0.18, -0.15), P(wallW + 0.1, wallH - 0.18, -0.15), P(wallW + 0.1, wallH, -0.15), P(-wallW - 0.1, wallH, -0.15), PORTAL_DARK, MATERIAL.stone, out);
   }
   return b.build();
