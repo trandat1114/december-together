@@ -10,10 +10,13 @@
     <style>
       @font-face { font-family: 'Nunito'; src: url('/fonts/nunito-latin-600-normal.woff2') format('woff2'); font-weight: 600; font-style: normal; font-display: swap; }
       @font-face { font-family: 'Fraunces'; src: url('/fonts/fraunces-latin-600-normal.woff2') format('woff2'); font-weight: 600; font-style: normal; font-display: swap; }
-      html, body { margin: 0; height: 100%; background: #182336; overflow: hidden; }
-      #gpu { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; outline: none; }
+      html, body { margin: 0; min-height: 100%; background: #182336; overflow: hidden; }
+      :fullscreen { background: #182336; }
+      #gpu { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; touch-action: none; outline: none; }
       /* Pre-GPU fallback only: shown when WebGPU is unavailable or the device fails. */
-      #fallback { position: fixed; inset: 0; display: none; place-items: center; padding: 24px;
+      #fallback { position: fixed; inset: 0; display: none; place-items: center; box-sizing: border-box;
+        padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        overflow: auto;
         color: #F4E9D6; font: 16px/1.5 'Nunito', system-ui, sans-serif; text-align: center; z-index: 40; }
       #fallback.show { display: grid; pointer-events: auto; }
       .fallback-card { position: relative; z-index: 1; width: min(560px, 100%); padding: 32px; box-sizing: border-box; border: 1px solid rgba(186, 148, 89, .55);
@@ -38,7 +41,8 @@
       .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
       /* The boot screen is intentionally HTML: it appears before WebGPU and can describe real asset progress. */
-      #loading-screen { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; box-sizing: border-box;
+      #loading-screen { position: fixed; inset: 0; display: grid; place-items: center; box-sizing: border-box;
+        padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
         color: #F4E9D6; background: #182336; font-family: 'Nunito', system-ui, sans-serif; text-align: center; z-index: 30;
         opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .45s ease, visibility 0s linear 0s; }
       #loading-screen[data-state='ready'], #loading-screen[data-state='hidden'] { opacity: 0; visibility: hidden; pointer-events: none;
@@ -59,8 +63,17 @@
       .loading-progress-fill { width: var(--loading-progress, 0%); height: 100%; border-radius: inherit; background: #BA9459; transition: width .25s ease; }
       .loading-detail { margin: 22px 0 0; color: rgba(244, 233, 214, .52); font-size: 12px; }
       @media (max-width: 480px) {
-        #loading-screen { padding: 16px; }
+        .fallback-card { padding: 24px 18px; }
+        #fallback h1 { font-size: 22px; }
+        .fallback-actions { flex-direction: column; }
+        .fallback-actions button { width: 100%; min-height: 48px; }
         .loading-card { padding: 34px 22px 28px; }
+      }
+      @media (max-height: 560px) and (orientation: landscape) {
+        .fallback-card { padding: 18px 22px; }
+        #fallback h1 { font-size: 21px; }
+        .fallback-actions { margin-top: 14px; }
+        #fallback-help { margin-top: 14px; }
       }
       @media (prefers-reduced-motion: reduce) {
         #loading-screen, #loading-screen[data-state='ready'], #loading-screen[data-state='hidden'], .loading-progress-fill { transition: none; }

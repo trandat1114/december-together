@@ -29,6 +29,16 @@ interface HudWidget extends LayoutWidget {
   value: string | number | boolean;
 }
 
+type FullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitFullscreenEnabled?: boolean;
+  webkitExitFullscreen?: () => Promise<void> | void;
+};
+
+type FullscreenElement = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+};
+
 const PALETTE = {
   nightDeep: [0.094, 0.137, 0.212, 1] as UiColor,
   nightBlue: [0.188, 0.271, 0.376, 1] as UiColor,
@@ -131,6 +141,8 @@ export class Hud implements OverlayContributor {
     canvas.addEventListener('pointerup', this.onPointerUp);
     canvas.addEventListener('pointercancel', this.onPointerCancel);
     window.addEventListener('keydown', this.onKeyDown);
+    document.addEventListener('fullscreenchange', this.onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', this.onFullscreenChange as EventListener);
     this.rebuild();
   }
 
@@ -174,6 +186,8 @@ export class Hud implements OverlayContributor {
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointercancel', this.onPointerCancel);
     window.removeEventListener('keydown', this.onKeyDown);
+    document.removeEventListener('fullscreenchange', this.onFullscreenChange);
+    document.removeEventListener('webkitfullscreenchange', this.onFullscreenChange as EventListener);
     await this.audio.dispose();
   }
 
@@ -182,7 +196,7 @@ export class Hud implements OverlayContributor {
     while (this.bridgeHost.firstChild) this.bridgeHost.removeChild(this.bridgeHost.firstChild);
     const buttons = [
       ['sound', 'Sound'], ['snow', 'Snow intensity'], ['settings', 'Settings'], ['ambient', 'Ambient mode'],
-      ['reduced-motion', 'Reduced motion'], ['snow-intensity', 'Snow intensity'], ['weather', 'Weather'], ['music-track', 'Music'],
+      ['fullscreen', 'Fullscreen'], ['reduced-motion', 'Reduced motion'], ['snow-intensity', 'Snow intensity'], ['weather', 'Weather'], ['music-track', 'Music'],
       ['close-settings', 'Close settings'], ['ambient-recover', 'Restore HUD'],
     ] as const;
     for (const [id, label] of buttons) {
@@ -259,6 +273,10 @@ export class Hud implements OverlayContributor {
     this.rebuild();
   };
 
+  private onFullscreenChange = (): void => {
+    this.rebuild();
+  };
+
   private onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') {
       if (this.settings.ambient) this.setAmbient(false);
@@ -328,6 +346,9 @@ export class Hud implements OverlayContributor {
       case 'ambient-recover':
         this.setAmbient(false);
         break;
+      case 'fullscreen':
+        void this.toggleFullscreen();
+        break;
       case 'reduced-motion':
         this.setReducedMotion(!this.settings.reducedMotion);
         break;
@@ -347,6 +368,36 @@ export class Hud implements OverlayContributor {
         this.rebuild();
         break;
       }
+    }
+  }
+
+  private fullscreenElement(): Element | null {
+    const doc = document as FullscreenDocument;
+    return document.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+  }
+
+  private fullscreenSupported(): boolean {
+    const doc = document as FullscreenDocument;
+    const root = document.documentElement as FullscreenElement;
+    return Boolean(document.fullscreenEnabled || doc.webkitFullscreenEnabled || root.requestFullscreen || root.webkitRequestFullscreen);
+  }
+
+  private async toggleFullscreen(): Promise<void> {
+    if (!this.fullscreenSupported()) return;
+    const doc = document as FullscreenDocument;
+    try {
+      if (this.fullscreenElement()) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else await doc.webkitExitFullscreen?.();
+        return;
+      }
+      const root = document.documentElement as FullscreenElement;
+      if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' });
+      else await root.webkitRequestFullscreen?.();
+    } catch {
+      // Fullscreen can be rejected by browser policy or an interrupted gesture.
+    } finally {
+      this.rebuild();
     }
   }
 
@@ -477,6 +528,7 @@ export class Hud implements OverlayContributor {
         { id: 'snow', label: `Snow: ${SNOW_LABELS[this.settings.snowPreset]}`, width: 132, value: this.settings.snowPreset },
         { id: 'settings', label: this.settingsOpen ? 'Settings open' : 'Settings', width: 112, value: this.settingsOpen ? 'open' : 'closed' },
         { id: 'ambient', label: 'Ambient', width: 100, value: 'off' },
+        { id: 'fullscreen', label: this.fullscreenElement() ? 'Exit fullscreen' : 'Fullscreen', width: 132, value: this.fullscreenElement() ? 'on' : 'off' },
       ] as const;
       const compact = width < 620;
       const columns = compact ? 2 : buttonSpecs.length;
@@ -497,7 +549,7 @@ export class Hud implements OverlayContributor {
           ? { x: clusterX + 10 + column * (compactButtonWidth + CONTROL_GAP), y: clusterTop + 8 + row * (CONTROL_HEIGHT + CONTROL_GAP), w: compactButtonWidth, h: CONTROL_HEIGHT }
           : { x: desktopX, y: clusterTop + 8, w: spec.width, h: CONTROL_HEIGHT };
         const active = (spec.id === 'settings' && this.settingsOpen) || this.hoveredId === spec.id || this.pressedId === spec.id;
-        const widget: HudWidget = { id: spec.id, label: spec.label, kind: 'button', value: spec.value, rect, visible: true, enabled: true, focusable: true, order: index };
+         const widget: HudWidget = { id: spec.id, label: spec.label, kind: 'button', value: spec.value, rect, visible: true, enabled: spec.id !== 'fullscreen' || this.fullscreenSupported(), focusable: true, order: index };
         widgets.push(widget);
         addRect(rect, active ? PALETTE.cranberry : PALETTE.nightBlue, active ? PALETTE.ink : alpha(PALETTE.brass, 0.72), 14, 1, 5, 0.12);
         addText(spec.label, rect.x + rect.w / 2, rect.y + 30, 'body', 15, PALETTE.ink, 'center');
@@ -510,7 +562,7 @@ export class Hud implements OverlayContributor {
         desktopX += spec.width + CONTROL_GAP;
       }
 
-      if (this.settingsOpen) this.drawSettings(width, clusterTop, widgets, addRect, addText, addFocus);
+      if (this.settingsOpen) this.drawSettings(width, height, clusterTop, widgets, addRect, addText, addFocus);
     }
 
     if (this.settings.ambient) {
@@ -532,6 +584,7 @@ export class Hud implements OverlayContributor {
 
   private drawSettings(
     width: number,
+    height: number,
     controlsTop: number,
     widgets: HudWidget[],
     addRect: (rect: UiRect, fill: UiColor, border?: UiColor, radius?: number, borderWidth?: number, shadowBlur?: number, shadowAlpha?: number) => void,
@@ -539,9 +592,10 @@ export class Hud implements OverlayContributor {
     addFocus: (rect: UiRect, radius?: number) => void,
   ): void {
     const panelWidth = Math.min(360, width - PAGE_MARGIN * 2);
-    const panelHeight = 516;
+    const short = height < 560;
+    const panelHeight = short ? Math.min(420, Math.max(360, height - 24)) : 516;
     const panelX = width - PAGE_MARGIN - panelWidth;
-    const panelY = Math.max(80, controlsTop - panelHeight);
+    const panelY = short ? Math.max(12, height - panelHeight - 12) : Math.max(80, controlsTop - panelHeight);
     this.settingsPanel = { x: panelX, y: panelY, w: panelWidth, h: panelHeight };
     addRect(this.settingsPanel, alpha(PALETTE.nightDeep, 0.97), alpha(PALETTE.brass, 0.85), 16, 1, 14, 0.28);
     addText('Settings', panelX + 26, panelY + 40, 'title', 25, PALETTE.ink);
@@ -560,10 +614,13 @@ export class Hud implements OverlayContributor {
       addRect({ x: track.x + track.w * value - 7, y: track.y - 6, w: 18, h: 18 }, PALETTE.ink, PALETTE.brass, 9, 1);
       if (this.focusedId === id) addFocus(rect, 9);
     };
-    slider('music-volume', 'Music volume', this.settings.musicVolume, panelY + 104, 10);
-    slider('ambience-volume', 'Ambience volume', this.settings.ambienceVolume, panelY + 158, 11);
+    const offsets = short
+      ? { music: 86, ambience: 132, reduced: 184, snow: 228, weather: 272, track: 316, close: 360 }
+      : { music: 104, ambience: 158, reduced: 216, snow: 270, weather: 324, track: 378, close: 452 };
+    slider('music-volume', 'Music volume', this.settings.musicVolume, panelY + offsets.music, 10);
+    slider('ambience-volume', 'Ambience volume', this.settings.ambienceVolume, panelY + offsets.ambience, 11);
 
-    const toggleRect = { x: panelX + 24, y: panelY + 216, w: panelWidth - 48, h: 44 };
+    const toggleRect = { x: panelX + 24, y: panelY + offsets.reduced, w: panelWidth - 48, h: 44 };
     widgets.push({ id: 'reduced-motion', label: 'Reduced motion', kind: 'button', value: this.settings.reducedMotion, rect: toggleRect, visible: true, enabled: true, focusable: true, order: 12 });
     addText('Reduced motion', toggleRect.x, toggleRect.y + 28, 'body', 15, PALETTE.ink);
     addText(this.settings.reducedMotion ? 'On' : 'Off', toggleRect.x + toggleRect.w, toggleRect.y + 28, 'body', 15, PALETTE.quiet, 'right');
@@ -571,7 +628,7 @@ export class Hud implements OverlayContributor {
     addRect({ x: toggleRect.x + toggleRect.w - (this.settings.reducedMotion ? 29 : 50), y: toggleRect.y + 14, w: 14, h: 14 }, PALETTE.ink, undefined, 7);
     if (this.focusedId === 'reduced-motion') addFocus(toggleRect, 9);
 
-    const snowRect = { x: panelX + 24, y: panelY + 270, w: panelWidth - 48, h: 44 };
+    const snowRect = { x: panelX + 24, y: panelY + offsets.snow, w: panelWidth - 48, h: 44 };
     widgets.push({ id: 'snow-intensity', label: 'Snow intensity', kind: 'button', value: this.settings.snowPreset, rect: snowRect, visible: true, enabled: true, focusable: true, order: 13 });
     addText('Snow intensity', snowRect.x, snowRect.y + 28, 'body', 15, PALETTE.ink);
     addText(SNOW_LABELS[this.settings.snowPreset], snowRect.x + snowRect.w, snowRect.y + 28, 'body', 15, PALETTE.quiet, 'right');
@@ -584,11 +641,11 @@ export class Hud implements OverlayContributor {
       addText(value, rect.x + rect.w, rect.y + 28, 'body', 15, PALETTE.quiet, 'right');
       if (this.focusedId === id) addFocus(rect, 9);
     };
-    row('weather', 'Weather', WEATHER_LABELS[this.settings.weather], panelY + 324, 14);
+    row('weather', 'Weather', WEATHER_LABELS[this.settings.weather], panelY + offsets.weather, 14);
     const track = this.settings.music === 'all' ? 'All carols' : (this.audio.music.pieceList.find((p) => p.id === this.settings.music)?.title ?? 'All carols');
-    row('music-track', 'Music', track, panelY + 378, 15);
+    row('music-track', 'Music', track, panelY + offsets.track, 15);
 
-    const closeRect = { x: panelX + panelWidth - 120, y: panelY + 452, w: 96, h: 44 };
+    const closeRect = { x: panelX + panelWidth - 120, y: panelY + offsets.close, w: 96, h: 44 };
     widgets.push({ id: 'close-settings', label: 'Close settings', kind: 'button', value: 'close', rect: closeRect, visible: true, enabled: true, focusable: true, order: 16 });
     addRect(closeRect, PALETTE.cranberry, PALETTE.ink, 12, 1);
     addText('Close', closeRect.x + closeRect.w / 2, closeRect.y + 28, 'body', 15, PALETTE.ink, 'center');

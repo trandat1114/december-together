@@ -72,6 +72,13 @@ let recoveries = 0;
 
 function fallbackSteps(): string[] {
   const ua = navigator.userAgent;
+  if (/Android|iPhone|iPad|iPod/i.test(ua)) {
+    return [
+      'Cập nhật trình duyệt và hệ điều hành lên phiên bản mới nhất.',
+      'Tắt chế độ tiết kiệm pin nếu trình duyệt đang hạn chế tăng tốc đồ họa.',
+      'Mở lại trang bằng Chrome, Edge hoặc Safari có hỗ trợ WebGPU rồi bấm “Đã bật rồi — thử lại”.',
+    ];
+  }
   if (/Edg\//i.test(ua)) {
     return [
       'Mở menu ⋯ → Settings → System and performance.',
