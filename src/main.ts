@@ -14,6 +14,7 @@ import { SNOW_PRESETS } from './engine/effects/particles';
 import { installLife } from './game/life';
 import { updateNameTags, type TagLabel } from './game/nameTags';
 import { createHud, type UiTestBridge } from './game/ui/hud';
+import { createLoadingScreen } from './engine/ui/loading';
 
 interface DevBridge {
   ready: boolean;
@@ -60,6 +61,7 @@ interface DevBridge {
 }
 const bridge: DevBridge = { ready: false, boots: 0 };
 (window as unknown as { __dt: DevBridge }).__dt = bridge;
+const loading = createLoadingScreen();
 
 /** Audio lives outside the GPU session so music keeps playing across a device recovery. */
 const audio = createAudio();
@@ -67,6 +69,7 @@ const MAX_DEVICE_RECOVERIES = 1;
 let recoveries = 0;
 
 function showFallback(message: string): void {
+  loading.hide();
   const msg = document.getElementById('fallback-msg');
   if (msg) msg.textContent = message;
   document.getElementById('fallback')?.classList.add('show');
@@ -75,10 +78,12 @@ function showFallback(message: string): void {
 type LostHandler = (message: string, dispose: () => void) => void;
 
 async function boot(onLost: LostHandler): Promise<void> {
+  loading.update(0.04, 'Preparing the winter sky');
   const params = new URLSearchParams(location.search);
   const noUi = import.meta.env.DEV && params.has('noui'); // evidence renders without UI (ART_BIBLE §8)
   const canvas = document.getElementById('gpu') as HTMLCanvasElement;
   const gpu = await initGpu(canvas);
+  loading.update(0.14, 'Preparing the winter sky');
   const renderer = new Renderer(gpu);
   const profiler = new Profiler();
   const gpuTimer = new GpuTimer(gpu.device, gpu.adapter.timestampQuery);
@@ -90,15 +95,21 @@ async function boot(onLost: LostHandler): Promise<void> {
   const reducedMotionPreference = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const devUiBridge = import.meta.env.DEV ? (bridge.ui = { widgets: [], ambient: false }) : undefined;
   const hud = await createHud(renderer, canvas, weather, audio, reducedMotionPreference, devUiBridge);
+  loading.update(0.29, 'Setting the village controls');
   if (!noUi) renderer.addOverlay(hud);
   const onPageHide = (e: PageTransitionEvent): void => {
     if (!e.persisted) void hud.dispose(); // keep the HUD alive for back/forward-cache restores
   };
   window.addEventListener('pagehide', onPageHide);
 
-  const assets = await loadAssets(SCENE_ASSETS);
+  const assets = await loadAssets(SCENE_ASSETS, (loaded, total) => {
+    const ratio = total === 0 ? 1 : loaded / total;
+    loading.update(0.29 + ratio * 0.53, total === 0 ? 'Loading village assets' : `Loading village assets · ${loaded}/${total}`);
+  });
+  loading.update(0.86, 'Building the village paths');
   const scene = new FirstSnowScene(renderer, weather, assets.meshes);
   const life = installLife(scene);
+  loading.update(0.92, 'Waking the village');
   // archipelago: pan across all islands, zoom far out to see the whole world
   camera.bounds = { minX: -135, maxX: 135, minZ: -135, maxZ: 135 };
   camera.minZoom = 0.07;
@@ -369,11 +380,13 @@ async function boot(onLost: LostHandler): Promise<void> {
   bridge.ready = true;
   bridge.adapter = gpu.adapter;
   bridge.assetErrors = assets.errors;
+  loading.complete();
 }
 
 /** Start (or restart after a device loss, at most MAX_DEVICE_RECOVERIES times). */
 function start(): void {
   bridge.ready = false;
+  loading.show(recoveries > 0 ? 'Rebuilding the winter village' : 'Preparing the winter village');
   boot((message, dispose) => {
     dispose();
     bridge.ready = false;
