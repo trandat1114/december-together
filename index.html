@@ -15,9 +15,25 @@
       /* Pre-GPU fallback only: shown when WebGPU is unavailable or the device fails. */
       #fallback { position: fixed; inset: 0; display: none; place-items: center; padding: 24px;
         color: #F4E9D6; font: 16px/1.5 'Nunito', system-ui, sans-serif; text-align: center; z-index: 40; }
-      #fallback.show { display: grid; }
-      #fallback h1 { font: 600 24px/1.1 'Fraunces', Georgia, serif; margin: 0 0 8px; }
+      #fallback.show { display: grid; pointer-events: auto; }
+      .fallback-card { position: relative; z-index: 1; width: min(560px, 100%); padding: 32px; box-sizing: border-box; border: 1px solid rgba(186, 148, 89, .55);
+        border-radius: 24px; background: rgba(24, 35, 54, .94); box-shadow: 0 18px 60px rgba(0, 0, 0, .28); pointer-events: auto; }
+      #fallback h1 { font: 600 24px/1.1 'Fraunces', Georgia, serif; margin: 0 0 8px; color: #FFE1A2; }
       #fallback p { max-width: 520px; margin: 0 auto; opacity: .85; }
+      .fallback-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 24px; }
+      .fallback-actions button { border: 1px solid #BA9459; border-radius: 999px; padding: 11px 16px; color: #182336;
+        background: #FFE1A2; font: 600 14px/1 'Nunito', system-ui, sans-serif; cursor: pointer; touch-action: manipulation; }
+      .fallback-actions button.secondary { color: #F4E9D6; background: #2F4560; }
+      .fallback-actions button:hover { filter: brightness(1.08); }
+      .fallback-actions button:active { transform: translateY(1px); filter: brightness(.96); }
+      .fallback-actions button:focus-visible { outline: 3px solid #F4E9D6; outline-offset: 3px; }
+      .fallback-actions button:disabled { cursor: wait; opacity: .65; }
+      #fallback-help { margin-top: 22px; padding: 16px 18px; border: 1px solid rgba(186, 148, 89, .35); border-radius: 14px;
+        background: rgba(47, 69, 96, .5); text-align: left; }
+      #fallback-help[hidden] { display: none; }
+      #fallback-help h2 { margin: 0 0 8px; color: #FFE1A2; font-size: 16px; }
+      #fallback-help ol { margin: 0; padding-left: 22px; color: rgba(244, 233, 214, .86); font-size: 14px; }
+      #fallback-help li + li { margin-top: 5px; }
       /* Nonvisual accessibility bridge: semantic controls mirrored from the canvas UI. */
       .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -66,7 +82,20 @@
         <p class="loading-detail">Gathering lights, snow and friendly faces.</p>
       </div>
     </div>
-    <div id="fallback" role="alert"><div><h1>December Together needs WebGPU</h1><p id="fallback-msg"></p></div></div>
+    <div id="fallback" role="alert" aria-live="assertive">
+      <div class="fallback-card">
+        <h1>Hãy bật tăng tốc phần cứng (GPU)</h1>
+        <p id="fallback-msg"></p>
+        <div class="fallback-actions">
+          <button id="fallback-enable" type="button" aria-expanded="false" aria-controls="fallback-help">Cách bật GPU</button>
+          <button id="fallback-retry" class="secondary" type="button">Đã bật rồi — thử lại</button>
+        </div>
+        <div id="fallback-help" hidden>
+          <h2>Các bước bật GPU</h2>
+          <ol id="fallback-steps"></ol>
+        </div>
+      </div>
+    </div>
     <div id="a11y" class="sr"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -15,6 +15,7 @@ import { installLife } from './game/life';
 import { updateNameTags, type TagLabel } from './game/nameTags';
 import { createHud, type UiTestBridge } from './game/ui/hud';
 import { createLoadingScreen } from './engine/ui/loading';
+import { registerServiceWorker } from './engine/ui/serviceWorker';
 
 interface DevBridge {
   ready: boolean;
@@ -62,11 +63,69 @@ interface DevBridge {
 const bridge: DevBridge = { ready: false, boots: 0 };
 (window as unknown as { __dt: DevBridge }).__dt = bridge;
 const loading = createLoadingScreen();
+registerServiceWorker();
 
 /** Audio lives outside the GPU session so music keeps playing across a device recovery. */
 const audio = createAudio();
 const MAX_DEVICE_RECOVERIES = 1;
 let recoveries = 0;
+
+function fallbackSteps(): string[] {
+  const ua = navigator.userAgent;
+  if (/Edg\//i.test(ua)) {
+    return [
+      'Mở menu ⋯ → Settings → System and performance.',
+      'Bật “Use graphics acceleration when available”.',
+      'Bấm Restart để khởi động lại Edge, sau đó mở lại game.',
+    ];
+  }
+  if (/Chrome\//i.test(ua)) {
+    return [
+      'Mở menu ⋮ → Settings → System.',
+      'Bật “Use graphics acceleration when available”.',
+      'Bấm Relaunch để khởi động lại Chrome, sau đó mở lại game.',
+    ];
+  }
+  if (/Firefox\//i.test(ua)) {
+    return [
+      'Mở Settings → General → Performance.',
+      'Bật “Use hardware acceleration when available”.',
+      'Khởi động lại Firefox, sau đó mở lại game.',
+    ];
+  }
+  return [
+    'Mở phần Settings/Preferences của trình duyệt.',
+    'Bật Hardware acceleration hoặc Graphics acceleration.',
+    'Khởi động lại trình duyệt rồi mở lại game.',
+  ];
+}
+
+function installFallbackActions(): void {
+  const enable = document.getElementById('fallback-enable');
+  const retry = document.getElementById('fallback-retry');
+  const help = document.getElementById('fallback-help');
+  const steps = document.getElementById('fallback-steps');
+  if (!(enable instanceof HTMLButtonElement) || !(retry instanceof HTMLButtonElement) || !(help instanceof HTMLElement) || !(steps instanceof HTMLOListElement)) return;
+
+  steps.replaceChildren(...fallbackSteps().map((step) => {
+    const item = document.createElement('li');
+    item.textContent = step;
+    return item;
+  }));
+  enable.addEventListener('click', () => {
+    help.hidden = !help.hidden;
+    enable.setAttribute('aria-expanded', String(!help.hidden));
+    if (!help.hidden) steps.querySelector('li')?.scrollIntoView({ block: 'nearest' });
+  });
+  enable.setAttribute('aria-expanded', 'false');
+  retry.addEventListener('click', () => {
+    retry.disabled = true;
+    retry.textContent = 'Đang thử lại…';
+    window.location.reload();
+  });
+}
+
+installFallbackActions();
 
 function showFallback(message: string): void {
   loading.hide();

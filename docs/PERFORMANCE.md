@@ -1,6 +1,12 @@
 # December Benchmark — evidence, not promises
 Separate benchmark app or path `#/benchmark` under Pages. Default game never auto-starts stress tests. Opt-in with clear workload, duration, progress, Stop/Escape; increase gradually with bounds based on adapter limits and measured budgets. Stop on device loss, validation errors, memory cap, sustained poor responsiveness, user cancellation or hidden tab. Do not override browser safety settings or attempt to crash browser. Avoid unbounded allocation or queueing. Resource cleanup and normal mode recovery must be tested.
 
+## Web cache strategy
+
+Production registers `public/sw.js` under the Vite base path. The service worker uses network-first for HTML so a new deployment is picked up, and cache-first for hashed JavaScript/CSS, fonts and runtime GLB assets so repeat visits avoid downloading the same files. The first visit still downloads and parses the scene; the benefit appears on later visits and while returning offline. Development does not register the worker, preventing stale local files from masking source changes.
+
+The cache version in `public/sw.js` is bumped when the cache contract or asset format changes. Old versioned caches are deleted during activation. GitHub Pages remains a static host, so service-worker caching is the reliable layer here; it does not replace server-side HTTP cache headers.
+
 | Suite | Proposed sweep (cap per adapter) |
 |---|---|
 | Sprites | 1k, 10k, 100k, 500k, 1M |
