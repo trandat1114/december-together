@@ -11,6 +11,7 @@ struct SimParams {
   fgCenter: vec4f,  // foreground volume centre, w = foreground start index
   counts: vec4f,    // x total snow, y smoke per emitter, z emitter count, w reduced motion (0/1)
   emitters: array<vec4f, 8>,
+  clear: vec4f,     // a snowless climate zone (world v3 tropical island): x, z, radius, soft edge (radius 0 = none)
 };
 
 @group(0) @binding(0) var<uniform> F: Frame;
@@ -128,6 +129,7 @@ fn warm_at(w: vec3f) -> vec3f {
   let seed = p.vel.w;
   a *= 0.55 + 0.45 * seed;
   if (fg) { a *= 0.45; }
+  if (S.clear.z > 0.0) { a *= smoothstep(S.clear.z, S.clear.z + S.clear.w, length(p.pos.xz - S.clear.xy)); }
   let moon = F.moonColor.rgb * F.moonDir.w * 0.35 + F.skyAmb.rgb * 0.9;
   let base = vec3f(0.86, 0.91, 1.0) * moon + vec3f(0.12, 0.14, 0.18);
   let lit = base + warm_at(p.pos.xyz) * 0.9;

@@ -1,6 +1,6 @@
 /** CPU mirror of the WGSL `Frame` uniform block (shaders/common.wgsl). */
 export const MAX_LIGHTS = 32;
-export const FRAME_FLOATS = 80 + MAX_LIGHTS * 8; // 320 bytes of header + 32 bytes per light
+export const FRAME_FLOATS = 88 + MAX_LIGHTS * 8; // 352 bytes of header + 32 bytes per light
 export const FRAME_BYTES = FRAME_FLOATS * 4;
 
 const O = {
@@ -18,7 +18,9 @@ const O = {
   viewport: 68,
   focus: 72,
   wind: 76,
-  lights: 80,
+  climate: 80,
+  aurora: 84,
+  lights: 88,
 } as const;
 
 export interface PointLight {

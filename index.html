@@ -8,21 +8,107 @@
     <title>December Together</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <style>
-      html, body { margin: 0; height: 100%; background: #182336; overflow: hidden; }
-      #gpu { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; outline: none; }
+      @font-face { font-family: 'Nunito'; src: url('/fonts/nunito-latin-600-normal.woff2') format('woff2'); font-weight: 600; font-style: normal; font-display: swap; }
+      @font-face { font-family: 'Fraunces'; src: url('/fonts/fraunces-latin-600-normal.woff2') format('woff2'); font-weight: 600; font-style: normal; font-display: swap; }
+      html, body { margin: 0; min-height: 100%; background: #182336; overflow: hidden; }
+      :fullscreen { background: #182336; }
+      #gpu { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; touch-action: none; outline: none; }
       /* Pre-GPU fallback only: shown when WebGPU is unavailable or the device fails. */
-      #fallback { position: fixed; inset: 0; display: none; place-items: center; padding: 24px;
-        color: #F4E9D6; font: 16px/1.5 system-ui, sans-serif; text-align: center; }
-      #fallback.show { display: grid; }
-      #fallback h1 { font-size: 24px; margin: 0 0 8px; font-weight: 600; }
+      #fallback { position: fixed; inset: 0; display: none; place-items: center; box-sizing: border-box;
+        padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        overflow: auto;
+        color: #F4E9D6; font: 16px/1.5 'Nunito', system-ui, sans-serif; text-align: center; z-index: 40; }
+      #fallback.show { display: grid; pointer-events: auto; }
+      .fallback-card { position: relative; z-index: 1; width: min(560px, 100%); padding: 32px; box-sizing: border-box; border: 1px solid rgba(186, 148, 89, .55);
+        border-radius: 24px; background: rgba(24, 35, 54, .94); box-shadow: 0 18px 60px rgba(0, 0, 0, .28); pointer-events: auto; }
+      #fallback h1 { font: 600 24px/1.1 'Fraunces', Georgia, serif; margin: 0 0 8px; color: #FFE1A2; }
       #fallback p { max-width: 520px; margin: 0 auto; opacity: .85; }
+      .fallback-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 24px; }
+      .fallback-actions button { border: 1px solid #BA9459; border-radius: 999px; padding: 11px 16px; color: #182336;
+        background: #FFE1A2; font: 600 14px/1 'Nunito', system-ui, sans-serif; cursor: pointer; touch-action: manipulation; }
+      .fallback-actions button.secondary { color: #F4E9D6; background: #2F4560; }
+      .fallback-actions button:hover { filter: brightness(1.08); }
+      .fallback-actions button:active { transform: translateY(1px); filter: brightness(.96); }
+      .fallback-actions button:focus-visible { outline: 3px solid #F4E9D6; outline-offset: 3px; }
+      .fallback-actions button:disabled { cursor: wait; opacity: .65; }
+      #fallback-help { margin-top: 22px; padding: 16px 18px; border: 1px solid rgba(186, 148, 89, .35); border-radius: 14px;
+        background: rgba(47, 69, 96, .5); text-align: left; }
+      #fallback-help[hidden] { display: none; }
+      #fallback-help h2 { margin: 0 0 8px; color: #FFE1A2; font-size: 16px; }
+      #fallback-help ol { margin: 0; padding-left: 22px; color: rgba(244, 233, 214, .86); font-size: 14px; }
+      #fallback-help li + li { margin-top: 5px; }
       /* Nonvisual accessibility bridge: semantic controls mirrored from the canvas UI. */
       .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+      /* The boot screen is intentionally HTML: it appears before WebGPU and can describe real asset progress. */
+      #loading-screen { position: fixed; inset: 0; display: grid; place-items: center; box-sizing: border-box;
+        padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        color: #F4E9D6; background: #182336; font-family: 'Nunito', system-ui, sans-serif; text-align: center; z-index: 30;
+        opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .45s ease, visibility 0s linear 0s; }
+      #loading-screen[data-state='ready'], #loading-screen[data-state='hidden'] { opacity: 0; visibility: hidden; pointer-events: none;
+        transition: opacity .45s ease, visibility 0s linear .45s; }
+      .loading-card { width: min(420px, 100%); padding: 42px 32px 34px; box-sizing: border-box; border: 1px solid rgba(186, 148, 89, .55);
+        border-radius: 26px; background: rgba(24, 35, 54, .9); box-shadow: 0 18px 60px rgba(0, 0, 0, .28); }
+      .loading-emblem { position: relative; width: 84px; height: 84px; margin: 0 auto 26px; border: 1px solid rgba(186, 148, 89, .55);
+        border-radius: 50%; color: #FFE1A2; display: grid; place-items: center; font: 600 37px/1 'Fraunces', Georgia, serif; }
+      .loading-emblem::before, .loading-emblem::after { content: ''; position: absolute; width: 7px; height: 7px; border: 1px solid #BA9459;
+        border-radius: 50%; background: #182336; }
+      .loading-emblem::before { top: -5px; left: 38px; }
+      .loading-emblem::after { right: -5px; top: 38px; }
+      .loading-kicker { margin: 0 0 10px; color: rgba(244, 233, 214, .72); font-size: 13px; letter-spacing: .06em; }
+      .loading-card h1 { margin: 0; color: #F4E9D6; font: 600 clamp(31px, 7vw, 43px)/1.05 'Fraunces', Georgia, serif; }
+      .loading-message { min-height: 24px; margin: 18px 0 24px; color: #FFE1A2; font-size: 16px; }
+      .loading-progress-meta { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 8px; color: rgba(244, 233, 214, .72); font-size: 12px; }
+      .loading-progress-track { height: 8px; overflow: hidden; border: 1px solid rgba(186, 148, 89, .65); border-radius: 99px; background: #2F4560; text-align: left; }
+      .loading-progress-fill { width: var(--loading-progress, 0%); height: 100%; border-radius: inherit; background: #BA9459; transition: width .25s ease; }
+      .loading-detail { margin: 22px 0 0; color: rgba(244, 233, 214, .52); font-size: 12px; }
+      @media (max-width: 480px) {
+        .fallback-card { padding: 24px 18px; }
+        #fallback h1 { font-size: 22px; }
+        .fallback-actions { flex-direction: column; }
+        .fallback-actions button { width: 100%; min-height: 48px; }
+        .loading-card { padding: 34px 22px 28px; }
+      }
+      @media (max-height: 560px) and (orientation: landscape) {
+        .fallback-card { padding: 18px 22px; }
+        #fallback h1 { font-size: 21px; }
+        .fallback-actions { margin-top: 14px; }
+        #fallback-help { margin-top: 14px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #loading-screen, #loading-screen[data-state='ready'], #loading-screen[data-state='hidden'], .loading-progress-fill { transition: none; }
+      }
     </style>
   </head>
   <body>
     <canvas id="gpu" tabindex="0" aria-label="December Together village scene"></canvas>
-    <div id="fallback" role="alert"><div><h1>December Together needs WebGPU</h1><p id="fallback-msg"></p></div></div>
+    <div id="loading-screen" data-state="loading" role="status" aria-live="polite" aria-busy="true" aria-label="Preparing the winter village">
+      <div class="loading-card">
+        <div class="loading-emblem" aria-hidden="true">✦</div>
+        <p class="loading-kicker">A small winter village</p>
+        <h1>December Together</h1>
+        <p class="loading-message" data-loading-message>Preparing the winter village</p>
+        <div class="loading-progress-meta"><span>Loading the village</span><span data-loading-percent>0%</span></div>
+        <div class="loading-progress-track" role="progressbar" aria-label="Village loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="loading-progress-fill" data-loading-progress></div>
+        </div>
+        <p class="loading-detail">Gathering lights, snow and friendly faces.</p>
+      </div>
+    </div>
+    <div id="fallback" role="alert" aria-live="assertive">
+      <div class="fallback-card">
+        <h1>Hãy bật tăng tốc phần cứng (GPU)</h1>
+        <p id="fallback-msg"></p>
+        <div class="fallback-actions">
+          <button id="fallback-enable" type="button" aria-expanded="false" aria-controls="fallback-help">Cách bật GPU</button>
+          <button id="fallback-retry" class="secondary" type="button">Đã bật rồi — thử lại</button>
+        </div>
+        <div id="fallback-help" hidden>
+          <h2>Các bước bật GPU</h2>
+          <ol id="fallback-steps"></ol>
+        </div>
+      </div>
+    </div>
     <div id="a11y" class="sr"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

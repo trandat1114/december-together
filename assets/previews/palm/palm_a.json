@@ -1,0 +1,43 @@
+{
+  "id": "palm_a",
+  "title": "Coconut palm",
+  "family": "palm",
+  "triangles": 1348,
+  "bounds_blender_zup": {
+    "min": [
+      -1.345,
+      -2.609,
+      -0.012
+    ],
+    "max": [
+      2.235,
+      2.329,
+      4.291
+    ]
+  },
+  "size": [
+    3.581,
+    4.938,
+    4.303
+  ],
+  "sockets": [],
+  "materials": [
+    "leaf_palm",
+    "leaf_palm_dark",
+    "wood_coconut",
+    "wood_palm_ring",
+    "wood_palm_trunk"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    2
+  ],
+  "tri_budget": [
+    200,
+    3000
+  ],
+  "ground_radius": 2.2,
+  "glb_bytes": 55076,
+  "glb_sha256": "777179a24089d4e11829891ef2a56bee04fc8ca5d3486eb19af25f05d1cc3b3f"
+}

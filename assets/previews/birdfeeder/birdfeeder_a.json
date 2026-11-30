@@ -1,0 +1,45 @@
+{
+  "id": "birdfeeder_a",
+  "title": "Bird feeder with a robin",
+  "family": "birdfeeder",
+  "triangles": 386,
+  "bounds_blender_zup": {
+    "min": [
+      -0.3,
+      -0.23,
+      0.0
+    ],
+    "max": [
+      0.3,
+      0.23,
+      1.756
+    ]
+  },
+  "size": [
+    0.6,
+    0.46,
+    1.756
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_birdseed",
+    "fabric_robin_brown",
+    "fabric_robin_red",
+    "snow",
+    "wood_base",
+    "wood_dark",
+    "wood_roof_cranberry"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    40,
+    400
+  ],
+  "ground_radius": 0.7,
+  "glb_bytes": 19932,
+  "glb_sha256": "a7ca4fddec5fc158ff17850819a3d6fe7b61af72fb9837040a3ca6e3d93dc2f3"
+}

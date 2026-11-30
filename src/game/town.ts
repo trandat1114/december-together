@@ -1,6 +1,6 @@
 import { LAYOUT, NET, rotate, type FirstSnowScene, type Seat } from './firstSnow';
 import type { IslandKind } from './islands';
-import type { NavGraph, NavNode, SwingSeat, Town } from './villagers';
+import type { NavGraph, NavNode, ShopSpot, SwingSeat, Town } from './villagers';
 
 /**
  * Walk graphs for the villagers (owner feedback: people walk the sidewalks together, cross only at zebra
@@ -8,6 +8,8 @@ import type { NavGraph, NavNode, SwingSeat, Town } from './villagers';
  * crossing edges are flagged so the villager system waits at the curb for traffic. Activity spots (stall,
  * fire, carols, snowball field, pond, benches, doors) hang off the nearest sidewalk node with a clear line.
  * Three towns: the main island, the east islands (R1) and the west islands (R2); each owns its activities.
+ * The lively pass added two more of its own: the mall island and the eco reserve (each linked to the main island
+ * only, so each is a town by itself).
  */
 interface TownConfig {
   islands: IslandKind[];
@@ -20,6 +22,8 @@ interface TownConfig {
   spots: { id: string; at: [number, number]; face?: [number, number]; dwell?: [number, number]; social?: boolean }[];
   plazaRing?: { cx: number; cz: number; r: number; from?: number; to?: number };
   duel?: { a: [number, number]; b: [number, number] };
+  /** window-shopping spots of this town (the main town uses the scene's shop fronts) */
+  shops?: ShopSpot[];
 }
 
 /** Scene swing seats, angels and shovel paths of the given islands, in the shapes the villager system expects. */
@@ -40,7 +44,7 @@ function interactions(scene: FirstSnowScene, islands: IslandKind[]): { swings: S
   };
 }
 
-export function buildTowns(scene: FirstSnowScene): { main: Town; east: Town; west: Town } {
+export function buildTowns(scene: FirstSnowScene): { main: Town; east: Town; west: Town; mall: Town | null; eco: Town | null } {
   const S = scene.spots;
   const I = scene.islandSpots;
   const main = buildRoadTown(scene, {
@@ -93,7 +97,204 @@ export function buildTowns(scene: FirstSnowScene): { main: Town; east: Town; wes
       ...(fa.yard ? [{ id: 'farm_yard', at: fa.yard, dwell: [5, 9] as [number, number], social: true }] : []),
     ],
   });
-  return { main, east, west };
+  return { main, east, west, mall: mallTown(scene), eco: ecoTown(scene) };
+}
+
+/** Spots every town needs, or no town at all: an activity without its spot would send people towards the origin. */
+function needs(S: Record<string, [number, number]>, keys: string[]): boolean {
+  return keys.every((k) => !!S[k]);
+}
+
+/**
+ * The mall island's own town (its bridge leads to the main island only): shoppers queue at the Christmas market's
+ * stalls and browse the others, warm up at the brazier, sing by the market tree, sit facing the Ferris wheel, and
+ * the kids have a snowball fight on the open snow.
+ */
+function mallTown(scene: FirstSnowScene): Town | null {
+  const S = scene.islandSpots.mall ?? {};
+  if (!needs(S, ['stallQueue0', 'stallVendor0', 'fire', 'marketFront', 'marketTree', 'snowballA', 'snowballB'])) return null;
+  const shops: ShopSpot[] = [1, 2, 3].flatMap((k) => {
+    const q = S[`stallQueue${k}`];
+    const v = S[`stallVendor${k}`];
+    return q && v ? [{ id: `mall${k}`, x: q[0], z: q[1], face: v }] : [];
+  });
+  return buildRoadTown(scene, {
+    islands: ['mall'],
+    stall: { queue0: S.stallQueue0!, vendor: S.stallVendor0!, face: S.stallVendor0! },
+    fire: S.fire,
+    carol: { at: S.marketFront!, face: S.marketTree! },
+    snowball: { a: S.snowballA!, b: S.snowballB! },
+    seats: scene.islandSeats.mall ?? [],
+    spots: [
+      { id: 'market_square', at: S.marketFront!, dwell: [4, 9], face: S.marketTree, social: true },
+      ...(S.wheelView && S.wheel ? [{ id: 'wheel_view', at: S.wheelView, dwell: [6, 12] as [number, number], face: S.wheel, social: true }] : []),
+      ...shops.map((s) => ({ id: `shop_${s.id}`, at: [s.x, s.z] as [number, number], face: s.face, dwell: [5, 10] as [number, number] })),
+    ],
+    shops,
+  });
+}
+
+/**
+ * The eco reserve's town: hikers buy cocoa at the ranger's hut, warm up at the campfire, sing at the lodge door,
+ * climb to the lookout's foot and sit looking at the mountain; children throw snowballs on the meadow.
+ */
+function ecoTown(scene: FirstSnowScene): Town | null {
+  const S = scene.islandSpots.eco ?? {};
+  const door = scene.doors.find((d) => d.island === 'eco');
+  if (!door || !needs(S, ['stallQueue0', 'stallVendor0', 'fire', 'snowballA', 'snowballB'])) return null;
+  const ox = door.x - door.face[0];
+  const oz = door.z - door.face[1];
+  const l = Math.hypot(ox, oz) || 1;
+  return buildRoadTown(scene, {
+    islands: ['eco'],
+    stall: { queue0: S.stallQueue0!, vendor: S.stallVendor0!, face: S.stallVendor0! },
+    fire: S.fire,
+    carol: { at: [door.x + (ox / l) * 1.3, door.z + (oz / l) * 1.3], face: [door.x, door.z] },
+    snowball: { a: S.snowballA!, b: S.snowballB! },
+    seats: scene.islandSeats.eco ?? [],
+    spots: [
+      ...(S.lookoutFoot && S.lookout
+        ? [{ id: 'lookout_foot', at: S.lookoutFoot, dwell: [6, 12] as [number, number], face: S.lookout, social: true }]
+        : []),
+      ...(S.meadow ? [{ id: 'meadow', at: S.meadow, dwell: [5, 10] as [number, number], social: true }] : []),
+    ],
+  });
+}
+
+/**
+ * Join the parts of a walk graph nothing linked to the rest (2026-11-30: the plaza promenade inside the main
+ * roundabout, the market's fire, stall and square behind its stalls, café seats whose front lands on the table, and
+ * more; anyone sent there had no route, walked straight at it and stuck against the kerb or a wall). Each cut-off
+ * part searches a grid over walkable ground of the town (never a carriageway, so no new road crossings) for the
+ * nearest node of another part, and the path found is added as a few nodes joined by clear straight lines. Two
+ * sides of a road with no zebra between them stay apart: no walkable path joins them.
+ */
+function joinCutOff(
+  nodes: NavNode[],
+  edges: [string, string][],
+  add: (id: string, x: number, z: number) => string,
+  link: (a: string, b: string) => void,
+  open: (x: number, z: number) => boolean,
+  clear: (ax: number, az: number, bx: number, bz: number) => boolean,
+): void {
+  const CELL = 0.4;
+  const REACH = 16;
+  const key = (cx: number, cz: number): number => (cx + 4096) * 8192 + (cz + 4096);
+  let added = 0;
+  // parts that found no way out (named by their first node): searched once
+  const stuck = new Set<string>();
+  for (let pass = 0; pass < 64; pass++) {
+    const parent = new Map<string, string>(nodes.map((n) => [n.id, n.id]));
+    const find = (a: string): string => {
+      let r = a;
+      while (parent.get(r) !== r) r = parent.get(r)!;
+      return r;
+    };
+    for (const [a, b] of edges) {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent.set(ra, rb);
+    }
+    const parts = new Map<string, NavNode[]>();
+    for (const n of nodes) {
+      const r = find(n.id);
+      let list = parts.get(r);
+      if (!list) parts.set(r, (list = []));
+      list.push(n);
+    }
+    if (parts.size <= 1) return;
+    // smallest cut-off part first; the biggest (the town's sidewalks) never needs to reach out
+    const ordered = [...parts.entries()].sort((a, b) => a[1].length - b[1].length);
+    let joined = false;
+    for (const [root, part] of ordered.slice(0, -1)) {
+      if (stuck.has(part[0]!.id)) continue;
+      // other parts' nodes by grid cell (the goal of the search)
+      const goal = new Map<number, NavNode>();
+      for (const n of nodes) {
+        if (find(n.id) === root) continue;
+        goal.set(key(Math.round(n.x / CELL), Math.round(n.z / CELL)), n);
+      }
+      const from = new Map<number, number>();
+      const queue: number[] = [];
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const n of part) {
+        const k = key(Math.round(n.x / CELL), Math.round(n.z / CELL));
+        if (from.has(k)) continue;
+        from.set(k, -1);
+        queue.push(k);
+        minX = Math.min(minX, n.x);
+        maxX = Math.max(maxX, n.x);
+        minZ = Math.min(minZ, n.z);
+        maxZ = Math.max(maxZ, n.z);
+      }
+      let found = -1;
+      let hit: NavNode | undefined;
+      for (let qi = 0; qi < queue.length && found < 0; qi++) {
+        const k = queue[qi]!;
+        const cx = Math.floor(k / 8192) - 4096;
+        const cz = (k % 8192) - 4096;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+          const nx = cx + dx;
+          const nz = cz + dz;
+          const nk = key(nx, nz);
+          if (from.has(nk)) continue;
+          const x = nx * CELL;
+          const z = nz * CELL;
+          if (x < minX - REACH || x > maxX + REACH || z < minZ - REACH || z > maxZ + REACH) continue;
+          const g = goal.get(nk);
+          // the goal node's own cell may be blocked (a seat front by a table): reaching it is enough
+          if (!g && !open(x, z)) continue;
+          // diagonal steps may not cut a blocked corner
+          if (dx !== 0 && dz !== 0 && (!open(cx * CELL + dx * CELL, cz * CELL) || !open(cx * CELL, cz * CELL + dz * CELL))) continue;
+          from.set(nk, k);
+          if (g) {
+            found = nk;
+            hit = g;
+            break;
+          }
+          queue.push(nk);
+        }
+      }
+      if (found < 0 || !hit) {
+        stuck.add(part[0]!.id);
+        continue;
+      }
+      // path back to the part, as points
+      const path: [number, number][] = [];
+      for (let k = from.get(found)!; k !== -1 && k !== undefined; k = from.get(k)!) path.push([(Math.floor(k / 8192) - 4096) * CELL, ((k % 8192) - 4096) * CELL]);
+      const start = path[path.length - 1]!;
+      const startNode = part.reduce((best, n) => (Math.hypot(n.x - start[0], n.z - start[1]) < Math.hypot(best.x - start[0], best.z - start[1]) ? n : best), part[0]!);
+      // string-pull: from the goal node, keep the farthest point still in a clear straight line, down to the part
+      const pts: [number, number][] = [[hit.x, hit.z], ...path, [startNode.x, startNode.z]];
+      const keep: [number, number][] = [pts[0]!];
+      let at = 0;
+      while (at < pts.length - 1) {
+        let next = at + 1;
+        for (let j = pts.length - 1; j > at + 1; j--) {
+          if (clear(pts[at]![0], pts[at]![1], pts[j]![0], pts[j]![1])) {
+            next = j;
+            break;
+          }
+        }
+        keep.push(pts[next]!);
+        at = next;
+      }
+      // nodes for the bends, linked goal → bends → the part's node
+      let prev = hit.id;
+      for (let j = 1; j < keep.length - 1; j++) {
+        const id = add(`jn${added++}`, keep[j]![0], keep[j]![1]);
+        link(prev, id);
+        prev = id;
+      }
+      link(prev, startNode.id);
+      joined = true;
+      break;
+    }
+    if (!joined) return;
+  }
 }
 
 function offset(p: [number, number], d: number): [number, number] {
@@ -129,7 +330,12 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
     const isl = scene.islandAt(x, z, 0.4);
     if (isl) return cfg.islands.includes(isl.id);
     // bridge sidewalks belong to the town when either island at its ends does
-    return scene.onSpan(x, z) && cfg.islands.some((id) => spanTouches(scene, x, z, id));
+    if (scene.onSpan(x, z)) return cfg.islands.some((id) => spanTouches(scene, x, z, id));
+    // the landing strip between a span's end and the island's inset rim belongs to that island: it was neither, so
+    // its sidewalk node was dropped and every bridge walk came out cut off from the town at both ends
+    const rim = scene.islandAt(x, z, 0) ?? null;
+    if (rim) return cfg.islands.includes(rim.id);
+    return cfg.islands.some((id) => spanTouches(scene, x, z, id));
   };
   /** Straight line stays on walkable ground (never crosses a carriageway or a building). */
   const clear = (ax: number, az: number, bx: number, bz: number): boolean => {
@@ -160,6 +366,7 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
     for (const side of [1, -1]) {
       const runId = `${r.spec.id}:${side}`;
       let prev = '';
+      let skipped = 0;
       let k = 0;
       const step = 2.2;
       const count = Math.max(2, Math.floor(r.length / step));
@@ -168,16 +375,42 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
         const p = r.at((i / count) * r.length);
         const x = p.x - p.tz * off * side;
         const z = p.z + p.tx * off * side;
-        if (!allowed(x, z) || !scene.walkable(x, z)) {
+        if (!allowed(x, z)) {
           prev = '';
           continue;
         }
+        if (!scene.walkable(x, z)) {
+          skipped += 1;
+          continue;
+        }
         const id = add(`w_${runId}_${k++}`, x, z, {}, runId);
-        if (prev && clear(byId.get(prev)!.x, byId.get(prev)!.z, x, z)) link(prev, id);
+        // a lamp, a tree or a sign standing on the sample point drops that one node, not the sidewalk: link round
+        // it when the straight line is clear (it was left as a gap the stitch below never closes, since it only
+        // joins different runs, and split the town's walk into islands people could not route between)
+        if (prev && skipped <= 2 && clear(byId.get(prev)!.x, byId.get(prev)!.z, x, z)) link(prev, id);
         prev = id;
+        skipped = 0;
       }
     }
   }
+  // ---- the sidewalk round every junction corner: the wide curb returns (4.5 m, for long vehicles) left the two
+  // runs about 6 m apart, more than the stitch below bridges, so each corner was a dead end where walkers bunched
+  // up and twitched against the asphalt (owner 2026-11-29)
+  NET.junctions.forEach((j, ji) => {
+    j.corners.forEach((c, ci) => {
+      const runId = `corner${ji}_${ci}`;
+      let prev = '';
+      NET.cornerWalk(c).forEach(([x, z], k) => {
+        if (!allowed(x, z) || !scene.walkable(x, z)) {
+          prev = '';
+          return;
+        }
+        const id = add(`w_${runId}_${k}`, x, z, {}, runId);
+        if (prev && clear(byId.get(prev)!.x, byId.get(prev)!.z, x, z)) link(prev, id);
+        prev = id;
+      });
+    });
+  });
   // ---- stitch run ends at junctions to the nearest node of another run (clear line, no road crossing)
   for (const n of [...nodes]) {
     if ((degree.get(n.id) ?? 0) > 1) continue;
@@ -203,8 +436,22 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
     link(idb, nearestClear(b[0], b[1], (m) => m.id.startsWith('w_'), 3));
   });
 
+  /** A spot inside a trunk, a stall or a wall can't be reached: the nearest walkable ground within 1.5 m instead. */
+  const settle = (at: [number, number]): [number, number] => {
+    if (scene.walkable(at[0], at[1])) return at;
+    for (let r = 0.2; r <= 1.5; r += 0.2) {
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2;
+        const x = at[0] + Math.cos(a) * r;
+        const z = at[1] + Math.sin(a) * r;
+        if (allowed(x, z) && scene.walkable(x, z)) return [x, z];
+      }
+    }
+    return at;
+  };
   const nodeFor: Record<string, string> = {};
-  const hang = (id: string, at: [number, number], extra: Partial<NavNode> = {}): string => {
+  const hang = (id: string, spot: [number, number], extra: Partial<NavNode> = {}): string => {
+    const at = settle(spot);
     const nid = add(id, at[0], at[1], extra, id);
     link(nid, nearestClear(at[0], at[1], (m) => m.id !== nid && !m.id.startsWith('seat') && !m.id.startsWith('door'), 12));
     return nid;
@@ -239,7 +486,7 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
     const ux = queue0[0] - vendor[0];
     const uz = queue0[1] - vendor[1];
     const l = Math.hypot(ux, uz) || 1;
-    queue = [0, 1, 2].map((i) => [queue0[0] + (ux / l) * 0.62 * i, queue0[1] + (uz / l) * 0.62 * i]);
+    queue = [0, 1, 2].map((i) => settle([queue0[0] + (ux / l) * 0.62 * i, queue0[1] + (uz / l) * 0.62 * i]));
     nodeFor.stall = hang('stall_q', [queue[2]![0] + (ux / l) * 0.5, queue[2]![1] + (uz / l) * 0.5]);
   }
   if (cfg.fire) nodeFor.fire = hang('fire_spot', [cfg.fire[0] - 1.0, cfg.fire[1] - 0.3], { social: true });
@@ -269,6 +516,7 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
     link(id, nearestClear(s.x + fx, s.z + fz, (m) => !m.id.startsWith('seat') && !m.id.startsWith('door'), 8));
     nodeFor[`seat:${i}`] = id;
   });
+  joinCutOff(nodes, edges, (id, x, z) => add(id, x, z, {}, id), link, (x, z) => allowed(x, z) && scene.walkable(x, z), clear);
   // dead ends at the far end of a bridge to another town: a viewpoint to turn around at
   for (const n of nodes) {
     if ((degree.get(n.id) ?? 0) > 1 || !n.id.startsWith('w_') || n.dwell) continue;
@@ -293,7 +541,7 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
     carol: { x: carol.at[0], z: carol.at[1], face: carol.face, spacing: 0.62 },
     snowball: { teamA: cfg.snowball?.a ?? [0, 0], teamB: cfg.snowball?.b ?? [0, 0] },
     pond: { cx: pond.cx, cz: pond.cz, rx: pond.rx * 0.6, rz: pond.rz * 0.55 },
-    shops: cfg.islands.includes('main') ? scene.shops.map((s) => ({ ...s })) : [],
+    shops: cfg.shops ?? (cfg.islands.includes('main') ? scene.shops.map((s) => ({ ...s })) : []),
     walkable: (x, z) => scene.walkable(x, z),
     crossing: (a, b) => crossings.has(`${a}|${b}`),
     blocked: (x, z) => !scene.walkable(x, z),

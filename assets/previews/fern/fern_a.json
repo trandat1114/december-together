@@ -1,0 +1,41 @@
+{
+  "id": "fern_a",
+  "title": "Christmas fern, snow-dusted",
+  "family": "fern",
+  "triangles": 258,
+  "bounds_blender_zup": {
+    "min": [
+      -0.495,
+      -0.451,
+      -0.196
+    ],
+    "max": [
+      0.473,
+      0.517,
+      0.237
+    ]
+  },
+  "size": [
+    0.969,
+    0.968,
+    0.433
+  ],
+  "sockets": [],
+  "materials": [
+    "leaf_fern",
+    "leaf_fern_dark",
+    "snow"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    40,
+    400
+  ],
+  "ground_radius": 0.8,
+  "glb_bytes": 22544,
+  "glb_sha256": "7eb2cd99b7aa07b60f349deb07e3434a3dd34b02566b93b57482b681b3d76c75"
+}

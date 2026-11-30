@@ -1,5 +1,7 @@
 import { MATERIAL, MeshBuilder, hexToRgb8, type MeshData, type Rgb8 } from '../../engine/renderer/meshBuilder';
+import { bulb, quad } from '../meshKit';
 import { edgeRadiusOf } from '../terrain';
+import { CROSSING_LAYOUT, LAMP_SPREAD, LAMP_Y } from './crossings';
 import { RAIL_TOP } from './rail';
 
 /**
@@ -205,19 +207,29 @@ export function buildRailStation(): MeshData {
   return b.build();
 }
 
+const CABINET: Rgb8 = hexToRgb8('#D3CEC4');
+const CABINET_DARK: Rgb8 = hexToRgb8('#8F8A84');
+const LENS_OFF: Rgb8 = hexToRgb8('#4A1418');
+const LINE: Rgb8 = hexToRgb8('#ECEFF4');
+
 /**
- * Level-crossing signs at each point where a road crosses the track: on each approach, a post on the driver's right
- * with a white-and-red crossbuck and two red lamps. `crossings` are (x, z, road tangent x, road tangent z, road half-width).
+ * A level crossing as built round each point where a road crosses the track. On each approach, on the right of the
+ * traffic arriving there: a post with a white-and-red crossbuck and two red lamps (their lenses are dark here; the lit
+ * lenses are separate entities that flash only while a train is coming, crossings.ts), the barrier drive cabinet just
+ * before the post (the boom itself is a separate turning mesh, `buildBarrierArm`) and a painted stop line across the
+ * approach lane. `crossings` are (x, z, road tangent x, z, road half + sidewalk, road half, road surface height).
  */
-export function buildCrossingSigns(crossings: readonly [number, number, number, number, number][]): MeshData {
+export function buildCrossingSigns(crossings: readonly (readonly [number, number, number, number, number, number?, number?])[]): MeshData {
   const b = new MeshBuilder();
-  for (const [x, z, rx, rz, half] of crossings) {
+  const L = CROSSING_LAYOUT;
+  for (const [x, z, rx, rz, half, roadHalf, surfaceY] of crossings) {
     const nx = -rz;
     const nz = rx;
+    const out = half + L.postOut;
     for (const s of [-1, 1]) {
-      // before the tracks on each approach, on the right of the traffic arriving there
-      const px = x + rx * s * 3.0 - nx * s * (half + 0.55);
-      const pz = z + rz * s * 3.0 - nz * s * (half + 0.55);
+      // on side s of the tracks, on the right of the traffic arriving there (towards -n·s)
+      const at = (u: number, v: number): [number, number] => [x + rx * s * u - nx * s * v, z + rz * s * u - nz * s * v];
+      const [px, pz] = at(L.postU, out);
       obox(b, px, pz, rx, rz, 0.05, 0.05, 0, 1.85, POST, POST, MATERIAL.metal);
       // crossbuck: two crossed boards facing the arriving traffic
       for (const tilt of [-1, 1]) {
@@ -226,19 +238,75 @@ export function buildCrossingSigns(crossings: readonly [number, number, number, 
           obox(b, px + nx * u, pz + nz * u, rx, rz, 0.02, 0.05, 1.55 + u * tilt, 1.6 + u * tilt, k % 2 === 0 ? WHITE : RED, k % 2 === 0 ? WHITE : RED, MATERIAL.metal);
         }
       }
-      // two red lamps that blink (bulb class twinkles)
-      for (const u of [-0.16, 0.16]) {
-        const lx = px + nx * u - rx * s * 0.06;
-        const lz = pz + nz * u - rz * s * 0.06;
-        obox(b, lx, lz, rx, rz, 0.05, 0.07, 1.22, 1.36, POST, POST, MATERIAL.metal);
-        const i0 = b.vertex([lx - nx * 0.05, 1.24, lz - nz * 0.05], [-rx * s, 0, -rz * s], RED, 11, [255, 40, 30, 90]);
-        const i1 = b.vertex([lx + nx * 0.05, 1.24, lz + nz * 0.05], [-rx * s, 0, -rz * s], RED, 11, [255, 40, 30, 90]);
-        const i2 = b.vertex([lx, 1.34, lz], [-rx * s, 0, -rz * s], RED, 11, [255, 40, 30, 90]);
-        b.tri(i0, i1, i2);
-        b.tri(i0, i2, i1);
+      // the lamp board: a dark backing plate with two hooded lamps facing the arriving traffic
+      const [bx, bz] = at(L.postU + 0.03, out);
+      obox(b, bx, bz, rx, rz, 0.012, 0.3, LAMP_Y - 0.14, LAMP_Y + 0.14, POST, POST, MATERIAL.metal);
+      for (const side of [-1, 1]) {
+        const lx = px + nx * side * LAMP_SPREAD;
+        const lz = pz + nz * side * LAMP_SPREAD;
+        const fx = rx * s;
+        const fz = rz * s;
+        obox(b, lx + fx * 0.06, lz + fz * 0.06, rx, rz, 0.035, 0.075, LAMP_Y - 0.075, LAMP_Y + 0.075, POST, POST, MATERIAL.metal);
+        obox(b, lx + fx * 0.1, lz + fz * 0.1, rx, rz, 0.006, 0.055, LAMP_Y - 0.055, LAMP_Y + 0.055, LENS_OFF, LENS_OFF, MATERIAL.glass);
+        // the hood over the lens
+        obox(b, lx + fx * 0.14, lz + fz * 0.14, rx, rz, 0.05, 0.075, LAMP_Y + 0.075, LAMP_Y + 0.09, POST, POST, MATERIAL.metal);
       }
+      // the barrier drive: a cabinet on a dark plinth; the boom turns on its approach face
+      const [cx, cz] = at(L.cabinetU, out);
+      obox(b, cx, cz, rx, rz, 0.15, 0.17, 0, 0.08, CABINET_DARK, CABINET_DARK, MATERIAL.stone);
+      obox(b, cx, cz, rx, rz, 0.13, 0.15, 0.08, L.pivotY + 0.1, CABINET, CABINET, MATERIAL.metal);
+      obox(b, cx, cz, rx, rz, 0.14, 0.16, L.pivotY + 0.1, L.pivotY + 0.14, RED, RED, MATERIAL.metal);
+      // the stop line across the approach lane, a hand's width inside the kerb and the centre line
+      const lane = roadHalf ?? half - 1;
+      const [sx, sz] = at(L.stopU, lane / 2);
+      const y = (surfaceY ?? 0.03) + 0.005;
+      obox(b, sx, sz, rx, rz, 0.07, lane / 2 - 0.1, y - 0.002, y, LINE, LINE, MATERIAL.snow);
     }
   }
+  return b.build();
+}
+
+/**
+ * A barrier boom in its local frame: the pivot at the origin, the boom along +x (down across the lane) to `length`,
+ * a counterweight behind the pivot and a short axle along +z into the drive cabinet. Every vertex is material class 13,
+ * so the vertex shader turns it about local z (crossings.ts sets the angle through the instance phase).
+ */
+export function buildBarrierArm(length: number = CROSSING_LAYOUT.armLength): MeshData {
+  const b = new MeshBuilder();
+  const S = MATERIAL.spinZ;
+  // the boom: red and white bands, a little slimmer towards the tip
+  const start = 0.09;
+  const bands = Math.max(3, Math.round((length - start) / 0.36));
+  const band = (length - start) / bands;
+  for (let k = 0; k < bands; k += 1) {
+    const x0 = start + k * band;
+    const h = 0.045 * (1 - (0.25 * k) / bands);
+    solid(b, x0, -h, -0.035, x0 + band, h, 0.035, k % 2 === 0 ? RED : WHITE, S);
+  }
+  // a dark tip cap, the hub and the axle into the drive cabinet
+  solid(b, length, -0.035, -0.03, length + 0.03, 0.035, 0.03, POST, S);
+  solid(b, -0.09, -0.09, -0.05, 0.09, 0.09, 0.05, POST, S);
+  solid(b, -0.03, -0.03, 0.05, 0.03, 0.03, 0.12, STEEL, S);
+  // the counterweight on a short stub behind the pivot
+  solid(b, -0.48, -0.035, -0.03, -0.09, 0.035, 0.03, POST, S);
+  solid(b, -0.53, -0.1, -0.045, -0.31, 0.1, 0.045, CABINET_DARK, S);
+  return b.build();
+}
+
+/** A closed axis-aligned box (all six faces: a part that turns shows its underside). */
+function solid(b: MeshBuilder, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: Rgb8, cls: number): void {
+  quad(b, [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], color, cls, [0, 1, 0]);
+  quad(b, [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], color, cls, [0, -1, 0]);
+  quad(b, [x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1], color, cls, [-1, 0, 0]);
+  quad(b, [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], color, cls, [1, 0, 0]);
+  quad(b, [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], color, cls, [0, 0, -1]);
+  quad(b, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], color, cls, [0, 0, 1]);
+}
+
+/** A lit crossing lamp lens (a small red glowing gem at the origin, drawn only while it flashes). */
+export function buildCrossingLamp(): MeshData {
+  const b = new MeshBuilder();
+  bulb(b, 0, 0, 0, 0.068, hexToRgb8('#FF3A2A'), 6, MATERIAL.default);
   return b.build();
 }
 

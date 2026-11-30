@@ -1,0 +1,46 @@
+{
+  "id": "planter_a",
+  "title": "Planter of fir sprigs and berries",
+  "family": "planter",
+  "triangles": 452,
+  "bounds_blender_zup": {
+    "min": [
+      -0.518,
+      -0.21,
+      0.0
+    ],
+    "max": [
+      0.505,
+      0.2,
+      0.597
+    ]
+  },
+  "size": [
+    1.023,
+    0.41,
+    0.597
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_berry",
+    "fabric_bow_red",
+    "pine_sprig",
+    "pine_sprig_light",
+    "snow",
+    "wood_pinecone",
+    "wood_planter",
+    "wood_planter_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    60,
+    600
+  ],
+  "ground_radius": 0.9,
+  "glb_bytes": 48476,
+  "glb_sha256": "0fb1aac5793a7ce0c2b08bc63f5204442915fa9595ee84d371cd2e32db597444"
+}

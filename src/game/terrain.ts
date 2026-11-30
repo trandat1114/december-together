@@ -20,6 +20,8 @@ export interface TerrainLayout {
   flatLineR?: number;
   /** floating island (reference: low-poly floating diorama): frozen shelf ring + faceted rock underside */
   float?: { shelf: number; depth: number };
+  /** surface colours of a snowless island (world v3: the tropical sand); default is snow */
+  ground?: { base: string; hi: string; packed: string; lip: string };
 }
 
 /** Irregular rim radius of an island (shared by the terrain and the world plan before terrains exist). */
@@ -42,14 +44,59 @@ const SHELF = hexToRgb8('#9ECBE2');
 const SHELF_SIDE = hexToRgb8('#6F97B5');
 const ROCK: Rgb8[] = [hexToRgb8('#B88E8C'), hexToRgb8('#A07E8E'), hexToRgb8('#8A7896'), hexToRgb8('#776E92'), hexToRgb8('#66628A'), hexToRgb8('#585682')];
 const ICICLE = hexToRgb8('#BFE3F2');
+const WET_SAND = hexToRgb8('#C9AE7C');
+const REEF_FOAM = hexToRgb8('#BFEFE6');
+const REEF_SHALLOW = hexToRgb8('#45C4C4');
+const REEF_DEEP = hexToRgb8('#2C8DAA');
+const REEF_SIDE = hexToRgb8('#2E6F8C');
 const STONES: Rgb8[] = [hexToRgb8('#8F969F'), hexToRgb8('#9C9893'), hexToRgb8('#878E9A'), hexToRgb8('#A39C92')];
 
-function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): [number, number] {
+/** Distance from a point to a segment (no allocation: this runs for every height and path query). */
+function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax;
   const dz = bz - az;
   const l2 = dx * dx + dz * dz || 1;
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
-  return [Math.hypot(px - (ax + dx * t), pz - (az + dz * t)), t];
+  const ex = px - (ax + dx * t);
+  const ez = pz - (az + dz * t);
+  return Math.sqrt(ex * ex + ez * ez);
+}
+
+/** A polyline cut into runs of segments, each with its bounding box, so far runs are skipped exactly. */
+interface Run {
+  pts: [number, number][];
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+const RUN = 12;
+function runsOf(lines: [number, number][][]): Run[] {
+  const out: Run[] = [];
+  for (const l of lines) {
+    for (let i = 0; i < l.length - 1; i += RUN) {
+      const pts = l.slice(i, Math.min(l.length, i + RUN + 1));
+      const xs = pts.map((p) => p[0]);
+      const zs = pts.map((p) => p[1]);
+      out.push({ pts, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) });
+    }
+  }
+  return out;
+}
+/** Nearest distance from (x, z) to any run, or `cap` when none is closer. */
+function runsDistance(runs: Run[], x: number, z: number, cap: number): number {
+  let best = cap;
+  for (const r of runs) {
+    const bx = Math.max(r.minX - x, 0, x - r.maxX);
+    const bz = Math.max(r.minZ - z, 0, z - r.maxZ);
+    if (bx * bx + bz * bz >= best * best) continue;
+    const p = r.pts;
+    for (let i = 0; i < p.length - 1; i++) {
+      const d = distToSegment(x, z, p[i]![0], p[i]![1], p[i + 1]![0], p[i + 1]![1]);
+      if (d < best) best = d;
+    }
+  }
+  return best;
 }
 
 /** Catmull-Rom resample of the authored path control points. */
@@ -79,24 +126,22 @@ export class Terrain {
   readonly pathSamples: [number, number][][];
   readonly land: Landforms;
   private readonly flatSamples: [number, number][][];
+  /** the same lines in boxed runs (pathDistance and lineDistance skip far runs; results are exact) */
+  private readonly pathRuns: Run[];
+  private readonly flatRuns: Run[];
 
   constructor(readonly layout: TerrainLayout) {
     this.pathSamples = layout.paths.map((p) => samplePath(p, 0.2));
     // coarse copies of the road lines (every ~1 unit) keep the flattening query cheap
     this.flatSamples = (layout.flatLines ?? []).map((l) => l.filter((_, i) => i % 3 === 0 || i === l.length - 1));
+    this.pathRuns = runsOf(this.pathSamples);
+    this.flatRuns = runsOf(this.flatSamples);
     this.land = new Landforms(layout.mesas ?? [], layout.pond ?? null, layout.stairs ?? [], (x, z) => this.height(x, z));
   }
 
   /** Distance (XZ) from the nearest path centre line. */
   pathDistance(x: number, z: number): number {
-    let best = Infinity;
-    for (const s of this.pathSamples) {
-      for (let i = 0; i < s.length - 1; i++) {
-        const [d] = distToSegment(x, z, s[i]![0], s[i]![1], s[i + 1]![0], s[i + 1]![1]);
-        if (d < best) best = d;
-      }
-    }
-    return best;
+    return runsDistance(this.pathRuns, x, z, Infinity);
   }
 
   /** Walkable / placeable surface: mesa tops, stair flights, else the snow ground (incl. the pond bowl). */
@@ -112,44 +157,39 @@ export class Terrain {
   height(x: number, z: number): number {
     const L = this.layout;
     const seed = L.seed;
-    let h = 0.16 * fbm(x * 0.21, z * 0.21, seed, 3) + 0.05 * fbm(x * 0.9, z * 0.9, seed + 5, 2);
-    // soft back hill towards the far side of the view (-x, -z)
-    const back = -(x + z) / Math.SQRT2;
-    h += smoothstep(3.5, 11, back) * (1.1 + 0.5 * fbm(x * 0.15, z * 0.15, seed + 9, 2)) * (L.hill ?? 1);
-    // flattened yards and path corridor
+    // flattened yards and path corridor first: where the ground is fully flat the noise is multiplied by zero, so it
+    // is not computed at all (walkers ask for this height every step; the result is the same)
     let flat = 0;
     for (const f of L.flats) flat = Math.max(flat, 1 - smoothstep(f.r * 0.75, f.r, Math.hypot(x - f.x, z - f.z)));
     const pd = this.pathDistance(x, z);
     flat = Math.max(flat, 1 - smoothstep(L.pathWidth * 0.6, L.pathWidth * 1.6, pd));
-    if (this.flatSamples.length) {
+    if (flat < 1 && this.flatSamples.length) {
       const fr = L.flatLineR ?? 2.6;
       const fd = this.lineDistance(x, z, fr + 1.6);
       flat = Math.max(flat, 1 - smoothstep(fr, fr + 1.6, fd));
     }
-    h *= 1 - flat;
+    let h = 0;
+    if (flat < 1) {
+      h = 0.16 * fbm(x * 0.21, z * 0.21, seed, 3) + 0.05 * fbm(x * 0.9, z * 0.9, seed + 5, 2);
+      // soft back hill towards the far side of the view (-x, -z)
+      const hill = smoothstep(3.5, 11, -(x + z) / Math.SQRT2);
+      if (hill > 0) h += hill * (1.1 + 0.5 * fbm(x * 0.15, z * 0.15, seed + 9, 2)) * (L.hill ?? 1);
+      h *= 1 - flat;
+    }
     // packed path sits a touch lower than the surrounding snow
     h -= (1 - smoothstep(0, L.pathWidth, pd)) * 0.05;
     // the frozen pond sits in a bowl below the meadow (flattened bottom under the ice sheet)
     h -= this.land ? this.land.pondDepth(x, z) : 0;
     // the snow surface rounds down slightly towards the diorama rim
     const r = Math.hypot(x, z);
-    h -= smoothstep(this.edgeRadius(Math.atan2(z, x)) - 1.6, this.edgeRadius(Math.atan2(z, x)), r) * (L.float ? 0.12 : 0.3);
+    const edge = this.edgeRadius(Math.atan2(z, x));
+    h -= smoothstep(edge - 1.6, edge, r) * (L.float ? 0.12 : 0.3);
     return h;
   }
 
   /** Distance to the nearest flattened road line (capped at `cap` for speed). */
   private lineDistance(x: number, z: number, cap: number): number {
-    let best = cap;
-    for (const s of this.flatSamples) {
-      for (let i = 0; i < s.length - 1; i++) {
-        const a = s[i]!;
-        const b = s[i + 1]!;
-        if (Math.min(a[0], b[0]) - cap > x || Math.max(a[0], b[0]) + cap < x || Math.min(a[1], b[1]) - cap > z || Math.max(a[1], b[1]) + cap < z) continue;
-        const [d] = distToSegment(x, z, a[0], a[1], b[0], b[1]);
-        if (d < best) best = d;
-      }
-    }
-    return best;
+    return runsDistance(this.flatRuns, x, z, cap);
   }
 
   /** Irregular rim radius of the round diorama base at angle theta. */
@@ -160,6 +200,17 @@ export class Terrain {
   /**
    * Round "winter model" diorama: polar snow surface, a rounded snow lip, faceted earth strata and a wooden plinth.
    */
+  /** the surface palette: snow, or the layout's own ground (sand) */
+  private palette?: { base: Rgb8; hi: Rgb8; packed: Rgb8; lip: Rgb8; cls: number };
+  private get colors(): { base: Rgb8; hi: Rgb8; packed: Rgb8; lip: Rgb8; cls: number } {
+    if (this.palette) return this.palette;
+    const G = this.layout.ground;
+    this.palette = G
+      ? { base: hexToRgb8(G.base), hi: hexToRgb8(G.hi), packed: hexToRgb8(G.packed), lip: hexToRgb8(G.lip), cls: MATERIAL.stone }
+      : { base: SNOW, hi: SNOW_HI, packed: PACKED, lip: LIP, cls: MATERIAL.snow };
+    return this.palette;
+  }
+
   buildMesh(rings = 60, segments = 144): MeshData {
     const b = new MeshBuilder();
     const L = this.layout;
@@ -176,12 +227,12 @@ export class Terrain {
       const packed = 1 - smoothstep(L.pathWidth * 0.4, L.pathWidth * 1.1, pd);
       const ridge = smoothstep(-0.05, 0.25, fbm(x * 0.7, z * 0.7, L.seed + 31, 2));
       return [0, 1, 2].map((k) => {
-        const base = SNOW[k]! + (SNOW_HI[k]! - SNOW[k]!) * ridge * 0.3;
-        return Math.round(base + (PACKED[k]! - base) * packed * 0.55);
+        const base = this.colors.base[k]! + (this.colors.hi[k]! - this.colors.base[k]!) * ridge * 0.3;
+        return Math.round(base + (this.colors.packed[k]! - base) * packed * 0.55);
       }) as unknown as Rgb8;
     };
     // snow surface (centre + rings)
-    const centre = b.vertex([0, this.height(0, 0), 0], normalAt(0, 0), snowColor(0, 0), MATERIAL.snow);
+    const centre = b.vertex([0, this.height(0, 0), 0], normalAt(0, 0), snowColor(0, 0), this.colors.cls);
     const ringStart: number[] = [];
     const edge: { x: number; z: number; y: number; r: number; a: number }[] = [];
     for (let i = 1; i <= rings; i++) {
@@ -194,7 +245,7 @@ export class Terrain {
         const x = Math.cos(a) * r;
         const z = Math.sin(a) * r;
         const y = this.height(x, z);
-        b.vertex([x, y, z], normalAt(x, z), snowColor(x, z), MATERIAL.snow);
+        b.vertex([x, y, z], normalAt(x, z), snowColor(x, z), this.colors.cls);
         if (i === rings) edge.push({ x, z, y, r: R, a });
       }
     }
@@ -225,8 +276,8 @@ export class Terrain {
       return b.build();
     }
     const bands: { dr0: number; y0: (e: (typeof edge)[number]) => number; dr1: number; y1: (e: (typeof edge)[number]) => number; c: (j: number) => Rgb8; cls: number }[] = [
-      { dr0: 0, y0: (e) => e.y, dr1: 0.14, y1: (e) => e.y - 0.12, c: () => LIP, cls: MATERIAL.snow },
-      { dr0: 0.14, y0: (e) => e.y - 0.12, dr1: 0.16, y1: (e) => e.y - 0.34, c: () => LIP, cls: MATERIAL.snow },
+      { dr0: 0, y0: (e) => e.y, dr1: 0.14, y1: (e) => e.y - 0.12, c: () => this.colors.lip, cls: this.colors.cls },
+      { dr0: 0.14, y0: (e) => e.y - 0.12, dr1: 0.16, y1: (e) => e.y - 0.34, c: () => this.colors.lip, cls: this.colors.cls },
       { dr0: 0.16, y0: (e) => e.y - 0.34, dr1: 0.1, y1: () => -0.75, c: (j) => (j % 3 === 0 ? EARTH_B : EARTH_A), cls: MATERIAL.stone },
       { dr0: 0.1, y0: () => -0.75, dr1: 0.14, y1: () => -1.15, c: (j) => (j % 4 === 1 ? EARTH_A : EARTH_B), cls: MATERIAL.stone },
       { dr0: 0.14, y0: () => -1.15, dr1: 0.42, y1: () => -1.15, c: () => PLINTH_TOP, cls: MATERIAL.wood },
@@ -273,11 +324,34 @@ export class Terrain {
       }
     };
     const E = (j: number): (typeof edge)[number] => edge[j]!;
-    band((j) => P(E(j), 0, E(j).y), (j) => P(E(j), 0.18, E(j).y - 0.16), () => LIP, MATERIAL.snow);
-    band((j) => P(E(j), 0.18, E(j).y - 0.16), (j) => P(E(j), 0.24, -0.32), () => LIP, MATERIAL.snow);
-    // frozen shelf (flat ring, faces up) and its icy side
-    band((j) => P(E(j), 0.24, -0.32), (j) => P(E(j), shelf, -0.32), () => SHELF, MATERIAL.ice);
-    band((j) => P(E(j), shelf, -0.32), (j) => P(E(j), shelf + 0.05, -0.85), () => SHELF_SIDE, MATERIAL.stone);
+    band((j) => P(E(j), 0, E(j).y), (j) => P(E(j), 0.18, E(j).y - 0.16), () => this.colors.lip, this.colors.cls);
+    band((j) => P(E(j), 0.18, E(j).y - 0.16), (j) => P(E(j), 0.24, -0.32), () => this.colors.lip, this.colors.cls);
+    // frozen shelf (flat ring, faces up) and its icy side; a warm island has a ring of shallow glowing reef water
+    const warm = !!L.ground;
+    if (warm) {
+      // wet sand where the waves reach, then the reef water: foam, shallows and a deeper blue edge, all softly glowing
+      band((j) => P(E(j), 0.24, -0.32), (j) => P(E(j), 0.34, -0.36), () => WET_SAND, MATERIAL.stone);
+      const water = (dr0: number, dr1: number, c: Rgb8, g: number): void => {
+        for (let j = 0; j < n; j++) {
+          const j1 = (j + 1) % n;
+          const em = [60, 220, 235, Math.round(g * 16)];
+          const v = (e: (typeof edge)[number], dr: number): number => b.vertex(P(e, dr, -0.38), [0, 1, 0], c, MATERIAL.water, em);
+          const a0 = v(E(j), dr0);
+          const a1 = v(E(j1), dr0);
+          const b0 = v(E(j), dr1);
+          const b1 = v(E(j1), dr1);
+          b.tri(a0, b1, b0);
+          b.tri(a0, a1, b1);
+        }
+      };
+      water(0.34, 0.55, REEF_FOAM, 1.1);
+      water(0.55, shelf * 0.6, REEF_SHALLOW, 0.55);
+      water(shelf * 0.6, shelf, REEF_DEEP, 0.3);
+      band((j) => P(E(j), shelf, -0.38), (j) => P(E(j), shelf + 0.05, -0.85), () => REEF_SIDE, MATERIAL.stone);
+    } else {
+      band((j) => P(E(j), 0.24, -0.32), (j) => P(E(j), shelf, -0.32), () => SHELF, MATERIAL.ice);
+      band((j) => P(E(j), shelf, -0.32), (j) => P(E(j), shelf + 0.05, -0.85), () => SHELF_SIDE, MATERIAL.stone);
+    }
     // faceted rock cone: rings shrink with depth; facets grouped in threes for big planes
     // bulging upper strata, then a long taper (reads below the island from the isometric camera)
     const rings = [
@@ -312,9 +386,9 @@ export class Terrain {
     const tip = [0, -0.85 - depth, 0];
     const last = rings.length - 1;
     for (let j = 0; j < n; j++) b.flatTri(ringPt(last, j), ringPt(last, (j + 1) % n), tip, ROCK[ROCK.length - 1]!, MATERIAL.stone);
-    // icicles hanging from the shelf edge
+    // icicles hanging from the shelf edge (none on a warm island)
     for (let j = 0; j < n; j += 2) {
-      if (rnd() < 0.45) continue;
+      if (warm || rnd() < 0.45) continue;
       const e = E(j);
       const q = P(e, shelf + 0.02, 0);
       const x = q[0]!;

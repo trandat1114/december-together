@@ -14,6 +14,9 @@ import math
 import dt_common as dt
 
 HIP, KNEE, WAIST, SHOULDER, ELBOW, NECK = 0.42, 0.22, 0.5, 0.76, 0.59, 0.86
+# Coplanar rule (docs/MODEL_CHECKLIST.md, tools/asset-factory/coplanar_check.mjs): overlapping parts never share a
+# face plane; keep >= 2 mm between caps / sides of different parts. The lower coat's top is pulled in by this much.
+COAT_TUCK = 0.004
 
 SKIN = {"fair": "#F8DFCF", "light": "#F0C9A8", "tan": "#D9A27A", "brown": "#9C6644", "deep": "#6E4630"}
 HAIR = {"dark": "#2A1D1A", "brown": "#5A3A2A", "auburn": "#8A4A2E", "black": "#1E1618", "white": "#E8E4DC", "blond": "#C9A46A"}
@@ -78,7 +81,9 @@ def build_person(col, v, key, santa=False):
             skate = m(f"rig_shin{side}_skate", v["skates"], rough=0.6)
             steel = m(f"rig_shin{side}_blade", "#D6DCE6", rough=0.2, metallic=0.9)
             lace = m(f"rig_shin{side}_lace", "#C9C2BC" if v["skates"] != "#F7F4EE" else "#B8423A", rough=0.8)
-            parts.append(dt.cylinder(f"v_skateleg{side}", 0.07, 0.15, (sx * 0.09, 0, 0.165), skate, col, sides=10, smooth=True))
+            # boot shaft sleeves the thigh: 5 mm wider than the trousers (r 0.07) and topped at 0.235, below the shin's
+            # top cap (0.24), so no face is shared with the thigh or the shin (was r 0.07 to 0.24: z-fought at the knee)
+            parts.append(dt.cylinder(f"v_skateleg{side}", 0.075, 0.145, (sx * 0.09, 0, 0.1625), skate, col, sides=10, smooth=True))
             parts.append(dt.box(f"v_skate{side}", (0.13, 0.22, 0.09), (sx * 0.09, -0.03, 0.105), skate, col, bev=0.035, seg=2))
             parts.append(dt.box(f"v_skatelace{side}", (0.03, 0.12, 0.012), (sx * 0.09, -0.08, 0.152), lace, col, rot=(-18, 0, 0), bev=0.0))
             parts.append(dt.box(f"v_skatesole{side}", (0.12, 0.22, 0.02), (sx * 0.09, -0.03, 0.055), m(f"rig_shin{side}_skatesole", "#3A2C28"), col, bev=0.0))
@@ -104,7 +109,8 @@ def build_person(col, v, key, santa=False):
         hem_z = 0.4
         cassock = m("rig_skirt_cassock", coat, rough=0.85)
         parts.append(dt.cylinder("v_cassock", 0.25, 0.4, (0, 0, 0.3), cassock, col, sides=14, radius_top=0.2, smooth=True))
-        parts.append(dt.cylinder("v_cassockhem", 0.255, 0.03, (0, 0, 0.115), m("rig_skirt_cassockhem", dt.mix_hex(coat, "#182336", 0.35)), col, sides=14, smooth=True))
+        # hem 3 mm below the cassock's bottom (0.1) so the two bottom caps never share a plane
+        parts.append(dt.cylinder("v_cassockhem", 0.255, 0.03, (0, 0, 0.112), m("rig_skirt_cassockhem", dt.mix_hex(coat, "#182336", 0.35)), col, sides=14, smooth=True))
         white = m("rig_pelvis_surplice", "#F7F4EE", rough=0.9)
         parts.append(dt.cylinder("v_surplice_low", 0.275, WAIST - 0.36 + 0.02, (0, 0, 0.36 + (WAIST - 0.36 + 0.02) / 2), white, col, sides=14, radius_top=0.2, smooth=True))
         parts.append(dt.cylinder("v_surplice_lace", 0.28, 0.03, (0, 0, 0.37), m("rig_pelvis_lace", "#E8E0D0", rough=1.0), col, sides=14, smooth=True))
@@ -119,7 +125,10 @@ def build_person(col, v, key, santa=False):
     else:
         hem_z = 0.26 if v.get("long_coat") else 0.32
         r_at = lambda z: 0.26 * girth + (top_r - 0.26 * girth) * (z - hem_z) / (0.82 - hem_z)
-        parts.append(dt.cylinder("v_coatlow", 0.26 * girth, WAIST - hem_z + 0.02, (0, 0, hem_z + (WAIST - hem_z + 0.02) / 2), low, col, sides=12, radius_top=r_at(WAIST + 0.02), smooth=True))
+        # the lower coat overlaps the upper one by 2 cm (WAIST..WAIST+0.02) so the waist never gapes when the spine
+        # bends; its top is pulled in by COAT_TUCK so that band sits inside v_coatup instead of on the same cone
+        parts.append(dt.cylinder("v_coatlow", 0.26 * girth, WAIST - hem_z + 0.02, (0, 0, hem_z + (WAIST - hem_z + 0.02) / 2), low, col, sides=12,
+                                 radius_top=r_at(WAIST + 0.02) - COAT_TUCK, smooth=True))
         parts.append(dt.cylinder("v_hem", 0.268 * girth, 0.06, (0, 0, hem_z + 0.025), trim_low if not santa else fur_low, col, sides=12, smooth=True))
     if fur_coat:
         # pink fur jacket: soft bumpy body, big fluffy collar, cuffs and hem
@@ -153,14 +162,18 @@ def build_person(col, v, key, santa=False):
         parts.append(dt.box("v_placket", (0.035, 0.02, 0.27), (0, -0.2, 0.64), trim_up, col, rot=(-10, 0, 0), bev=0.0))
         parts.append(dt.box("v_placket_low", (0.035, 0.02, 0.16), (0, -0.235, 0.42), trim_low, col, rot=(-10, 0, 0), bev=0.0))
         for i, z in enumerate((0.47, 0.58, 0.69)):
-            parts.append(dt.blob(f"v_button{i}", (0.02, 0.012, 0.02), (0.035, -0.236 + (z - 0.47) * 0.17, z),
+            # buttons on the lower coat follow its tuck so they stay sewn on
+            tuck = COAT_TUCK * (z - hem_z) / (WAIST + 0.02 - hem_z) if z < WAIST else 0.0
+            parts.append(dt.blob(f"v_button{i}", (0.02, 0.012, 0.02), (0.035, -0.236 + (z - 0.47) * 0.17 + tuck, z),
                                  m("rig_pelvis_button" if z < WAIST else "rig_body_button", "#BA9459", rough=0.5, metallic=0.4), col, subdiv=1))
         for i, sx in enumerate((-0.13, 0.13)):
             parts.append(dt.box(f"v_pocket{i}", (0.09, 0.02, 0.07), (sx, -0.235, 0.43), trim_low, col, rot=(-12, 0, sx * -60), bev=0.0))
     if not fur_coat and not robe:
-        parts.append(dt.cylinder("v_collar", 0.19, 0.06, (0, 0, 0.79), fur, col, sides=12, smooth=True))
+        # collar top 5 mm above the coat's top cap (0.82): the coat cap is buried inside instead of z-fighting it
+        parts.append(dt.cylinder("v_collar", 0.19, 0.065, (0, 0, 0.7925), fur, col, sides=12, smooth=True))
     if v.get("shawl"):
-        parts.append(dt.cylinder("v_shawl", 0.24, 0.16, (0, 0, 0.74), scarf_m, col, sides=12, radius_top=0.16, smooth=True))
+        # shawl top at 0.815, inside the coat and below the collar top (was 0.82: three caps on one plane)
+        parts.append(dt.cylinder("v_shawl", 0.24, 0.155, (0, 0, 0.7375), scarf_m, col, sides=12, radius_top=0.16, smooth=True))
     elif not santa and not fur_coat and not robe:
         parts.append(dt.cylinder("v_scarf", 0.175, 0.075, (0, 0, 0.835), scarf_m, col, sides=12, smooth=True))
         parts.append(dt.box("v_scarf_t1", (0.075, 0.035, 0.24), (0.075, -0.18, 0.68), scarf_m, col, rot=(10, 0, -8), bev=0.012, seg=1))
@@ -196,7 +209,8 @@ def build_person(col, v, key, santa=False):
         b = (hx + 0.06, -0.42, 0.06)
         from village import _tapered
         parts.append(_tapered("v_shovel_handle", 0.016, 0.016, a, b, wood, col, sides=6))
-        parts.append(dt.box("v_shovel_grip", (0.09, 0.025, 0.025), (hx, -0.01, 0.43), wood, col, bev=0.0))
+        # grip bottom 2 mm above the cuff's bottom cap (0.4175)
+        parts.append(dt.box("v_shovel_grip", (0.09, 0.025, 0.025), (hx, -0.01, 0.432), wood, col, bev=0.0))
         parts.append(dt.box("v_shovel_blade", (0.2, 0.17, 0.025), (hx + 0.06, -0.5, 0.04), blade, col, rot=(-15, 0, 0), bev=0.0))
         parts.append(dt.box("v_shovel_snow", (0.16, 0.12, 0.03), (hx + 0.06, -0.5, 0.065), m("rig_forearmr_snow", "#DCE7F1", rough=1.0), col, rot=(-15, 0, 0), bev=0.0, smooth=True))
     # ---- head (pivot neck): chibi-sized
@@ -218,7 +232,8 @@ def build_person(col, v, key, santa=False):
         g = m("rig_head_glasses", "#2A2226", rough=0.4)
         for i, sx in enumerate((-0.065, 0.065)):
             parts.append(dt.cylinder(f"v_lens{i}", 0.04, 0.012, (sx, -0.178, hc + 0.02), g, col, sides=8, rot=(90, 0, 0)))
-            parts.append(dt.cylinder(f"v_lensin{i}", 0.03, 0.014, (sx, -0.179, hc + 0.02), m("rig_head_lensglass", "#CFE2EE", rough=0.2), col, sides=8, rot=(90, 0, 0)))
+            # glass: same front face as before (y -0.186), back 2 mm in front of the frame's back (-0.172)
+            parts.append(dt.cylinder(f"v_lensin{i}", 0.03, 0.012, (sx, -0.180, hc + 0.02), m("rig_head_lensglass", "#CFE2EE", rough=0.2), col, sides=8, rot=(90, 0, 0)))
         parts.append(dt.box("v_bridge", (0.05, 0.01, 0.01), (0, -0.18, hc + 0.03), g, col, bev=0.0))
     if v.get("beard") or santa:
         beard = m("rig_head_beard", "#F2EEE6", rough=1.0)

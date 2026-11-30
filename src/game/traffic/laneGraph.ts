@@ -4,6 +4,7 @@ export type LaneDirection = 1 | -1;
 
 export interface LaneNode {
   readonly id: number;
+  /** road index, or -1 for a point inside a curved junction connector */
   readonly road: number;
   readonly sample: number;
   readonly dir: LaneDirection;
@@ -20,6 +21,43 @@ export interface LaneEdge {
   /** Junction id, or -1 for a normal road segment. */
   readonly conflictZone: number;
 }
+
+/** A junction box: the area round one or more close junctions that crossing movements must reserve. */
+export interface JunctionBox {
+  readonly x: number;
+  readonly z: number;
+  readonly r: number;
+}
+
+/** Two oriented bodies (centre, unit heading, half length, half width) overlap by more than `margin` (SAT). */
+export function bodiesTouch(ax: number, az: number, atx: number, atz: number, ahl: number, ahw: number, bx: number, bz: number, btx: number, btz: number, bhl: number, bhw: number, margin: number): boolean {
+  const dx = bx - ax;
+  const dz = bz - az;
+  // bounding circles first (most pairs are far apart)
+  const ra0 = ahl + ahw;
+  const rb0 = bhl + bhw;
+  if (dx * dx + dz * dz > (ra0 + rb0 + margin) ** 2) return false;
+  const ab = Math.abs(atx * btx + atz * btz);
+  const ac = Math.abs(-atz * btx + atx * btz);
+  // axes of A: its heading and its side
+  if (Math.abs(dx * atx + dz * atz) > ahl + bhl * ab + bhw * ac + margin) return false;
+  if (Math.abs(-dx * atz + dz * atx) > ahw + bhl * ac + bhw * ab + margin) return false;
+  // axes of B
+  if (Math.abs(dx * btx + dz * btz) > bhl + ahl * ab + ahw * ac + margin) return false;
+  if (Math.abs(-dx * btz + dz * btx) > bhw + ahl * ac + ahw * ab + margin) return false;
+  return true;
+}
+
+
+/** The largest vehicle body (bus_a): half length, half width. */
+const BUS_HL = 1.67;
+const BUS_HW = 0.565;
+
+/**
+ * Junctions whose circles are closer than this along the road are one box: a stopped bus (3.4 m) plus its stop-line
+ * margin always fits between two separate boxes, so no vehicle waits for one box while still inside another.
+ */
+const MERGE_GAP = 4.6;
 
 interface HeapItem {
   node: number;
@@ -44,6 +82,17 @@ export class LaneGraph {
   /** nodes of the largest strongly connected component: every one can reach every other one */
   private routable: Int32Array = new Int32Array(0);
   private readonly isRoutable: Uint8Array;
+  /** junction boxes (close junctions merged) and the box each node lies in (-1 outside) */
+  readonly boxes: JunctionBox[] = [];
+  private nodeBox: Int32Array = new Int32Array(0);
+  /** the part of a box a node lies in: one junction circle, or the road joining two merged circles */
+  private nodeSub: Int32Array = new Int32Array(0);
+  /** number of box parts */
+  subCount = 0;
+  private readonly junctionCircles: { x: number; z: number; r: number }[] = [];
+  /** tight curves where two buses cannot meet: long vehicles route round them when they can */
+  private readonly narrowCircles: { x: number; z: number; r: number }[] = [];
+  private narrow: Uint8Array = new Uint8Array(0);
 
   constructor(net: RoadNet, laneOffset = 0.8) {
     this.roads = net.roads;
@@ -61,11 +110,139 @@ export class LaneGraph {
       if (road.spec.closed) continue;
       const n = road.samples.length;
       const ends = new Set(net.junctions.filter((j) => j.arriving === road.index).map((j) => (j.inside[0] === 0 ? 0 : n - 1)));
-      if (!ends.has(0)) this.connectIds(this.get(road.index, 0, -1), this.get(road.index, 0, 1), -1);
-      if (!ends.has(n - 1)) this.connectIds(this.get(road.index, n - 1, 1), this.get(road.index, n - 1, -1), -1);
+      // the turn crosses the other lane, so it is a box of its own
+      const turnBack = (from: number, to: number, end: number): void => {
+        this.connectCurve(from, to, -1, 1.1);
+        const p = road.samples[end]!;
+        const dir = end === 0 ? -1 : 1;
+        this.junctionCircles.push({ x: p.x + p.tx * dir * 0.6, z: p.z + p.tz * dir * 0.6, r: this.laneOffset + 1.9 });
+      };
+      if (!ends.has(0)) turnBack(this.get(road.index, 0, -1), this.get(road.index, 0, 1), 0);
+      if (!ends.has(n - 1)) turnBack(this.get(road.index, n - 1, 1), this.get(road.index, n - 1, -1), n - 1);
     }
+    for (const road of this.roads) this.findNarrows(road);
+    this.narrow = new Uint8Array(this.nodes.length);
+    for (const node of this.nodes) if (this.narrowCircles.some((c) => Math.hypot(node.x - c.x, node.z - c.z) < c.r)) this.narrow[node.id] = 1;
     this.isRoutable = new Uint8Array(this.nodes.length);
     this.findRoutable();
+    this.buildBoxes();
+  }
+
+  /**
+   * Narrow sections: where two buses meeting in opposite lanes would touch (tight curves), the road is a box of its
+   * own, so oncoming vehicles take turns through it while vehicles the same way still follow one another.
+   */
+  private findNarrows(road: Road): void {
+    // where two buses would touch: a one-lane box (vehicles that still clear each other pass together; the box only
+    // serialises bodies that would touch), and long vehicles route round it when they can
+    for (const run of this.narrowRuns(road, BUS_HL, BUS_HW)) {
+      this.narrowCircles.push({ x: run.x, z: run.z, r: run.span / 2 + 1.5 });
+      this.junctionCircles.push({ x: run.x, z: run.z, r: run.span / 2 + BUS_HL + 1.2 });
+    }
+  }
+
+  /** Runs of samples where two bodies of the given size meeting in opposite lanes would touch. */
+  private narrowRuns(road: Road, hl: number, hw: number): { x: number; z: number; span: number }[] {
+    const n = road.samples.length;
+    const narrow = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) {
+      const a = this.lookup.get(this.key(road.index, i, 1));
+      if (a === undefined) continue;
+      const A = this.node(a);
+      for (let d = -8; d <= 8 && !narrow[i]; d += 1) {
+        const j = road.spec.closed ? (i + d + n) % n : i + d;
+        if (j < 0 || j >= n) continue;
+        const b = this.lookup.get(this.key(road.index, j, -1));
+        if (b === undefined) continue;
+        const B = this.node(b);
+        if (bodiesTouch(A.x, A.z, A.tx, A.tz, hl, hw, B.x, B.z, B.tx, B.tz, hl, hw, 0.06)) narrow[i] = 1;
+      }
+    }
+    const runs: { x: number; z: number; span: number }[] = [];
+    for (let i = 0; i < n; i += 1) {
+      if (!narrow[i] || (i > 0 && narrow[i - 1])) continue;
+      let j = i;
+      while (j + 1 < n && narrow[j + 1]) j += 1;
+      const mid = road.samples[Math.floor((i + j) / 2)]!;
+      runs.push({ x: mid.x, z: mid.z, span: Math.hypot(road.samples[j]!.x - road.samples[i]!.x, road.samples[j]!.z - road.samples[i]!.z) });
+      i = j;
+    }
+    return runs;
+  }
+
+  /** The junction box a node lies in, or -1. */
+  boxOf(id: number): number {
+    return this.nodeBox[id] ?? -1;
+  }
+
+  /** The part of its box a node lies in (a junction circle or a merged link), or -1. */
+  subOf(id: number): number {
+    return this.nodeSub[id] ?? -1;
+  }
+
+  /**
+   * Junction circles closer than a bus length are merged into one box, so a car never holds one box while waiting
+   * for the next one a few metres on (the classic two-junction gridlock), and a car leaving a box always fits.
+   */
+  private buildBoxes(): void {
+    const circles = this.junctionCircles;
+    const parent = circles.map((_, i) => i);
+    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+    // pairs merged directly: the road between them belongs to the box too (a capsule joining the two circles)
+    const links: [number, number][] = [];
+    for (let i = 0; i < circles.length; i += 1) {
+      for (let j = i + 1; j < circles.length; j += 1) {
+        const a = circles[i]!;
+        const b = circles[j]!;
+        if (Math.hypot(a.x - b.x, a.z - b.z) < a.r + b.r + MERGE_GAP) {
+          parent[find(i)] = find(j);
+          links.push([i, j]);
+        }
+      }
+    }
+    const boxOfCircle = new Map<number, number>();
+    const members: number[][] = [];
+    for (let i = 0; i < circles.length; i += 1) {
+      const root = find(i);
+      if (!boxOfCircle.has(root)) {
+        boxOfCircle.set(root, members.length);
+        members.push([]);
+      }
+      members[boxOfCircle.get(root)!]!.push(i);
+    }
+    for (const list of members) {
+      const x = list.reduce((sum, i) => sum + circles[i]!.x, 0) / list.length;
+      const z = list.reduce((sum, i) => sum + circles[i]!.z, 0) / list.length;
+      const r = Math.max(...list.map((i) => Math.hypot(circles[i]!.x - x, circles[i]!.z - z) + circles[i]!.r));
+      this.boxes.push({ x, z, r });
+    }
+    this.nodeBox = new Int32Array(this.nodes.length).fill(-1);
+    this.nodeSub = new Int32Array(this.nodes.length).fill(-1);
+    this.subCount = circles.length + links.length;
+    for (const node of this.nodes) {
+      for (let k = 0; k < circles.length; k += 1) {
+        const c = circles[k]!;
+        if (Math.hypot(node.x - c.x, node.z - c.z) < c.r) {
+          this.nodeBox[node.id] = boxOfCircle.get(find(k))!;
+          this.nodeSub[node.id] = k;
+          break;
+        }
+      }
+      if (this.nodeBox[node.id]! >= 0) continue;
+      for (let li = 0; li < links.length; li += 1) {
+        const [i, j] = links[li]!;
+        const a = circles[i]!;
+        const b = circles[j]!;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const t = Math.max(0, Math.min(1, ((node.x - a.x) * dx + (node.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+        if (Math.hypot(node.x - (a.x + dx * t), node.z - (a.z + dz * t)) < Math.min(a.r, b.r)) {
+          this.nodeBox[node.id] = boxOfCircle.get(find(i))!;
+          this.nodeSub[node.id] = circles.length + li;
+          break;
+        }
+      }
+    }
   }
 
   /** Number of nodes every route can start from and end at. */
@@ -123,8 +300,23 @@ export class LaneGraph {
     return this.isRoutable[id] === 1;
   }
 
-  /** A* route over directed lanes. Returns an empty route only when no route exists. */
-  route(start: number, goal: number): Int32Array {
+  /** A node lies on a tight curve too narrow for two buses to meet. */
+  isNarrow(id: number): boolean {
+    return this.narrow[id] === 1;
+  }
+
+  /** A destination for a long vehicle: a routable lane node off the narrow curves when one can be found. */
+  destinationAvoiding(seed: number): number {
+    let d = this.destination(seed);
+    for (let k = 1; k < 24 && this.narrow[d] === 1; k += 1) d = this.destination(seed + k * 7919);
+    return d;
+  }
+
+  /**
+   * A* route over directed lanes. Returns an empty route only when no route exists. A long vehicle (`avoidNarrow`)
+   * pays eight times the length through tight curves, so it takes them only when there is no other way.
+   */
+  route(start: number, goal: number, avoidNarrow = false): Int32Array {
     if (start === goal) return Int32Array.of(start);
     const count = this.nodes.length;
     if (count === 0 || start < 0 || start >= count || goal < 0 || goal >= count) return new Int32Array(0);
@@ -141,7 +333,7 @@ export class LaneGraph {
       if (current === goal) return this.reconstruct(parent, goal);
       for (const edge of this.outgoing(current)) {
         if (closed[edge.to] === 1) continue;
-        const nextG = g[current]! + edge.length;
+        const nextG = g[current]! + (avoidNarrow && this.narrow[edge.to] === 1 ? edge.length * 8 : edge.length);
         if (nextG >= g[edge.to]!) continue;
         g[edge.to] = nextG;
         parent[edge.to] = current;
@@ -201,15 +393,60 @@ export class LaneGraph {
         mainSample = i;
       }
     }
-    const enter = this.get(arriving.index, mouth, away);
-    const leave = this.get(arriving.index, mouth, (-away) as LaneDirection);
-    const reach = main.half * 0.6;
+    // turns start a little before the crossing point and end a little into the arriving road: a wide, smooth arc
+    const into = Math.max(0, Math.min(arriving.samples.length - 1, mouth + away * 6));
+    const enter = this.get(arriving.index, into, away);
+    const leave = this.get(arriving.index, into, (-away) as LaneDirection);
+    const reach = main.half * 0.6 + 2.2;
+    const ends: number[] = [enter, leave];
     for (const mainDir of [1, -1] as LaneDirection[]) {
-      const before = this.offsetSample(main, mainSample, -mainDir, reach);
-      const after = this.offsetSample(main, mainSample, mainDir, reach);
-      this.connectIds(this.get(main.index, before, mainDir), enter, zone);
-      this.connectIds(leave, this.get(main.index, after, mainDir), zone);
+      const before = this.get(main.index, this.offsetSample(main, mainSample, -mainDir, reach), mainDir);
+      const after = this.get(main.index, this.offsetSample(main, mainSample, mainDir, reach), mainDir);
+      this.connectCurve(before, enter, zone, 0.5);
+      this.connectCurve(leave, after, zone, 0.5);
+      ends.push(before, after);
     }
+    // the box: every connector end lies inside it, plus a little room for the car bodies
+    const c = main.samples[mainSample]!;
+    // room beyond the connector ends for the swing of a bus's corners
+    const r = Math.max(...ends.map((id) => Math.hypot(this.node(id).x - c.x, this.node(id).z - c.z))) + 1.0;
+    this.junctionCircles.push({ x: c.x, z: c.z, r });
+  }
+
+  /**
+   * A curved connector: a cubic Bezier from one lane node to another along their tangents, sampled into short edges
+   * through new nodes (road -1), so cars turn on a smooth arc instead of pivoting on a corner. `bend` scales the
+   * control arms by the chord (U-turns pass an absolute arm length instead, when the chord is tiny).
+   */
+  private connectCurve(from: number, to: number, zone: number, bend: number): void {
+    if (from === to) return;
+    const a = this.node(from);
+    const b = this.node(to);
+    const chord = Math.hypot(b.x - a.x, b.z - a.z);
+    const arm = zone < 0 ? bend : chord * bend;
+    const p1 = [a.x + a.tx * arm, a.z + a.tz * arm];
+    const p2 = [b.x - b.tx * arm, b.z - b.tz * arm];
+    const at = (t: number): [number, number, number, number] => {
+      const u = 1 - t;
+      const x = u * u * u * a.x + 3 * u * u * t * p1[0]! + 3 * u * t * t * p2[0]! + t * t * t * b.x;
+      const z = u * u * u * a.z + 3 * u * u * t * p1[1]! + 3 * u * t * t * p2[1]! + t * t * t * b.z;
+      const dx = 3 * u * u * (p1[0]! - a.x) + 6 * u * t * (p2[0]! - p1[0]!) + 3 * t * t * (b.x - p2[0]!);
+      const dz = 3 * u * u * (p1[1]! - a.z) + 6 * u * t * (p2[1]! - p1[1]!) + 3 * t * t * (b.z - p2[1]!);
+      const l = Math.hypot(dx, dz) || 1;
+      return [x, z, dx / l, dz / l];
+    };
+    const length = chord + arm;
+    const steps = Math.max(2, Math.round(length / 0.4));
+    let prev = from;
+    for (let k = 1; k < steps; k += 1) {
+      const [x, z, tx, tz] = at(k / steps);
+      const id = this.nodes.length;
+      this.nodes.push({ id, road: -1, sample: -1, dir: 1, x, z, tx, tz });
+      this.edges.push([]);
+      this.connectIds(prev, id, zone);
+      prev = id;
+    }
+    this.connectIds(prev, to, zone);
   }
 
   /** The sample `distance` along the road from `sample` in direction `dir` (clamped on open roads). */
@@ -281,8 +518,9 @@ export class LaneGraph {
     const list: number[] = [];
     for (let i = 0; i < n; i += 1) {
       if (comp[i] === best) {
-        list.push(i);
         this.isRoutable[i] = 1;
+        // routes start and end on real lanes, never halfway round a junction curve
+        if (this.nodes[i]!.road >= 0) list.push(i);
       }
     }
     this.routable = Int32Array.from(list);

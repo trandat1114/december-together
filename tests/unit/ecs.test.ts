@@ -145,7 +145,8 @@ describe('World and typed-array ECS', () => {
         expect(store.dense[denseSlot!]).toBe(index);
       }
     }
-  });
+    // about 4 s alone; the scene-building tests (world overlap, walk graph) run beside it and slow it past 5 s
+  }, 20_000);
 
   it('invalidates a query only when an included store version changes', () => {
     const world = new World(4);

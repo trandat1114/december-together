@@ -7,6 +7,15 @@ import { RIG, rigAmplitude, rigTint } from './rig';
  * the way; the rider pedals (RIG.RIDE, crank phase from distance) and the passenger rides side-saddle on the rack
  * (RIG.PASSENGER). Fixed step, no allocation per step.
  */
+/** A zebra crossing a bike may meet: centre, the road's unit tangent there, and the carriageway half width. */
+export interface Zebra {
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  half: number;
+}
+
 export interface BikeSpec {
   bike: number;
   rider: { mesh: number; scale: number };
@@ -33,6 +42,11 @@ interface Bike {
   /** seconds stopped behind a car; then the bike goes round it for a moment (no car/bike stand-off) */
   wait: number;
   ghost: number;
+  /** what it stopped for last (diagnostics): 0 nothing, 1 car, 2 person, 3 bike */
+  held: number;
+  /** seconds held by someone standing in the way, then seconds edging round them */
+  peopleWait: number;
+  edge: number;
 }
 
 const SADDLE_Y = 0.535;
@@ -73,7 +87,7 @@ export class Bicycles {
       this.riders.push(rider);
       if (passenger) this.passengers.push(passenger);
       const total = cum[n]!;
-      const b: Bike = { spec, bike, rider, passenger, cum, total, s: total * spec.startT, v: spec.speed, heading: 0, crank: 0, bellCooldown: 2, x: 0, z: 0, wait: 0, ghost: 0 };
+      const b: Bike = { spec, bike, rider, passenger, cum, total, s: total * spec.startT, v: spec.speed, heading: 0, crank: 0, bellCooldown: 2, x: 0, z: 0, wait: 0, ghost: 0, held: 0, peopleWait: 0, edge: 0 };
       this.locate(b);
       b.heading = this.tangent(b);
       this.bikes.push(b);
@@ -82,15 +96,53 @@ export class Bicycles {
   }
 
   /** Bike positions (x, z) for cars to give way to. */
-  positions(out: Float32Array): number {
+  /** Diagnostics: x, z, speed and what each bike is holding back for (0 none, 1 car, 2 person, 3 bike). */
+  debug(): number[][] {
+    return this.bikes.map((b) => [Math.round(b.x * 10) / 10, Math.round(b.z * 10) / 10, Math.round(b.v * 100) / 100, b.held, Math.round(b.ghost * 10) / 10]);
+  }
+
+  /** Bike positions (x, z), and their headings when `headings` is given (people at a zebra watch them). */
+  positions(out: Float32Array, headings?: Float32Array): number {
     let n = 0;
     for (const b of this.bikes) {
-      if (n * 2 + 1 >= out.length) break;
+      if (n * 2 + 1 >= out.length || (headings && n >= headings.length)) break;
       out[n * 2] = b.x;
       out[n * 2 + 1] = b.z;
+      if (headings) headings[n] = b.heading;
       n++;
     }
     return n;
+  }
+
+  /** Zebra crossings on the bikes' roads: centre, road tangent and carriageway half width. */
+  setZebras(zebras: readonly Zebra[]): void {
+    this.zebras = zebras;
+  }
+  private zebras: readonly Zebra[] = [];
+
+  /**
+   * How far ahead (from the bike) to stop for a zebra in use: someone on its stripes or standing at its kerb, on the
+   * bike's road within 5 m; Infinity when none. A bike already at the stripes rides on.
+   */
+  private zebraStop(b: Bike, fx: number, fz: number, people: Float32Array, peopleCount: number): number {
+    let stop = Infinity;
+    for (const z of this.zebras) {
+      const dx = z.x - b.x;
+      const dz = z.z - b.z;
+      const along = dx * fx + dz * fz;
+      if (along < 1.0 || along > 5) continue;
+      if (Math.abs(fx * z.tx + fz * z.tz) < 0.7 || Math.abs(-dx * z.tz + dz * z.tx) > z.half + 0.5) continue;
+      for (let i = 0; i < peopleCount; i++) {
+        const px = people[i * 2]! - z.x;
+        const pz = people[i * 2 + 1]! - z.z;
+        if (Math.abs(px * z.tx + pz * z.tz) < 0.9 && Math.abs(-px * z.tz + pz * z.tx) < z.half + 0.8) {
+          // the front wheel stops short of the stripes (the target speed reaches 0 at 1.1 m from an obstacle)
+          stop = Math.min(stop, along - 0.25);
+          break;
+        }
+      }
+    }
+    return stop;
   }
 
   update(dt: number, cars: Float32Array, carCount: number, people: Float32Array, peopleCount: number, reducedMotion: boolean): void {
@@ -107,7 +159,8 @@ export class Bicycles {
           const dz = xs[i * 2 + 1]! - b.z;
           const along = dx * fx + dz * fz;
           const lateral = Math.abs(-dx * fz + dz * fx);
-          if (along > 0.3 && along < 4 && lateral < 0.75) {
+          // people only when on the carriageway in front of the wheel (someone waiting at the kerb is 0.6 m out)
+          if (along > 0.3 && along < 4 && lateral < (isPerson ? 0.5 : 0.75)) {
             ahead = Math.min(ahead, along);
             if (isPerson) person = Math.min(person, along);
             else carAhead = Math.min(carAhead, along);
@@ -116,7 +169,20 @@ export class Bicycles {
       };
       if (b.ghost > 0) b.ghost -= dt;
       else scan(cars, carCount, false);
-      scan(people, peopleCount, true);
+      // after ringing for a moment the rider edges round someone standing in the way (people never step aside)
+      if (b.edge > 0) b.edge -= dt;
+      else scan(people, peopleCount, true);
+      // a zebra in use: stop before the stripes and let them cross, never edge through people there and no bell
+      // (owner 2026-11-29: a cyclist pushed through someone crossing, who could not cross, and both were stuck)
+      const zebra = this.zebraStop(b, fx, fz, people, peopleCount);
+      if (zebra < ahead) ahead = zebra;
+      if (b.v < 0.05 && person < 1.3) {
+        b.peopleWait += dt;
+        if (b.peopleWait > 2.5) {
+          b.edge = 2.5;
+          b.peopleWait = 0;
+        }
+      } else b.peopleWait = 0;
       if (b.v < 0.05 && carAhead < 3) {
         b.wait += dt;
         if (b.wait > 3) {
@@ -131,6 +197,7 @@ export class Bicycles {
         const along = dx * fx + dz * fz;
         if (along > 0.3 && along < 3 && Math.abs(-dx * fz + dz * fx) < 0.6) ahead = Math.min(ahead, along);
       }
+      b.held = ahead >= 3.2 ? 0 : ahead === carAhead ? 1 : ahead === person ? 2 : 3;
       const cruise = b.spec.speed * (reducedMotion ? 0.7 : 1);
       const target = ahead < 1.1 ? 0 : ahead < 3.2 ? cruise * ((ahead - 1.1) / 2.1) : cruise;
       b.v += Math.max(-2.2 * dt, Math.min(0.9 * dt, target - b.v));

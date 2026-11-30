@@ -5,6 +5,8 @@ export interface RailTrackSpec {
   points: readonly (readonly [number, number])[];
   closed: boolean;
   blocks?: number;
+  /** rail head height for an elevated line (a viaduct); otherwise the ground */
+  height?: number;
 }
 
 export interface RailStationSpec {
@@ -24,10 +26,24 @@ export interface TrainSpec {
   cars?: { mesh: number; length: number }[];
   /** gap between cars */
   gap?: number;
+  /** body tint (sRGB packed ABGR) for every car */
+  tint?: number;
 }
 
 /** Height of the rail head above the ground (railMesh.ts builds the track to this). */
 export const RAIL_TOP = 0.16;
+
+/** Where one train is on its track (level crossings watch these; see crossings.ts). */
+export interface TrainSpan {
+  /** index of the train's track */
+  track: number;
+  /** distance along the track of the front end of the first car */
+  nose: number;
+  /** from the nose to the rear end of the last car */
+  length: number;
+  /** current speed (m/s, always forward) */
+  speed: number;
+}
 
 interface TrackState {
   readonly spec: RailTrackSpec;
@@ -47,6 +63,8 @@ interface TrainState {
   speed: number;
   dwell: number;
   waiting: number;
+  /** the station the train is standing at, if any */
+  stationId: string | null;
 }
 
 const EPSILON = 1e-5;
@@ -110,6 +128,81 @@ export class RailSystem {
     return count;
   }
 
+  /** The train standing at a station right now (doors open), or -1; and the seconds it will still stand there. */
+  dwellingAt(stationId: string): number {
+    return this.trains.findIndex((train) => train.stationId === stationId && train.dwell > 0.6);
+  }
+
+  dwellLeft(train: number): number {
+    return this.trains[train]?.dwell ?? 0;
+  }
+
+  /** Centres (x, z) of one train's cars; returns how many were written. */
+  trainCars(train: number, out: Float32Array): number {
+    const t = this.trains[train];
+    if (!t) return 0;
+    let n = 0;
+    for (const car of t.cars) {
+      if ((n + 1) * 2 > out.length) break;
+      const i = entityIndex(car.entity);
+      out[n * 2] = this.c.Transform.x[i]!;
+      out[n * 2 + 1] = this.c.Transform.z[i]!;
+      n += 1;
+    }
+    return n;
+  }
+
+  get trackCount(): number {
+    return this.tracks.length;
+  }
+
+  trackLength(track: number): number {
+    return this.tracks[track]?.length ?? 0;
+  }
+
+  trackClosed(track: number): boolean {
+    return this.tracks[track]?.spec.closed ?? false;
+  }
+
+  /** The point of a track nearest (x, z): out = [distance along the track, distance from it, unit tangent x, z]. */
+  nearestOnTrack(track: number, x: number, z: number, out: Float64Array): void {
+    const t = this.tracks[track];
+    out[0] = 0;
+    out[1] = Infinity;
+    if (!t) return;
+    const points = t.spec.points;
+    const segments = t.spec.closed ? points.length : points.length - 1;
+    for (let i = 0; i < segments; i += 1) {
+      const a = points[i]!;
+      const b = points[(i + 1) % points.length]!;
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const l2 = dx * dx + dz * dz;
+      if (l2 < EPSILON) continue;
+      const u = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / l2, 0, 1);
+      const d = Math.hypot(x - (a[0] + dx * u), z - (a[1] + dz * u));
+      if (d >= out[1]!) continue;
+      const l = Math.sqrt(l2);
+      out[0] = t.cumulative[i]! + u * l;
+      out[1] = d;
+      out[2] = dx / l;
+      out[3] = dz / l;
+    }
+  }
+
+  /** Where train `train` is: its track, the distance of its front end, its length and speed. False if none. */
+  trainSpan(train: number, out: TrainSpan): boolean {
+    const t = this.trains[train];
+    if (!t) return false;
+    const first = t.cars[0]!;
+    const last = t.cars[t.cars.length - 1]!;
+    out.track = this.tracks.indexOf(t.track);
+    out.nose = t.distance + first.length / 2;
+    out.length = first.length / 2 + last.back + last.length / 2;
+    out.speed = t.speed;
+    return true;
+  }
+
   blockOwners(trackId: string): readonly number[] {
     const blocks = this.tracks.find((track) => track.spec.id === trackId)?.blocks;
     return blocks ? Array.from(blocks) : [];
@@ -140,12 +233,12 @@ export class RailSystem {
     consist.forEach((car, k) => {
       const entity = this.world.create();
       addComponent(this.c.Transform, entity, { x: 0, y: 0, z: 0, rotY: 0, scale: 1 });
-      addComponent(this.c.Renderable, entity, { mesh: car.mesh, flags: 0b11, tint: 0xffffffff });
+      addComponent(this.c.Renderable, entity, { mesh: car.mesh, flags: 0b11, tint: spec.tint ?? 0xffffffff });
       if (k > 0) back += consist[k - 1]!.length / 2 + gap + car.length / 2;
       cars.push({ entity, length: car.length, back });
     });
     const start = spec.startT ?? ((index + 0.5) / Math.max(1, trainCount));
-    return { spec, entity: cars[0]!.entity, cars, track, distance: wrap(start * track.length, track.length), speed: 0, dwell: 0, waiting: 0 };
+    return { spec, entity: cars[0]!.entity, cars, track, distance: wrap(start * track.length, track.length), speed: 0, dwell: 0, waiting: 0, stationId: null };
   }
 
   /** Every car's x, z (for road traffic to keep clear of level crossings); returns the count written. */
@@ -200,6 +293,7 @@ export class RailSystem {
     if (train.dwell > 0) {
       train.dwell = Math.max(0, train.dwell - dt);
       train.speed = approach(train.speed, 0, 4 * dt);
+      if (train.dwell === 0) train.stationId = null;
       return;
     }
     if (blocked) {
@@ -219,6 +313,7 @@ export class RailSystem {
       train.distance = station.distance;
       train.dwell = Math.max(0, station.dwell);
       train.speed = 0;
+      train.stationId = station.id;
     } else train.distance = nextDistance;
   }
 
@@ -265,7 +360,7 @@ export class RailSystem {
       const index = entityIndex(car.entity);
       this.c.Transform.x[index] = x;
       this.c.Transform.z[index] = z;
-      this.c.Transform.y[index] = this.ground(x, z) + RAIL_TOP;
+      this.c.Transform.y[index] = (train.track.spec.height ?? this.ground(x, z)) + RAIL_TOP;
       this.c.Transform.rotY[index] = Math.atan2(f.x - r.x, f.z - r.z);
     }
   }

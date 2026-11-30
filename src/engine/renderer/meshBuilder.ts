@@ -16,6 +16,12 @@ export const MATERIAL = {
   smoke: 8,
   ice: 9,
   flame: 10,
+  /** class 11 = twinkling festive bulbs (GLB emissive sockets) */
+  bulb: 11,
+  /** lagoon water: reflections, caustics and bioluminescent glow (emissive alpha = glow strength) */
+  water: 12,
+  /** spins about the local z axis through the mesh origin (Ferris wheel); emissive still applies */
+  spinZ: 13,
 } as const;
 
 export interface MeshData {

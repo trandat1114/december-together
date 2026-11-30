@@ -1,0 +1,63 @@
+{
+  "id": "mall_a",
+  "title": "Snowfall Galleria mall",
+  "family": "mall",
+  "triangles": 3420,
+  "bounds_blender_zup": {
+    "min": [
+      -5.7,
+      -4.565,
+      0.0
+    ],
+    "max": [
+      5.7,
+      3.0,
+      5.7
+    ]
+  },
+  "size": [
+    11.4,
+    7.565,
+    5.7
+  ],
+  "sockets": [
+    "socket_light_entrance"
+  ],
+  "materials": [
+    "fabric_awning_0",
+    "fabric_awning_1",
+    "fabric_awning_2",
+    "fabric_awning_3",
+    "fabric_cranberry",
+    "glass_bulb_amber",
+    "glass_bulb_green",
+    "glass_bulb_red",
+    "glass_door_dark",
+    "glass_mall_door",
+    "glass_mall_star",
+    "glass_shopfront",
+    "glass_warm",
+    "metal_brass",
+    "metal_mall_ac",
+    "pine_dark",
+    "pine_wreath",
+    "plaster_mall",
+    "snow",
+    "stone",
+    "stone_mall_band",
+    "wood_roof_cranberry",
+    "wood_trim_cream"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    11,
+    6
+  ],
+  "tri_budget": [
+    800,
+    16000
+  ],
+  "ground_radius": 7.5,
+  "glb_bytes": 227228,
+  "glb_sha256": "60a1a373614620e8df6413f8c999dd27c4933041964dc46303c326fb11cdd38d"
+}

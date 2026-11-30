@@ -43,6 +43,25 @@ fn noise2(p: vec2f) -> f32 {
   let band = p.y * 0.9 + p.x * 0.45;
   let mw = exp(-pow((band - 0.95) * 3.2, 2.0)) * (0.55 + 0.45 * noise2(p * 7.0)) * (0.6 + 0.4 * noise2(p * 23.0));
   c += srgb_to_linear(vec3f(0.36, 0.38, 0.62)) * mw * 0.12;
+  // northern lights: three curtains of soft vertical rays folding slowly across the upper sky (muted, never neon)
+  if (F.aurora.x > 0.0 && y > 0.45) {
+    var au = vec3f(0.0);
+    for (var k = 0; k < 3; k++) {
+      let fk = f32(k);
+      let q = p * (1.0 - fk * 0.12) + vec2f(fk * 1.7, 0.0);
+      let base = 0.64 + fk * 0.08 + 0.085 * sin(q.x * (1.1 + fk * 0.5) + t * (0.045 + fk * 0.018) + fk * 2.1)
+        + 0.035 * (noise2(vec2f(q.x * 2.2 + t * 0.03, fk * 9.0)) - 0.5);
+      let dy = y - base;
+      let edge = smoothstep(-0.02, 0.012, dy);
+      let fade = exp(-max(dy, 0.0) * (7.5 - fk * 1.8));
+      let rays = 0.3 + 0.7 * pow(noise2(vec2f(q.x * 46.0 + fk * 17.0, t * 0.22 + fk)), 1.6);
+      let fold = 0.5 + 0.5 * sin(q.x * 5.0 + t * 0.11 + fk * 1.9 + noise2(vec2f(q.x * 2.5, t * 0.08 + fk)) * 3.5);
+      let col = mix(vec3f(0.16, 0.78, 0.52), vec3f(0.50, 0.26, 0.78), smoothstep(0.0, 0.16, dy) * 0.85);
+      au += col * edge * fade * rays * (0.15 + 0.85 * fold * fold) * (1.0 - fk * 0.28);
+    }
+    let breathe = 0.75 + 0.25 * sin(t * 0.09) * sin(t * 0.037 + 1.0);
+    c += au * 0.3 * F.aurora.x * breathe * smoothstep(0.45, 0.7, y);
+  }
   // stars: a sparse grid with jitter, twinkling
   let px = p * F.viewport.y / 3.2;
   let cell = floor(px);

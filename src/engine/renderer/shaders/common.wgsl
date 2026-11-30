@@ -15,6 +15,8 @@ struct Frame {
   viewport: vec4f,    // w, h, 1/w, 1/h
   focus: vec4f,       // camera focus xyz, w zoom
   wind: vec4f,        // x, z direction * strength, z gust, w snow intensity
+  climate: vec4f,     // a warm climate bubble (tropical island): x, z, radius, soft edge (radius 0 = none)
+  aurora: vec4f,      // northern lights: x intensity 0..1, y hue drift, z/w unused
   lights: array<Light, 32>,
 };
 
