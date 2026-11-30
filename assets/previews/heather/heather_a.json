@@ -1,0 +1,41 @@
+{
+  "id": "heather_a",
+  "title": "Winter heather, magenta",
+  "family": "heather",
+  "triangles": 168,
+  "bounds_blender_zup": {
+    "min": [
+      -0.259,
+      -0.219,
+      -0.125
+    ],
+    "max": [
+      0.308,
+      0.249,
+      0.279
+    ]
+  },
+  "size": [
+    0.567,
+    0.468,
+    0.404
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_heather_pink",
+    "leaf_heather",
+    "snow"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    40,
+    400
+  ],
+  "ground_radius": 0.6,
+  "glb_bytes": 23952,
+  "glb_sha256": "9c3b8d99f19da962750ee66e9c70bc018ede15e4e623f87708da1abd2e2e358e"
+}

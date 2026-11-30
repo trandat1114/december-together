@@ -33,6 +33,18 @@ export interface TrainSpec {
 /** Height of the rail head above the ground (railMesh.ts builds the track to this). */
 export const RAIL_TOP = 0.16;
 
+/** Where one train is on its track (level crossings watch these; see crossings.ts). */
+export interface TrainSpan {
+  /** index of the train's track */
+  track: number;
+  /** distance along the track of the front end of the first car */
+  nose: number;
+  /** from the nose to the rear end of the last car */
+  length: number;
+  /** current speed (m/s, always forward) */
+  speed: number;
+}
+
 interface TrackState {
   readonly spec: RailTrackSpec;
   readonly cumulative: Float64Array;
@@ -138,6 +150,57 @@ export class RailSystem {
       n += 1;
     }
     return n;
+  }
+
+  get trackCount(): number {
+    return this.tracks.length;
+  }
+
+  trackLength(track: number): number {
+    return this.tracks[track]?.length ?? 0;
+  }
+
+  trackClosed(track: number): boolean {
+    return this.tracks[track]?.spec.closed ?? false;
+  }
+
+  /** The point of a track nearest (x, z): out = [distance along the track, distance from it, unit tangent x, z]. */
+  nearestOnTrack(track: number, x: number, z: number, out: Float64Array): void {
+    const t = this.tracks[track];
+    out[0] = 0;
+    out[1] = Infinity;
+    if (!t) return;
+    const points = t.spec.points;
+    const segments = t.spec.closed ? points.length : points.length - 1;
+    for (let i = 0; i < segments; i += 1) {
+      const a = points[i]!;
+      const b = points[(i + 1) % points.length]!;
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const l2 = dx * dx + dz * dz;
+      if (l2 < EPSILON) continue;
+      const u = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / l2, 0, 1);
+      const d = Math.hypot(x - (a[0] + dx * u), z - (a[1] + dz * u));
+      if (d >= out[1]!) continue;
+      const l = Math.sqrt(l2);
+      out[0] = t.cumulative[i]! + u * l;
+      out[1] = d;
+      out[2] = dx / l;
+      out[3] = dz / l;
+    }
+  }
+
+  /** Where train `train` is: its track, the distance of its front end, its length and speed. False if none. */
+  trainSpan(train: number, out: TrainSpan): boolean {
+    const t = this.trains[train];
+    if (!t) return false;
+    const first = t.cars[0]!;
+    const last = t.cars[t.cars.length - 1]!;
+    out.track = this.tracks.indexOf(t.track);
+    out.nose = t.distance + first.length / 2;
+    out.length = first.length / 2 + last.back + last.length / 2;
+    out.speed = t.speed;
+    return true;
   }
 
   blockOwners(trackId: string): readonly number[] {

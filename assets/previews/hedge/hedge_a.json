@@ -1,0 +1,40 @@
+{
+  "id": "hedge_a",
+  "title": "Clipped hedge segment",
+  "family": "hedge",
+  "triangles": 216,
+  "bounds_blender_zup": {
+    "min": [
+      -0.8,
+      -0.275,
+      0.0
+    ],
+    "max": [
+      0.8,
+      0.275,
+      0.775
+    ]
+  },
+  "size": [
+    1.6,
+    0.55,
+    0.775
+  ],
+  "sockets": [],
+  "materials": [
+    "pine_hedge",
+    "snow"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    2,
+    1
+  ],
+  "tri_budget": [
+    24,
+    300
+  ],
+  "ground_radius": 1.2,
+  "glb_bytes": 9876,
+  "glb_sha256": "4e4412c401bc9380e153a1c275b7a7c0f542785ee3e4c626a8d024057ce7cd58"
+}

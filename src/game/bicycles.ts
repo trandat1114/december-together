@@ -7,6 +7,15 @@ import { RIG, rigAmplitude, rigTint } from './rig';
  * the way; the rider pedals (RIG.RIDE, crank phase from distance) and the passenger rides side-saddle on the rack
  * (RIG.PASSENGER). Fixed step, no allocation per step.
  */
+/** A zebra crossing a bike may meet: centre, the road's unit tangent there, and the carriageway half width. */
+export interface Zebra {
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  half: number;
+}
+
 export interface BikeSpec {
   bike: number;
   rider: { mesh: number; scale: number };
@@ -92,15 +101,48 @@ export class Bicycles {
     return this.bikes.map((b) => [Math.round(b.x * 10) / 10, Math.round(b.z * 10) / 10, Math.round(b.v * 100) / 100, b.held, Math.round(b.ghost * 10) / 10]);
   }
 
-  positions(out: Float32Array): number {
+  /** Bike positions (x, z), and their headings when `headings` is given (people at a zebra watch them). */
+  positions(out: Float32Array, headings?: Float32Array): number {
     let n = 0;
     for (const b of this.bikes) {
-      if (n * 2 + 1 >= out.length) break;
+      if (n * 2 + 1 >= out.length || (headings && n >= headings.length)) break;
       out[n * 2] = b.x;
       out[n * 2 + 1] = b.z;
+      if (headings) headings[n] = b.heading;
       n++;
     }
     return n;
+  }
+
+  /** Zebra crossings on the bikes' roads: centre, road tangent and carriageway half width. */
+  setZebras(zebras: readonly Zebra[]): void {
+    this.zebras = zebras;
+  }
+  private zebras: readonly Zebra[] = [];
+
+  /**
+   * How far ahead (from the bike) to stop for a zebra in use: someone on its stripes or standing at its kerb, on the
+   * bike's road within 5 m; Infinity when none. A bike already at the stripes rides on.
+   */
+  private zebraStop(b: Bike, fx: number, fz: number, people: Float32Array, peopleCount: number): number {
+    let stop = Infinity;
+    for (const z of this.zebras) {
+      const dx = z.x - b.x;
+      const dz = z.z - b.z;
+      const along = dx * fx + dz * fz;
+      if (along < 1.0 || along > 5) continue;
+      if (Math.abs(fx * z.tx + fz * z.tz) < 0.7 || Math.abs(-dx * z.tz + dz * z.tx) > z.half + 0.5) continue;
+      for (let i = 0; i < peopleCount; i++) {
+        const px = people[i * 2]! - z.x;
+        const pz = people[i * 2 + 1]! - z.z;
+        if (Math.abs(px * z.tx + pz * z.tz) < 0.9 && Math.abs(-px * z.tz + pz * z.tx) < z.half + 0.8) {
+          // the front wheel stops short of the stripes (the target speed reaches 0 at 1.1 m from an obstacle)
+          stop = Math.min(stop, along - 0.25);
+          break;
+        }
+      }
+    }
+    return stop;
   }
 
   update(dt: number, cars: Float32Array, carCount: number, people: Float32Array, peopleCount: number, reducedMotion: boolean): void {
@@ -130,6 +172,10 @@ export class Bicycles {
       // after ringing for a moment the rider edges round someone standing in the way (people never step aside)
       if (b.edge > 0) b.edge -= dt;
       else scan(people, peopleCount, true);
+      // a zebra in use: stop before the stripes and let them cross, never edge through people there and no bell
+      // (owner 2026-11-29: a cyclist pushed through someone crossing, who could not cross, and both were stuck)
+      const zebra = this.zebraStop(b, fx, fz, people, peopleCount);
+      if (zebra < ahead) ahead = zebra;
       if (b.v < 0.05 && person < 1.3) {
         b.peopleWait += dt;
         if (b.peopleWait > 2.5) {

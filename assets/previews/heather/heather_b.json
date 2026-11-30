@@ -1,0 +1,41 @@
+{
+  "id": "heather_b",
+  "title": "Winter heather, white",
+  "family": "heather",
+  "triangles": 168,
+  "bounds_blender_zup": {
+    "min": [
+      -0.274,
+      -0.233,
+      -0.094
+    ],
+    "max": [
+      0.309,
+      0.244,
+      0.279
+    ]
+  },
+  "size": [
+    0.583,
+    0.477,
+    0.373
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_heather_white",
+    "leaf_heather",
+    "snow"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    40,
+    400
+  ],
+  "ground_radius": 0.6,
+  "glb_bytes": 23952,
+  "glb_sha256": "23e6c0835a81a9faaf295f9b39720627a34dbfc260fbac2a9ac3c7336e310f3b"
+}

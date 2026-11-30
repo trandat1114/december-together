@@ -51,12 +51,52 @@ const REEF_DEEP = hexToRgb8('#2C8DAA');
 const REEF_SIDE = hexToRgb8('#2E6F8C');
 const STONES: Rgb8[] = [hexToRgb8('#8F969F'), hexToRgb8('#9C9893'), hexToRgb8('#878E9A'), hexToRgb8('#A39C92')];
 
-function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): [number, number] {
+/** Distance from a point to a segment (no allocation: this runs for every height and path query). */
+function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax;
   const dz = bz - az;
   const l2 = dx * dx + dz * dz || 1;
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
-  return [Math.hypot(px - (ax + dx * t), pz - (az + dz * t)), t];
+  const ex = px - (ax + dx * t);
+  const ez = pz - (az + dz * t);
+  return Math.sqrt(ex * ex + ez * ez);
+}
+
+/** A polyline cut into runs of segments, each with its bounding box, so far runs are skipped exactly. */
+interface Run {
+  pts: [number, number][];
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+const RUN = 12;
+function runsOf(lines: [number, number][][]): Run[] {
+  const out: Run[] = [];
+  for (const l of lines) {
+    for (let i = 0; i < l.length - 1; i += RUN) {
+      const pts = l.slice(i, Math.min(l.length, i + RUN + 1));
+      const xs = pts.map((p) => p[0]);
+      const zs = pts.map((p) => p[1]);
+      out.push({ pts, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) });
+    }
+  }
+  return out;
+}
+/** Nearest distance from (x, z) to any run, or `cap` when none is closer. */
+function runsDistance(runs: Run[], x: number, z: number, cap: number): number {
+  let best = cap;
+  for (const r of runs) {
+    const bx = Math.max(r.minX - x, 0, x - r.maxX);
+    const bz = Math.max(r.minZ - z, 0, z - r.maxZ);
+    if (bx * bx + bz * bz >= best * best) continue;
+    const p = r.pts;
+    for (let i = 0; i < p.length - 1; i++) {
+      const d = distToSegment(x, z, p[i]![0], p[i]![1], p[i + 1]![0], p[i + 1]![1]);
+      if (d < best) best = d;
+    }
+  }
+  return best;
 }
 
 /** Catmull-Rom resample of the authored path control points. */
@@ -86,24 +126,22 @@ export class Terrain {
   readonly pathSamples: [number, number][][];
   readonly land: Landforms;
   private readonly flatSamples: [number, number][][];
+  /** the same lines in boxed runs (pathDistance and lineDistance skip far runs; results are exact) */
+  private readonly pathRuns: Run[];
+  private readonly flatRuns: Run[];
 
   constructor(readonly layout: TerrainLayout) {
     this.pathSamples = layout.paths.map((p) => samplePath(p, 0.2));
     // coarse copies of the road lines (every ~1 unit) keep the flattening query cheap
     this.flatSamples = (layout.flatLines ?? []).map((l) => l.filter((_, i) => i % 3 === 0 || i === l.length - 1));
+    this.pathRuns = runsOf(this.pathSamples);
+    this.flatRuns = runsOf(this.flatSamples);
     this.land = new Landforms(layout.mesas ?? [], layout.pond ?? null, layout.stairs ?? [], (x, z) => this.height(x, z));
   }
 
   /** Distance (XZ) from the nearest path centre line. */
   pathDistance(x: number, z: number): number {
-    let best = Infinity;
-    for (const s of this.pathSamples) {
-      for (let i = 0; i < s.length - 1; i++) {
-        const [d] = distToSegment(x, z, s[i]![0], s[i]![1], s[i + 1]![0], s[i + 1]![1]);
-        if (d < best) best = d;
-      }
-    }
-    return best;
+    return runsDistance(this.pathRuns, x, z, Infinity);
   }
 
   /** Walkable / placeable surface: mesa tops, stair flights, else the snow ground (incl. the pond bowl). */
@@ -119,44 +157,39 @@ export class Terrain {
   height(x: number, z: number): number {
     const L = this.layout;
     const seed = L.seed;
-    let h = 0.16 * fbm(x * 0.21, z * 0.21, seed, 3) + 0.05 * fbm(x * 0.9, z * 0.9, seed + 5, 2);
-    // soft back hill towards the far side of the view (-x, -z)
-    const back = -(x + z) / Math.SQRT2;
-    h += smoothstep(3.5, 11, back) * (1.1 + 0.5 * fbm(x * 0.15, z * 0.15, seed + 9, 2)) * (L.hill ?? 1);
-    // flattened yards and path corridor
+    // flattened yards and path corridor first: where the ground is fully flat the noise is multiplied by zero, so it
+    // is not computed at all (walkers ask for this height every step; the result is the same)
     let flat = 0;
     for (const f of L.flats) flat = Math.max(flat, 1 - smoothstep(f.r * 0.75, f.r, Math.hypot(x - f.x, z - f.z)));
     const pd = this.pathDistance(x, z);
     flat = Math.max(flat, 1 - smoothstep(L.pathWidth * 0.6, L.pathWidth * 1.6, pd));
-    if (this.flatSamples.length) {
+    if (flat < 1 && this.flatSamples.length) {
       const fr = L.flatLineR ?? 2.6;
       const fd = this.lineDistance(x, z, fr + 1.6);
       flat = Math.max(flat, 1 - smoothstep(fr, fr + 1.6, fd));
     }
-    h *= 1 - flat;
+    let h = 0;
+    if (flat < 1) {
+      h = 0.16 * fbm(x * 0.21, z * 0.21, seed, 3) + 0.05 * fbm(x * 0.9, z * 0.9, seed + 5, 2);
+      // soft back hill towards the far side of the view (-x, -z)
+      const hill = smoothstep(3.5, 11, -(x + z) / Math.SQRT2);
+      if (hill > 0) h += hill * (1.1 + 0.5 * fbm(x * 0.15, z * 0.15, seed + 9, 2)) * (L.hill ?? 1);
+      h *= 1 - flat;
+    }
     // packed path sits a touch lower than the surrounding snow
     h -= (1 - smoothstep(0, L.pathWidth, pd)) * 0.05;
     // the frozen pond sits in a bowl below the meadow (flattened bottom under the ice sheet)
     h -= this.land ? this.land.pondDepth(x, z) : 0;
     // the snow surface rounds down slightly towards the diorama rim
     const r = Math.hypot(x, z);
-    h -= smoothstep(this.edgeRadius(Math.atan2(z, x)) - 1.6, this.edgeRadius(Math.atan2(z, x)), r) * (L.float ? 0.12 : 0.3);
+    const edge = this.edgeRadius(Math.atan2(z, x));
+    h -= smoothstep(edge - 1.6, edge, r) * (L.float ? 0.12 : 0.3);
     return h;
   }
 
   /** Distance to the nearest flattened road line (capped at `cap` for speed). */
   private lineDistance(x: number, z: number, cap: number): number {
-    let best = cap;
-    for (const s of this.flatSamples) {
-      for (let i = 0; i < s.length - 1; i++) {
-        const a = s[i]!;
-        const b = s[i + 1]!;
-        if (Math.min(a[0], b[0]) - cap > x || Math.max(a[0], b[0]) + cap < x || Math.min(a[1], b[1]) - cap > z || Math.max(a[1], b[1]) + cap < z) continue;
-        const [d] = distToSegment(x, z, a[0], a[1], b[0], b[1]);
-        if (d < best) best = d;
-      }
-    }
-    return best;
+    return runsDistance(this.flatRuns, x, z, cap);
   }
 
   /** Irregular rim radius of the round diorama base at angle theta. */

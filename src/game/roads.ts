@@ -235,6 +235,8 @@ export class RoadNet {
   private readonly dist: Float64Array;
 
   readonly junctions: Junction[] = [];
+  /** junctions run by traffic lights (traffic/signals.ts paints their stop lines): no give-way line or triangles */
+  readonly signalised = new Set<number>();
   /** each corner's drawn asphalt outline and bounds (lazily, see cornerPolygon) */
   private readonly cornerPolys = new Map<JunctionCorner, { poly: Float64Array; minX: number; maxX: number; minZ: number; maxZ: number }>();
 
@@ -565,8 +567,10 @@ export class RoadNet {
         for (let j = 0; j < lat.length; j++) {
           const [x, z] = P(i, lat[j]!);
           const edge = j === 0 || j === lat.length - 1;
-          // no snow-dusted edge where this edge runs across another carriageway (junction mouths)
-          const open = (edge || j === 1 || j === lat.length - 2) && (plain[i * 2 + (j < lat.length / 2 ? 0 : 1)] === 1 || this.onRoad(x, z, -0.05, r.index));
+          // no snow-dusted edge where this edge runs across another carriageway (junction mouths), nor on a road
+          // without sidewalks (a parking aisle: the bays carry on its surface)
+          const outer = edge || j === 1 || j === lat.length - 2;
+          const open = outer && (walk <= 0 || plain[i * 2 + (j < lat.length / 2 ? 0 : 1)] === 1 || this.onRoad(x, z, -0.05, r.index));
           const k = open ? rnd() * 0.06 : edge ? 0.55 + rnd() * 0.3 : j === 1 || j === lat.length - 2 ? 0.12 + rnd() * 0.15 : rnd() * 0.08;
           b.vertex([x, yR, z], up, mix(tone, SNOW, k), MATERIAL.stone);
         }
@@ -617,8 +621,9 @@ export class RoadNet {
         }
       }
 
-      // ---- plowed snowbanks along the outer edge of the sidewalks (not on bridges, not at junctions)
-      for (let i = 0; i < n; i += 2) {
+      // ---- plowed snowbanks along the outer edge of the sidewalks (not on bridges, not at junctions, not along a
+      // parking aisle)
+      for (let i = 0; i < n && walk > 0; i += 2) {
         for (const sideIdx of [0, 1]) {
           if (cut[i]![sideIdx] || rnd() < 0.45) continue;
           const side = sideIdx === 0 ? -1 : 1;
@@ -632,6 +637,7 @@ export class RoadNet {
     // ---- junctions: curb returns and stop lines
     for (const j of this.junctions) {
       for (const c of j.corners) this.buildCorner(b, c);
+      this.buildSeamUnderlay(b, j);
       const A = this.roads[j.arriving]!;
       const q = A.samples[j.mouth]!;
       const y = ROAD_Y + Math.max(j.arriving, j.main) * 0.002 + 0.006;
@@ -641,13 +647,16 @@ export class RoadNet {
       const bx = q.x - j.dx * 0.45;
       const bz = q.z - j.dz * 0.45;
       const P = (o: number, l: number): number[] => [bx + nx * o - j.dx * l, y, bz + nz * o - j.dz * l];
-      const split = A.half >= 1.2;
+      // no splitter island where an access road meets a parking aisle (a road without sidewalks)
+      const split = A.half >= 1.2 && this.roads[j.main]!.spec.walk > 0;
       const sr = Math.min(0.55, A.half * 0.28);
       const inner = split ? sr + 0.12 : 0.06;
-      upTri(b, P(inner, -0.08), P(inner, 0.08), P(A.half - 0.15, 0.08), STRIPE, MATERIAL.snow);
-      upTri(b, P(inner, -0.08), P(A.half - 0.15, 0.08), P(A.half - 0.15, -0.08), STRIPE, MATERIAL.snow);
-      // give-way triangles painted before it
-      for (let o = inner + 0.24; o < A.half - 0.3; o += 0.42) upTri(b, P(o - 0.13, 0.55), P(o + 0.13, 0.55), P(o, 0.95), STRIPE, MATERIAL.snow);
+      if (!this.signalised.has(this.junctions.indexOf(j))) {
+        upTri(b, P(inner, -0.08), P(inner, 0.08), P(A.half - 0.15, 0.08), STRIPE, MATERIAL.snow);
+        upTri(b, P(inner, -0.08), P(A.half - 0.15, 0.08), P(A.half - 0.15, -0.08), STRIPE, MATERIAL.snow);
+        // give-way triangles painted before it
+        for (let o = inner + 0.24; o < A.half - 0.3; o += 0.42) upTri(b, P(o - 0.13, 0.55), P(o + 0.13, 0.55), P(o, 0.95), STRIPE, MATERIAL.snow);
+      }
       // a lane arrow on the way in, pointing at the junction
       {
         const lo = (inner + A.half) / 2;
@@ -731,29 +740,45 @@ export class RoadNet {
     return out;
   }
 
-  private buildCorner(b: MeshBuilder, c: JunctionCorner): void {
-    const yR = ROAD_Y + Math.max(c.arriving, c.main) * 0.002 + 0.003;
-    const yW = WALK_Y + Math.max(c.arriving, c.main) * 0.002 + 0.004;
+  /** The curb return sampled at `segs + 1` points, each with its unit normal pointing into the land. */
+  private curbCurve(c: JunctionCorner, segs: number): { kx: number; kz: number; curve: { x: number; z: number; nx: number; nz: number }[] } {
     const { kx, kz, P } = this.curbReturn(c);
-    const segs = 12;
+    const tangent = (t: number): [number, number] => {
+      const u = 1 - t;
+      const tx = 2 * u * (kx - c.bx) + 2 * t * (c.mx - kx);
+      const tz = 2 * u * (kz - c.bz) + 2 * t * (c.mz - kz);
+      const tl = Math.hypot(tx, tz) || 1;
+      return [tx / tl, tz / tl];
+    };
+    // the normal points into the land (away from the control point). Decide its side once, at the middle of the
+    // curve: at the two tangent points the control point lies on the tangent line itself, so a per-point test there
+    // is a coin toss, and a flipped end put its curb and sidewalk lead-in out on the carriageway
+    const [mx0, mz0] = P(0.5);
+    const [mtx, mtz] = tangent(0.5);
+    const sense = -mtz * (mx0 - kx) + mtx * (mz0 - kz) < 0 ? -1 : 1;
     const curve = Array.from({ length: segs + 1 }, (_, k) => {
       const t = k / segs;
       const [x, z] = P(t);
-      // tangent and the normal pointing into the land (away from the control point)
-      const u = 1 - t;
-      let tx = 2 * u * (kx - c.bx) + 2 * t * (c.mx - kx);
-      let tz = 2 * u * (kz - c.bz) + 2 * t * (c.mz - kz);
-      const tl = Math.hypot(tx, tz) || 1;
-      tx /= tl;
-      tz /= tl;
-      let nx = -tz;
-      let nz = tx;
-      if (nx * (x - kx) + nz * (z - kz) < 0) {
-        nx = -nx;
-        nz = -nz;
-      }
-      return { x, z, nx, nz };
+      const [tx, tz] = tangent(t);
+      return { x, z, nx: -tz * sense, nz: tx * sense };
     });
+    return { kx, kz, curve };
+  }
+
+  /**
+   * The middle of a corner's curved sidewalk, from the arriving road's side round to the main road's: the walking
+   * line round a junction corner for the villagers' walk graphs (town.ts).
+   */
+  cornerWalk(c: JunctionCorner, segs = 6): [number, number][] {
+    const off = 0.14 + (c.walk - 0.14) / 2;
+    return this.curbCurve(c, segs).curve.map((p): [number, number] => [p.x + p.nx * off, p.z + p.nz * off]);
+  }
+
+  private buildCorner(b: MeshBuilder, c: JunctionCorner): void {
+    const yR = ROAD_Y + Math.max(c.arriving, c.main) * 0.002 + 0.003;
+    const yW = WALK_Y + Math.max(c.arriving, c.main) * 0.002 + 0.004;
+    const segs = 12;
+    const { kx, kz, curve } = this.curbCurve(c, segs);
     const at = (k: number, off: number, y: number): number[] => [curve[k]!.x + curve[k]!.nx * off, y, curve[k]!.z + curve[k]!.nz * off];
     const corner = [kx, yR, kz];
     const tone = ASPHALT[0]!;
@@ -801,6 +826,44 @@ export class RoadNet {
       up(pt(0, 0.14, yW), pt(L, 0.14, yW), pt(L, c.walk, yW), WALK[1]!);
       up(pt(0, 0.14, yW), pt(L, c.walk, yW), pt(0, c.walk, yW), WALK[1]!);
     }
+  }
+
+  /**
+   * Asphalt laid just under the carriageways along every line where two junction surfaces meet: each corner's two
+   * curb lines (the corner fill against the arriving and the main road) and the main road's curb line across the
+   * mouth (main road against the arriving road's last strip). Those surfaces share the line but not its vertices, so
+   * the rasteriser leaves hairline gaps there, and the snow under the road showed through as dotted light lines
+   * across the junction (owner 2026-11-29: "broken junctions"). Below the roads it is hidden except in those gaps.
+   */
+  private buildSeamUnderlay(b: MeshBuilder, j: Junction): void {
+    const y = ROAD_Y - 0.004;
+    const half = 0.35;
+    const strip = (pts: number[]): void => {
+      for (let k = 0; k + 3 < pts.length; k += 2) {
+        const x0 = pts[k]!;
+        const z0 = pts[k + 1]!;
+        const x1 = pts[k + 2]!;
+        const z1 = pts[k + 3]!;
+        const len = Math.hypot(x1 - x0, z1 - z0);
+        if (len < 1e-4) continue;
+        // overlap the next piece a little along the line too, so the strip itself has no gaps at the bends
+        const ux = ((x1 - x0) / len) * 0.05;
+        const uz = ((z1 - z0) / len) * 0.05;
+        const nx = (-(z1 - z0) / len) * half;
+        const nz = ((x1 - x0) / len) * half;
+        const a = [x0 - ux + nx, y, z0 - uz + nz];
+        const c = [x1 + ux + nx, y, z1 + uz + nz];
+        const d = [x1 + ux - nx, y, z1 + uz - nz];
+        const e = [x0 - ux - nx, y, z0 - uz - nz];
+        upTri(b, a, c, d, ASPHALT[0]!, MATERIAL.stone);
+        upTri(b, a, d, e, ASPHALT[0]!, MATERIAL.stone);
+      }
+    };
+    for (const c of j.corners) {
+      strip(c.bEdge);
+      strip(c.mEdge);
+    }
+    if (j.corners.length === 2) strip([j.corners[0]!.cx, j.corners[0]!.cz, j.corners[1]!.cx, j.corners[1]!.cz]);
   }
 
   /**

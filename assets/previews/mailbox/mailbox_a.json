@@ -1,0 +1,44 @@
+{
+  "id": "mailbox_a",
+  "title": "Red mailbox on a post",
+  "family": "mailbox",
+  "triangles": 134,
+  "bounds_blender_zup": {
+    "min": [
+      -0.14,
+      -0.29,
+      0.0
+    ],
+    "max": [
+      0.14,
+      0.16,
+      1.275
+    ]
+  },
+  "size": [
+    0.28,
+    0.45,
+    1.275
+  ],
+  "sockets": [],
+  "materials": [
+    "metal_brass",
+    "metal_mailbox_dark",
+    "metal_mailbox_flag",
+    "metal_mailbox_red",
+    "snow",
+    "wood_dark"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    24,
+    300
+  ],
+  "ground_radius": 0.7,
+  "glb_bytes": 11924,
+  "glb_sha256": "fd0c96e6c73c25340a705ff49ba63754635eb5466398fe001cf2d06bf24b675f"
+}

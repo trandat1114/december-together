@@ -1,0 +1,42 @@
+{
+  "id": "reeds_a",
+  "title": "Reeds and cattails",
+  "family": "reeds",
+  "triangles": 342,
+  "bounds_blender_zup": {
+    "min": [
+      -0.532,
+      -0.461,
+      -0.162
+    ],
+    "max": [
+      0.544,
+      0.448,
+      1.106
+    ]
+  },
+  "size": [
+    1.075,
+    0.909,
+    1.268
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_cattail",
+    "leaf_reed",
+    "leaf_reed_dry",
+    "snow"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    40,
+    400
+  ],
+  "ground_radius": 0.8,
+  "glb_bytes": 31412,
+  "glb_sha256": "4b0eb8222c48510ea090ea5f3f12ffcdbfb2a9a1d149d85464975726d9015210"
+}

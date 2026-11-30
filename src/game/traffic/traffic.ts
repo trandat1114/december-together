@@ -1,5 +1,7 @@
 import { addComponent, entityIndex, type CoreComponents, type Entity, type World } from '../../engine/ecs';
+import { CROSSING_DUE, CROSSING_LAYOUT, CROSSING_STOP } from '../rail/crossings';
 import { bodiesTouch, type LaneGraph } from './laneGraph';
+import { SignalAspect } from './signals';
 
 export interface TrafficSpec {
   mesh: number;
@@ -22,7 +24,60 @@ export interface TrafficStats {
   breakers: number;
   /** vehicles holding a junction box right now */
   inBoxes: number;
+  /** vehicles waiting for a train right now (at a level-crossing stop line, or queued behind one that is) */
+  trainWaiting: number;
+  /** longest continuous wait for a train (s); not counted in maxStill */
+  maxTrainWait: number;
+  /** times a vehicle stopped at a level-crossing stop line for a train */
+  railStops: number;
+  /** vehicles waiting at a red (or amber) light right now, or queued behind one that is */
+  signalWaiting: number;
+  /** longest continuous wait at a traffic light (s); not counted in maxStill */
+  maxSignalWait: number;
+  /** times a vehicle stopped at a signal's stop line */
+  redStops: number;
 }
+
+/** One vehicle in `Traffic.diagnose()`. */
+export interface TrafficDiagnosis {
+  i: number;
+  x: number;
+  z: number;
+  v: number;
+  still: number;
+  box: number;
+  block: string;
+  deny: string;
+  wait: number;
+  passing: number;
+  /** seconds this vehicle has been waiting for a train (0 when it is not) */
+  train: number;
+  /** seconds this vehicle has been waiting at a traffic light (0 when it is not) */
+  signal: number;
+}
+
+/** A level crossing as road traffic sees it: centre of the tracks on the road and the road's tangent. */
+export interface RailGate {
+  x: number;
+  z: number;
+  rx: number;
+  rz: number;
+}
+
+/** A signalised approach as road traffic sees it (traffic/signals.ts SignalApproach). */
+export interface SignalLane {
+  box: number;
+  road: number;
+  dir: number;
+  /** lane node at the stop line */
+  lineNode: number;
+}
+
+/** What held a vehicle back on its last step (`diagnose().block`). */
+export const BLOCK = { NONE: 0, CAR: 1, BIKE: 2, PERSON: 3, TRAIN: 4, BOX: 5, RAIL: 6, KEEP_CLEAR: 7, SIGNAL: 8 } as const;
+/** Why a junction box was refused (`diagnose().deny`): a train is due, or the approach's light is not green. */
+const DENY_RAIL = 5;
+const DENY_SIGNAL = 6;
 
 interface CarState {
   readonly spec: TrafficSpec;
@@ -64,12 +119,30 @@ interface CarState {
   denyId: number;
   /** free distance ahead to the nearest vehicle, cyclist or person on the last step (the stop line excluded) */
   freeAhead: number;
+  /** the level crossing on the route ahead (or under the car), -1 none, and its route distance */
+  rail: number;
+  railS: number;
+  /** the crossing the car decided to stop for, and the one it is committed to drive over (it will not stop) */
+  railStop: number;
+  railGo: number;
+  /** waiting for a train (stopped at a crossing, by a train, or queued behind such a vehicle) and for how long */
+  trainWait: boolean;
+  trainStill: number;
+  /** route distance of the next signal's stop line, the approach it decided to stop at and the one it goes through */
+  sigS: number;
+  sigStop: number;
+  sigGo: number;
+  /** waiting at a traffic light (at the line, refused the box on red, or queued behind such a vehicle), how long */
+  signalWait: boolean;
+  signalStill: number;
 }
 
 interface Movement {
   box: number;
   sIn: number;
   sOut: number;
+  /** the signalised approach the car enters the box from, or -1 */
+  signal: number;
   /** route nodes inside the box */
   nodes: number[];
   /** route distance at each of those nodes */
@@ -90,6 +163,18 @@ const PASS_SHIFT = -0.92;
 const YAW_RATE = 2.6;
 /** a vehicle standing this long though nothing it waits for moves is let through (a true deadlock, never queues) */
 const BREAKER_SECONDS = 60;
+/**
+ * Level crossings: a waiting vehicle may never bring its front nearer the crossing centre than RAIL_LINE − RAIL_CREEP
+ * (the IDM keeps MIN_GAP, so it settles a little before the painted stop line); its rear is clear of the tracks and the
+ * trains beyond RAIL_CLEAR.
+ */
+const RAIL_LINE = CROSSING_LAYOUT.waitU;
+const RAIL_CREEP = 0.3;
+const RAIL_CLEAR = CROSSING_LAYOUT.clearU;
+/** A vehicle's front settles a little before a signal's stop line (IDM keeps MIN_GAP) and never passes it. */
+const SIGNAL_CREEP = 0.3;
+/** how far along its route ahead a vehicle looks for a level crossing (through a junction box to one beyond it) */
+const RAIL_REACH = LOOK + 20;
 
 function finite(value: number, fallback: number): number {
   return Number.isFinite(value) ? value : fallback;
@@ -129,12 +214,20 @@ export class Traffic {
   private bikeCount = 0;
   private barrierXZ = new Float32Array(0);
   private barrierCount = 0;
+  private gates: readonly RailGate[] = [];
+  private gateFlags = new Uint8Array(0);
+  /** signalised approaches: (box, road, direction) key → approach; its stop line node; current aspects */
+  private readonly signalOf = new Map<number, number>();
+  private signalLines: readonly SignalLane[] = [];
+  /** stop line node → approach */
+  private readonly lineOf = new Map<number, number>();
+  private aspects = new Uint8Array(0);
   private readonly path = new Float32Array(4 * 96);
   private pathCount = 0;
   private readonly moves: (Movement | null)[] = [];
   /** the vehicle with the longest standstill so far (diagnostics) */
   worst = -1;
-  private readonly stat: TrafficStats = { maxStill: 0, overtakes: 0, breakers: 0, inBoxes: 0 };
+  private readonly stat: TrafficStats = { maxStill: 0, overtakes: 0, breakers: 0, inBoxes: 0, trainWaiting: 0, maxTrainWait: 0, railStops: 0, signalWaiting: 0, maxSignalWait: 0, redStops: 0 };
 
   constructor(world: World, c: CoreComponents, ground: (x: number, z: number) => number, graph: LaneGraph, specs: TrafficSpec[]) {
     this.world = world;
@@ -173,11 +266,64 @@ export class Traffic {
     this.bikeCount = count;
   }
 
-  /** Hard obstacles that never step aside (trains at level crossings). */
+  /** Hard obstacles that never step aside (trains at level crossings; the last safety net behind the barriers). */
   setBarriers(xz: Float32Array, count: number): void {
     if (this.barrierXZ.length < count * 2) this.barrierXZ = new Float32Array(count * 2);
     this.barrierXZ.set(xz.subarray(0, count * 2));
     this.barrierCount = count;
+  }
+
+  /** The level crossings on the network (once; their states come every frame through `setCrossingFlags`). */
+  setCrossings(gates: readonly RailGate[]): void {
+    this.gates = gates;
+    this.gateFlags = new Uint8Array(gates.length);
+  }
+
+  /** Each crossing's CROSSING_STOP / CROSSING_DUE bits (rail/crossings.ts), updated before `update`. */
+  setCrossingFlags(flags: Uint8Array): void {
+    this.gateFlags.set(flags.subarray(0, this.gateFlags.length));
+  }
+
+  /** The signalised approaches (once; index = approach). Their aspects come every frame through `setSignalAspects`. */
+  setSignals(lanes: readonly SignalLane[]): void {
+    this.signalLines = lanes;
+    this.signalOf.clear();
+    this.lineOf.clear();
+    lanes.forEach((lane, a) => {
+      this.signalOf.set(this.signalKey(lane.box, lane.road, lane.dir), a);
+      this.lineOf.set(lane.lineNode, a);
+    });
+    this.aspects = new Uint8Array(lanes.length).fill(SignalAspect.GREEN);
+  }
+
+  /** Each approach's SignalAspect (traffic/signals.ts), updated before `update`. */
+  setSignalAspects(aspects: Uint8Array): void {
+    this.aspects.set(aspects.subarray(0, this.aspects.length));
+  }
+
+  /**
+   * Demand for the signal controllers: `out[a]` = 1 while a vehicle heading into approach a's box from that approach is
+   * within 14 m of its stop line (waiting or arriving), as of the last step.
+   */
+  signalDemand(out: Uint8Array): void {
+    out.fill(0);
+    for (const car of this.cars) {
+      const m = this.moves[car.index];
+      if (!m || m.signal < 0 || car.box === m.box || m.signal >= out.length) continue;
+      if (car.sigS - car.s - car.hl < 14) out[m.signal] = 1;
+    }
+  }
+
+  private signalKey(box: number, road: number, dir: number): number {
+    return (box * 4096 + road) * 2 + (dir > 0 ? 1 : 0);
+  }
+
+  /** The signalised approach a car on lane node `from` enters box `box` by, or -1. */
+  private signalFor(box: number, from: number): number {
+    if (this.signalOf.size === 0) return -1;
+    const n = this.graph.node(from);
+    if (n.road < 0) return -1;
+    return this.signalOf.get(this.signalKey(box, n.road, n.dir)) ?? -1;
   }
 
   update(dt: number, time: number, pedestrians: Float32Array, pedestrianCount: number): void {
@@ -192,6 +338,7 @@ export class Traffic {
     }
     for (let s = 0; s < steps; s += 1) {
       for (const car of this.cars) this.extendRoute(car);
+      for (const car of this.cars) this.findRail(car);
       this.reserveBoxes(step);
       for (const car of this.cars) this.updateCar(car, step, pedestrians, pedestrianCount);
       for (const car of this.cars) this.writeTransform(car, step, false);
@@ -221,13 +368,18 @@ export class Traffic {
 
   get stats(): TrafficStats {
     this.stat.inBoxes = this.cars.reduce((n, car) => n + (car.box >= 0 ? 1 : 0), 0);
+    this.stat.trainWaiting = this.cars.reduce((n, car) => n + (car.trainWait ? 1 : 0), 0);
+    this.stat.signalWaiting = this.cars.reduce((n, car) => n + (car.signalWait ? 1 : 0), 0);
     return { ...this.stat };
   }
 
-  /** Diagnostics for probes: every vehicle's place, speed, standstill time, held box and what holds it back. */
-  diagnose(): { i: number; x: number; z: number; v: number; still: number; box: number; block: string; deny: string; wait: number; passing: number }[] {
-    const blockNames = ['', 'car', 'bike', 'person', 'train', 'box'];
-    const denyNames = ['', 'holding', 'crosses', 'after', 'exit'];
+  /**
+   * Diagnostics for probes: every vehicle's place, speed, standstill time, held box, what holds it back and whether it
+   * is waiting for a train (`train`: seconds so far, 0 when it is not).
+   */
+  diagnose(): TrafficDiagnosis[] {
+    const blockNames = ['', 'car', 'bike', 'person', 'train', 'box', 'rail', 'keep-clear', 'signal'];
+    const denyNames = ['', 'holding', 'crosses', 'after', 'exit', 'rail', 'signal'];
     return this.cars.map((car) => ({
       i: car.index,
       x: Math.round(car.x * 10) / 10,
@@ -239,6 +391,8 @@ export class Traffic {
       deny: car.denyKind ? `${denyNames[car.denyKind]}${car.denyId >= 0 ? ` ${car.denyId}` : ''}` : '',
       wait: Math.round(car.boxWait),
       passing: car.passing,
+      train: car.trainWait ? Math.round(car.trainStill * 10) / 10 : 0,
+      signal: car.signalWait ? Math.round(car.signalStill * 10) / 10 : 0,
     }));
   }
 
@@ -253,6 +407,8 @@ export class Traffic {
       spec, entity, index, hl: spec.halfLength ?? CAR_HALF_LENGTH, hw: spec.halfWidth ?? CAR_HALF_WIDTH, v0: Math.max(0.2, finite(spec.speed, 1.4)),
       route: [start], cum: [0], cursor: 0, s: 0, v: 0, x: n.x, z: n.z, heading: Math.atan2(n.tx, n.tz), laneShift: 0, laneTarget: 0,
       passing: -1, follow: 0, passTime: 0, box: -1, boxOut: 0, boxWait: 0, still: 0, blockedByPeople: 0, ghost: 0, plans: 0, blockKind: 0, blockId: -1, denyKind: 0, denyId: -1, freeAhead: Infinity,
+      rail: -1, railS: 0, railStop: -1, railGo: -1, trainWait: false, trainStill: 0,
+      sigS: 0, sigStop: -1, sigGo: -1, signalWait: false, signalStill: 0,
     };
     this.append(car, spec.destination);
     return car;
@@ -285,9 +441,9 @@ export class Traffic {
     }
   }
 
-  /** Keep at least LOOK + 12 m of route ahead, and drop the part already driven. */
+  /** Keep at least LOOK + 12 m of route ahead (and enough to see a level crossing), and drop the part driven. */
   private extendRoute(car: CarState): void {
-    while (car.cum[car.cum.length - 1]! - car.s < LOOK + 12) {
+    while (car.cum[car.cum.length - 1]! - car.s < Math.max(LOOK + 12, RAIL_REACH + 4)) {
       const before = car.route.length;
       this.append(car);
       if (car.route.length === before) break;
@@ -300,6 +456,8 @@ export class Traffic {
       for (let i = 0; i < car.cum.length; i += 1) car.cum[i] = car.cum[i]! - base;
       car.s -= base;
       car.boxOut -= base;
+      car.railS -= base;
+      car.sigS -= base;
       for (const list of this.boxHolders) {
         for (const e of list) if (e.car === car.index) for (let i = 0; i < e.cum.length; i += 1) e.cum[i] = e.cum[i]! - base;
       }
@@ -386,6 +544,7 @@ export class Traffic {
   private nextMovement(car: CarState): Movement | null {
     let box = -1;
     let sIn = 0;
+    let signal = -1;
     const nodes: number[] = [];
     const cum: number[] = [];
     for (let k = car.cursor; k < car.route.length; k += 1) {
@@ -397,13 +556,14 @@ export class Traffic {
         if (b < 0 || b === car.box) continue;
         box = b;
         sIn = car.cum[Math.max(0, k - 1)]!;
+        signal = this.signalFor(b, car.route[Math.max(0, k - 1)]!);
       } else if (b !== box) {
-        return { box, sIn, sOut: car.cum[k]!, nodes, cum };
+        return { box, sIn, sOut: car.cum[k]!, signal, nodes, cum };
       }
       nodes.push(id);
       cum.push(car.cum[k]!);
     }
-    return box >= 0 ? { box, sIn, sOut: car.cum[car.cum.length - 1]!, nodes, cum } : null;
+    return box >= 0 ? { box, sIn, sOut: car.cum[car.cum.length - 1]!, signal, nodes, cum } : null;
   }
 
   /**
@@ -464,19 +624,38 @@ export class Traffic {
       }
       const m = this.nextMovement(car);
       this.moves[car.index] = m;
+      // where the next traffic light's stop line is on the route (a car already past it is committed and goes)
+      if (m && m.signal >= 0 && car.box !== m.box) car.sigS = this.lineS(car, m);
       // a car that finds itself inside a box it does not hold (spawn) takes it
       if (m && car.box < 0 && m.sIn - car.s <= 0.05 && this.graph.boxOf(car.route[car.cursor]!) === m.box) this.grant(car, m);
     }
     const order = this.cars.filter((car) => {
       const m = this.moves[car.index];
       if (!m || car.box === m.box) return false;
-      const toLine = m.sIn - car.s - car.hl - this.setback(car, m);
+      const toLine = this.boxStop(car, m) - car.s;
       return toLine < 5.5 && car.freeAhead >= toLine - 0.15;
     });
     order.sort((a, b) => b.boxWait - a.boxWait || a.index - b.index);
     const denied: { m: Movement; car: CarState }[] = [];
     for (const car of order) {
       const m = this.moves[car.index]!;
+      // a red light (or amber, for a car that is stopping) denies the box; a car committed to its light goes on.
+      // Like a train wait below, it does not stand in other cars' way meanwhile (not `denied`).
+      if (m.signal >= 0 && this.aspects[m.signal] !== SignalAspect.GREEN && car.sigGo !== m.signal) {
+        car.denyKind = DENY_SIGNAL;
+        car.denyId = m.signal;
+        car.boxWait += dt;
+        continue;
+      }
+      // a box tied to a level crossing is not entered while a train is due: the car would wait for the train inside
+      // the box (or hold it from before the crossing). It does not stand in other cars' way meanwhile (not `denied`).
+      const tied = this.railTied(car, m);
+      if (tied && (this.gateFlags[car.rail]! & (CROSSING_STOP | CROSSING_DUE)) !== 0) {
+        car.denyKind = DENY_RAIL;
+        car.denyId = car.rail;
+        car.boxWait += dt;
+        continue;
+      }
       const holding = car.box >= 0;
       const against = holding ? [] : this.boxHolders[m.box]!.filter((h) => h.car !== car.index && this.conflict(m.nodes, car, this.remaining(h), this.cars[h.car]!));
       const waiting = holding || against.length ? [] : denied.filter((d) => d.m.box === m.box && this.conflict(m.nodes, car, d.m.nodes, d.car));
@@ -488,8 +667,72 @@ export class Traffic {
         denied.push({ m, car });
       } else {
         this.grant(car, m);
+        // granted with no train due: it drives through the box and over the crossing without stopping in between
+        if (tied && car.railS > m.sIn) car.railGo = car.rail;
       }
     }
+  }
+
+  /** Route distance of approach m.signal's stop line on the car's route (−Infinity once the car is past it). */
+  private lineS(car: CarState, m: Movement): number {
+    const node = this.signalLines[m.signal]?.lineNode ?? -1;
+    for (let k = Math.max(0, car.cursor - 1); k < car.route.length && car.cum[k]! <= m.sIn + 0.01; k += 1) {
+      if (car.route[k] === node) return car.cum[k]!;
+    }
+    return -Infinity;
+  }
+
+  /** Route distance where the car's centre may come at most before a level crossing (the painted line). */
+  private railStopS(car: CarState): number {
+    return car.railS - RAIL_LINE + RAIL_CREEP - car.hl;
+  }
+
+  /**
+   * Route distance where the car's centre waits for box m. A level crossing just before the box leaves no room to wait
+   * between them clear of the tracks, so then the car waits before the crossing instead.
+   */
+  private boxStop(car: CarState, m: Movement): number {
+    const s = m.sIn - car.hl - this.setback(car, m);
+    if (car.rail < 0 || car.railGo === car.rail || car.railS >= m.sIn) return s;
+    return s < car.railS + RAIL_CLEAR + car.hl ? Math.min(s, this.railStopS(car)) : s;
+  }
+
+  /**
+   * Box m and the level crossing on the car's route are tied: the crossing lies just before the box (its stop line
+   * moved back before the crossing), or just after it (a car waiting at the crossing would still stand in the box).
+   */
+  private railTied(car: CarState, m: Movement): boolean {
+    if (car.rail < 0 || car.railGo === car.rail) return false;
+    if (car.railS < m.sIn) return m.sIn - car.hl - this.setback(car, m) < car.railS + RAIL_CLEAR + car.hl;
+    return this.railStopS(car) - car.hl < m.sOut + 0.3;
+  }
+
+  private readonly railPose = new Float32Array(4);
+
+  /** The level crossing on the car's route just ahead of it or under it (index and route distance; -1 none). */
+  private findRail(car: CarState): void {
+    let best = -1;
+    let bestS = 0;
+    const behind = RAIL_CLEAR + 2 * car.hl + 0.5;
+    for (let i = 0; i < this.gates.length; i += 1) {
+      const g = this.gates[i]!;
+      if ((g.x - car.x) ** 2 + (g.z - car.z) ** 2 > (RAIL_REACH + 2) ** 2) continue;
+      const p = this.projectRoute(car, car.s - behind, car.s + RAIL_REACH, g.x, g.z);
+      // on the route (the lane runs 0.85 m beside the road's centre line) and not yet behind the car's rear
+      if (!p || p[1] > 1.4 || car.s - car.hl > p[0] + RAIL_CLEAR) continue;
+      // the route runs along the road there, over the tracks (not past the crossing on another road)
+      this.pointAt(car, p[0], this.railPose, 0);
+      if (Math.abs(this.railPose[2]! * g.rx + this.railPose[3]! * g.rz) < 0.6) continue;
+      if (best >= 0 && p[0] >= bestS) continue;
+      best = i;
+      bestS = p[0];
+    }
+    if (best !== car.rail) {
+      car.railStop = -1;
+      car.railGo = -1;
+    }
+    car.rail = best;
+    car.railS = bestS;
   }
 
   private grant(car: CarState, m: Movement): void {
@@ -497,6 +740,9 @@ export class Traffic {
     car.boxOut = m.sOut + car.hl;
     car.boxWait = 0;
     car.denyKind = 0;
+    // through the light: forget it (the next one is another approach)
+    car.sigStop = -1;
+    car.sigGo = -1;
     this.boxHolders[m.box]!.push({ car: car.index, nodes: m.nodes, cum: m.cum });
   }
 
@@ -570,12 +816,39 @@ export class Traffic {
 
   /** Room to leave the box: no stopped vehicle in this car's lane within a car length past the exit. */
   private exitClear(car: CarState, m: Movement): boolean {
+    return this.exitClearAt(car, m.sOut) && this.roomBeforeLight(car, m.sOut);
+  }
+
+  /**
+   * A traffic light just past the box (two junctions close together): its stop line must not fall within a car
+   * length of the exit while it is not green, or the car would wait for it with its rear still in this box.
+   */
+  private roomBeforeLight(car: CarState, sOut: number): boolean {
+    if (this.lineOf.size === 0) return true;
+    const end = sOut + car.hl * 2 + MIN_GAP + 0.3;
+    for (let k = car.cursor; k < car.route.length && car.cum[k]! <= end; k += 1) {
+      if (car.cum[k]! < sOut) continue;
+      const a = this.lineOf.get(car.route[k]!);
+      if (a !== undefined && this.aspects[a] !== SignalAspect.GREEN) return false;
+    }
+    return true;
+  }
+
+  /**
+   * No stopped vehicle in this car's lane within a car length past route distance sOut (a box exit, the tracks). One
+   * that decided to stop at its light or crossing counts as stopped; past the tracks (`tracks`) a slow one does too:
+   * a queue that creeps there now may stand a moment later, with this car still on the crossing.
+   */
+  private exitClearAt(car: CarState, sOut: number, tracks = false): boolean {
     const need = car.hl * 2 + MIN_GAP + 0.3;
     for (const other of this.cars) {
-      if (other === car || other.v > 0.35) continue;
-      if ((other.x - car.x) ** 2 + (other.z - car.z) ** 2 > (m.sOut - car.s + need + 4) ** 2) continue;
-      const p = this.projectRoute(car, m.sOut - other.hl, m.sOut + need + other.hl, other.x, other.z);
-      if (p && p[1] < car.hw + other.hw - 0.1 && p[0] > m.sOut - other.hl && p[0] < m.sOut + need + other.hl) return false;
+      if (other === car) continue;
+      // stopped, or about to: it decided to stop at its light or crossing
+      const stopped = other.v <= 0.35 || other.sigStop >= 0 || other.railStop >= 0 || (tracks && other.v < 0.8);
+      if (!stopped) continue;
+      if ((other.x - car.x) ** 2 + (other.z - car.z) ** 2 > (sOut - car.s + need + 4) ** 2) continue;
+      const p = this.projectRoute(car, sOut - other.hl, sOut + need + other.hl, other.x, other.z);
+      if (p && p[1] < car.hw + other.hw - 0.1 && p[0] > sOut - other.hl && p[0] < sOut + need + other.hl) return false;
     }
     return true;
   }
@@ -671,10 +944,52 @@ export class Traffic {
     }
     // nothing but the stop line ahead? (only the first car of a queue may ask for the box)
     car.freeAhead = gap;
-    // junction stop line: wait before the box until it is granted
+    // level crossing: wait at the stop line while the booms are not up, or while there is no room beyond the tracks
+    if (car.rail >= 0 && car.railGo !== car.rail) {
+      const line = this.railStopS(car) - car.s;
+      if (line <= 0) car.railGo = car.rail;
+      else {
+        const closed = (this.gateFlags[car.rail]! & CROSSING_STOP) !== 0;
+        const full = !closed && !this.exitClearAt(car, car.railS + RAIL_CLEAR, true);
+        // stop where it comfortably can (or already decided to); a car too close to stop drives on and clears it
+        if ((closed || full) && (car.railStop === car.rail || (car.v * car.v) / (4 * BRAKE) <= line)) {
+          if (closed && car.railStop !== car.rail) this.stat.railStops += 1;
+          car.railStop = car.rail;
+          if (line < gap) {
+            gap = line;
+            leadV = 0;
+            leadIsBike = -1;
+            peopleAhead = false;
+            car.blockKind = closed ? BLOCK.RAIL : BLOCK.KEEP_CLEAR;
+            car.blockId = car.rail;
+          }
+        } else if (closed || full) car.railGo = car.rail;
+        else car.railStop = -1;
+      }
+    }
     const m = this.moves[car.index] ?? null;
+    // traffic light: stop at the line on red, and on amber when the car can stop comfortably; past the line it goes
+    if (m && m.signal >= 0 && car.box !== m.box && car.sigGo !== m.signal) {
+      const line = car.sigS - car.hl + SIGNAL_CREEP - car.s;
+      const aspect = this.aspects[m.signal];
+      if (line <= 0) car.sigGo = m.signal;
+      else if (aspect === SignalAspect.GREEN) car.sigStop = -1;
+      else if (aspect === SignalAspect.RED || car.sigStop === m.signal || (car.v * car.v) / (2 * BRAKE) <= line) {
+        if (car.sigStop !== m.signal) this.stat.redStops += 1;
+        car.sigStop = m.signal;
+        if (line < gap) {
+          gap = line;
+          leadV = 0;
+          leadIsBike = -1;
+          peopleAhead = false;
+          car.blockKind = BLOCK.SIGNAL;
+          car.blockId = m.signal;
+        }
+      } else car.sigGo = m.signal;
+    }
+    // junction stop line: wait before the box until it is granted
     if (m && car.box !== m.box) {
-      const g = m.sIn - car.s - car.hl - this.setback(car, m);
+      const g = this.boxStop(car, m) - car.s;
       if (g < gap) {
         gap = g;
         leadV = 0;
@@ -702,9 +1017,21 @@ export class Traffic {
     car.s += travel;
     while (car.cursor < car.route.length - 2 && car.cum[car.cursor + 1]! <= car.s) car.cursor += 1;
 
-    // bookkeeping: standstill, people, last-resort breaker
-    if (car.v < 0.05) car.still += dt;
-    else car.still = 0;
+    // bookkeeping: waiting for a train (at a crossing, before a train, refused a box for one, or queued behind such a
+    // vehicle) is a legitimate wait and is kept out of the standstill clock; standstill, people, last-resort breaker
+    // (and so is waiting at a red light: at its line, refused the box on red, or queued behind such a vehicle)
+    const k = car.blockKind;
+    const lead = k === BLOCK.CAR ? this.cars[car.blockId] : undefined;
+    const forTrain = k === BLOCK.TRAIN || k === BLOCK.RAIL || (k === BLOCK.BOX && car.denyKind === DENY_RAIL);
+    const forSignal = k === BLOCK.SIGNAL || (k === BLOCK.BOX && car.denyKind === DENY_SIGNAL);
+    car.trainWait = car.v < 0.05 && (forTrain || lead?.trainWait === true);
+    car.signalWait = car.v < 0.05 && !car.trainWait && (forSignal || lead?.signalWait === true);
+    car.trainStill = car.trainWait ? car.trainStill + dt : 0;
+    car.signalStill = car.signalWait ? car.signalStill + dt : 0;
+    if (car.trainStill > this.stat.maxTrainWait) this.stat.maxTrainWait = car.trainStill;
+    if (car.signalStill > this.stat.maxSignalWait) this.stat.maxSignalWait = car.signalStill;
+    if (car.v >= 0.05) car.still = 0;
+    else if (!car.trainWait && !car.signalWait) car.still += dt;
     if (car.still > this.stat.maxStill) {
       this.stat.maxStill = car.still;
       this.worst = car.index;

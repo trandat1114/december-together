@@ -284,6 +284,60 @@ export function islandRingCentre(target: IslandKind): [number, number] {
 }
 export const ISLAND_RING_R = 6;
 
+/**
+ * A point in a new island's frame: `u` out from the town along its bridge link (from the roundabout centre), `t`
+ * across it (t = u turned +90°, the left of the screen on the mall island).
+ */
+export function islandFramePoint(target: IslandKind, u: number, t: number): [number, number] {
+  const a = (toward(islandById('main'), islandById(target)) * Math.PI) / 180;
+  const [rx, rz] = islandRingCentre(target);
+  return [rx + Math.cos(a) * u - Math.sin(a) * t, rz + Math.sin(a) * u + Math.cos(a) * t];
+}
+
+/**
+ * The mall island's plan (owner 2026-11-29: re-plan the mall and its car parks, which floated unconnected in the
+ * snow). In the island frame: an access road runs straight on from the roundabout, continuing the bridge link, and
+ * ends on a parking street (a two-way aisle without sidewalks, bays nosing in on its far side, cars' headlights
+ * towards the camera). The mall stands right of the access road, beside the roundabout rather than in front of it,
+ * its doors facing the aisle over a forecourt; the left of the access road is left for the market and the rides.
+ * The access road is long enough for both of its curb returns (4.5 m each) on either side.
+ */
+export const MALL_PLAN = {
+  /** centre line of the parking aisle (u) and its two dead ends (t), each with a turning apron */
+  aisleU: 19,
+  aisleT: [-11, 11] as [number, number],
+  /** the bay row on the far side of the aisle: its ends (t), bay width and depth */
+  bayT: [-10.4, 9.4] as [number, number],
+  bayWidth: 1.65,
+  bayDepth: 2.6,
+  /** depth of the forecourt between the mall's doors and the aisle; the mall's near side (t, right of the road) */
+  forecourt: 2.0,
+  mallT: 6.4,
+};
+
+function mallRoads(): RoadSpec[] {
+  const P = (u: number, t: number): [number, number] => islandFramePoint('mall', u, t);
+  const ua = MALL_PLAN.aisleU;
+  const [t0, t1] = MALL_PLAN.aisleT;
+  const drive: RoadSpec = {
+    id: 'drive_mall',
+    pts: [P(ISLAND_RING_R, 0), P(ISLAND_RING_R + 3.5, 0), P((ISLAND_RING_R + ua) / 2, 0), P(ua - 3.5, 0), P(ua, 0)],
+    closed: false,
+    width: ROAD_WIDTH,
+    walk: ROAD_WALK,
+    dashed: true,
+  };
+  const n = 5;
+  const aisle: RoadSpec = {
+    id: 'aisle_mall',
+    pts: Array.from({ length: n }, (_, k) => P(ua, t1 + ((t0 - t1) * k) / (n - 1))),
+    closed: false,
+    width: ROAD_WIDTH,
+    walk: 0,
+  };
+  return [drive, aisle];
+}
+
 /** where the satellite loops leave and rejoin the boulevard (for crossings, houses, lanes) */
 export const SPURS = { R1: [R1_OUT, R1_IN] as [number, number], R2: [R2_OUT, R2_IN] as [number, number] };
 
@@ -300,6 +354,8 @@ export const ROADS: RoadSpec[] = [
   ...islandLink('mall', ISLAND_RING_R),
   ...islandLink('tropical', ISLAND_RING_R),
   ...islandLink('eco', ISLAND_RING_R),
+  // the mall's access road and parking street (appended last so every earlier road keeps its index)
+  ...mallRoads(),
 ];
 
 /** Terrain layouts (local coordinates): gentle snow, flattened road corridors, floating rock base. */

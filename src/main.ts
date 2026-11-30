@@ -32,6 +32,8 @@ interface DevBridge {
   /** dev: [x, z, rotY, swayAmplitude] of every villager (jitter probe) */
   people?: () => number[];
   activities?: () => Record<string, number>;
+  peopleDebug?: () => [string, number, number][];
+  stuckEvents?: () => number;
   snowmen?: () => number[][];
   cars?: () => number[];
   /** dev: longest continuous wait any vehicle has had (the traffic deadlock breaker replans at 8 s) */
@@ -44,6 +46,12 @@ interface DevBridge {
   trafficDiag?: () => unknown[];
   bikesXZ?: () => number[][];
   trafficWorst?: () => unknown;
+  /** dev: level crossings [x, z, state (0 clear, 1 warning, 2 closed, 3 opening), boom down 0..1, eta s] each */
+  crossings?: () => number[][];
+  /** dev: traffic lights, per approach [pole x, z, aspect (0 red, 1 amber, 2 green), controller, phase, line x, z] */
+  signals?: () => number[][];
+  /** dev: vehicles and villagers waiting for a train right now (and x, z of each such villager) */
+  trainWaits?: () => { vehicles: number; people: number; at: number[] };
   /** Dev-only: RMS level of the master bus (0..1) to verify audio is produced. */
   audioLevel?: () => number;
   /** Dev-only: exercise the device-loss recovery path. */
@@ -125,6 +133,7 @@ async function boot(onLost: LostHandler): Promise<void> {
   } as const;
   const weatherNow: Record<"wx" | "wz" | "storm" | "fall" | "snow" | "fog", number> = { ...WEATHER[hud.settings.weather] };
   let frames = 0;
+  let statsLive = false;
   let time = 0;
   let timeBase = 0; // keeps animation time continuous across loop resets (tab hidden -> visible)
   // Fixed 60 Hz simulation (ECS state), presentation every animation frame (ENGINE.md: ECS contract).
@@ -178,8 +187,13 @@ async function boot(onLost: LostHandler): Promise<void> {
       if (frameDt > 0) profiler.recordFrame(frameDt * 1000, renderer.lastEncodeMs);
       frames++;
       bridge.frame = frames;
+      // the probes' stats are worked out when read: sorting the 600-frame ring four times every frame took about
+      // 1.3 ms of the main thread (2026-11-30 profile), the biggest single cost in the frame
+      if (statsLive) return;
+      statsLive = true;
+      Object.defineProperty(bridge, 'stats', { configurable: true, enumerable: true, get: () => {
       const profile = profiler.snapshot(gpuTimer.snapshot());
-      bridge.stats = {
+      return {
         ...renderer.stats,
         villagers: (life?.villagers.entities.length ?? 0) + (life?.islanders.reduce((n, v) => n + v.entities.length, 0) ?? 0),
         santa: life?.santa?.state ?? 'none',
@@ -198,6 +212,7 @@ async function boot(onLost: LostHandler): Promise<void> {
         gpu: profile.gpu,
         allocatedBytesEstimate: profile.allocatedBytesEstimate,
       };
+      } });
     },
   });
 
@@ -278,6 +293,19 @@ async function boot(onLost: LostHandler): Promise<void> {
       }
       return counts;
     };
+    // per person, in the order of people(): activity, rig pose mode and value (probes of stuck or twitching walkers)
+    // how often a walker was held up over a second and slipped through (people stuck on each other), all towns
+    bridge.stuckEvents = () => (life ? [life.villagers, ...life.islanders].reduce((sum, v) => sum + v.stuckEvents, 0) : 0);
+    bridge.peopleDebug = () => {
+      const out: [string, number, number][] = [];
+      for (const v of life ? [life.villagers, ...life.islanders] : []) {
+        for (let i = 0; i < v.entities.length; i++) {
+          const d = v.debug(i);
+          out.push([d.activity, d.mode, d.value]);
+        }
+      }
+      return out;
+    };
     bridge.snowmen = () => scene.snowmanSites.map((s) => [s.x, s.z, scene.c.Renderable.flags[entityIndex(s.entity)] ?? 0, scene.c.Transform.scale[entityIndex(s.entity)] ?? 0]);
     bridge.cars = () => {
       // every vehicle (the probe needs all 40, not the first 16)
@@ -316,6 +344,21 @@ async function boot(onLost: LostHandler): Promise<void> {
     bridge.trafficDiag = () => life?.vehicles?.diagnose() ?? [];
     bridge.bikesXZ = () => life?.bikes?.debug() ?? [];
     bridge.trafficWorst = () => (life?.vehicles && life.vehicles.worst >= 0 ? life.vehicles.diagnose()[life.vehicles.worst] : null);
+    bridge.crossings = () => {
+      const cr = life?.crossings;
+      if (!cr) return [];
+      return cr.crossings.map((c, i) => [c.x, c.z, cr.state(i), cr.lowered(i), cr.eta(i)]);
+    };
+    bridge.signals = () => {
+      const sg = life?.signals;
+      if (!sg) return [];
+      return sg.plan.approaches.map((a, k) => [a.poleX, a.poleZ, sg.aspectOf(k), a.controller, a.phase, a.x, a.z]);
+    };
+    bridge.trainWaits = () => {
+      const at: number[] = [];
+      for (const v of life ? [life.villagers, ...life.islanders] : []) v.trainWaiters(at);
+      return { vehicles: life?.vehicles?.stats.trainWaiting ?? 0, people: at.length / 2, at };
+    };
     bridge.audioLevel = () => audio.getLevel();
     bridge.simulateDeviceLoss = () => {
       simulatedLoss = true;

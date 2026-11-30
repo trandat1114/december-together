@@ -1,0 +1,44 @@
+{
+  "id": "hellebore_a",
+  "title": "Christmas rose (hellebore)",
+  "family": "hellebore",
+  "triangles": 436,
+  "bounds_blender_zup": {
+    "min": [
+      -0.275,
+      -0.254,
+      -0.047
+    ],
+    "max": [
+      0.265,
+      0.22,
+      0.332
+    ]
+  },
+  "size": [
+    0.54,
+    0.474,
+    0.379
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_flower_eye",
+    "fabric_hellebore",
+    "fabric_hellebore_blush",
+    "leaf_hellebore",
+    "leaf_hellebore_stem",
+    "snow"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    40,
+    500
+  ],
+  "ground_radius": 0.6,
+  "glb_bytes": 37672,
+  "glb_sha256": "55f3792747d888087851ae3a6d73927f33f4fbf605acafb909d2b8c2b620ac9b"
+}

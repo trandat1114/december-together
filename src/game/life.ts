@@ -1,11 +1,14 @@
 import { addComponent, entityIndex, type Entity } from '../engine/ecs';
 import { hexLinear } from '../engine/renderer/frame';
-import { NET, type FirstSnowScene } from './firstSnow';
-import { LaneGraph } from './traffic/laneGraph';
+import { NET, railCrossings, type FirstSnowScene } from './firstSnow';
+import { SignalHeads, TrafficSignals, townLaneGraph, townSignals } from './traffic/signals';
+import { buildSignalLens } from './traffic/signalMesh';
 import { Traffic, type TrafficSpec } from './traffic/traffic';
 import { spurLoopLane } from './roads';
 import { RailSystem } from './rail/rail';
 import { RAIL_ROUTE, RAIL_ROUTE_INNER, RAIL_STATION_DISTANCE, RAIL_STATION_DISTANCE_INNER } from './rail/railMesh';
+import { buildBarrierArm, buildCrossingLamp } from './rail/railMesh';
+import { CROSSING_LAYOUT, CROSSING_SOON, CrossingGates, CrossingStates, type LevelCrossing } from './rail/crossings';
 import type { NameTag } from './nameTags';
 import { Bicycles } from './bicycles';
 import { Pigeons } from './pigeons';
@@ -28,6 +31,10 @@ export interface VillageLife {
   promenade: Promenade | null;
   vehicles: Traffic | null;
   rail: RailSystem | null;
+  /** the level crossings on the town railway (state machines; their booms and lamps are entities) */
+  crossings: CrossingStates | null;
+  /** the traffic lights at the street junctions (controllers; their lit lenses are entities) */
+  signals: TrafficSignals | null;
   /** the elevated Island Line (its own system: road traffic never waits for it) and its passengers */
   islandRail: RailSystem | null;
   commuters: Commuters | null;
@@ -57,7 +64,6 @@ const GRANDPAS = ['Ông Ba', 'Ông Bảy', 'Ông Hai', 'Ông Tám', 'Ông Chín'
 const BOYS = ['Tí', 'Bin', 'Cốm', 'Bơ', 'Nấm', 'Su', 'Tũn', 'Bi'];
 const GIRLS = ['Bé Na', 'Bông', 'Mít', 'Kem', 'Thỏ', 'Mây', 'Sóc', 'Na Na'];
 const HEAD_TOP = 1.62;
-const LANE = 0.85;
 /** outer lane of the wide roundabout (bikes ride further out, at half - 0.35) */
 export const RING_LANE = 0.95;
 
@@ -87,6 +93,14 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     list[a]!.friend = b;
     list[b]!.friend = a;
   };
+  /** someone added by the lively pass: own seeds (3001…), so nobody else's seed or choices change */
+  let newSeed = 3001;
+  const newcomer = (k: string, role: Role, kind: 'adult' | 'child' = 'adult'): Person => {
+    const p = person(k, role, kind);
+    seed -= 1;
+    p.seed = newSeed++;
+    return p;
+  };
   const ground = (x: number, z: number): number => scene.walkHeight(x, z);
   const towns = buildTowns(scene);
 
@@ -110,6 +124,9 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   friends(mainPeople, 16, 17);
   friends(mainPeople, 18, 19);
   friends(mainPeople, 21, 22);
+  // the lively pass: two more strollers and two friends out playing
+  mainPeople.push(...['d', 'h'].map((k) => newcomer(k, 'stroller')), newcomer('c', 'kid', 'child'), newcomer('a', 'kid', 'child'));
+  friends(mainPeople, mainPeople.length - 2, mainPeople.length - 1);
   const villagers = new Villagers(scene.world, scene.c, ground, towns.main, { people: mainPeople }, { snowball, cup });
 
   // ---- east islands (market, hamlet, workshop) and west islands (forest, lake, farm)
@@ -133,10 +150,30 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   friends(westPeople, 6, 7);
   friends(westPeople, 8, 9);
   friends(westPeople, 11, 12);
+  // the lively pass: more people on the satellites, and the mall and eco islands' own towns (town.ts): shoppers at
+  // the Christmas market and the Ferris wheel, hikers at the ranger lodge, the cocoa hut and the lookout
+  eastPeople.push(newcomer('h', 'kid', 'child'), newcomer('b', 'kid', 'child'));
+  friends(eastPeople, eastPeople.length - 2, eastPeople.length - 1);
+  westPeople.push(newcomer('b', 'stroller'), newcomer('i', 'elder'));
+  const mallPeople: Person[] = [
+    ...['e', 'a', 'h', 'c', 'k'].map((k) => newcomer(k, 'stroller')),
+    newcomer('j', 'elder'),
+    ...['d', 'a'].map((k) => newcomer(k, 'kid', 'child')),
+    newcomer('b', 'vendor'),
+  ];
+  friends(mallPeople, 6, 7);
+  const ecoPeople: Person[] = [
+    ...['l', 'c', 'm', 'e'].map((k) => newcomer(k, 'stroller')),
+    ...['b', 'e'].map((k) => newcomer(k, 'kid', 'child')),
+    newcomer('h', 'vendor'),
+  ];
+  friends(ecoPeople, 4, 5);
   const islanders: Villagers[] = [];
   const casts: [typeof towns.east, VillageCast, number][] = [
     [towns.east, { people: eastPeople }, 501],
     [towns.west, { people: westPeople }, 701],
+    ...(towns.mall ? [[towns.mall, { people: mallPeople }, 901] as [typeof towns.east, VillageCast, number]] : []),
+    ...(towns.eco ? [[towns.eco, { people: ecoPeople }, 1101] as [typeof towns.east, VillageCast, number]] : []),
   ];
   for (const [town, cast] of casts) {
     try {
@@ -148,7 +185,8 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
 
   // ---- traffic: graph-routed cars over every authored road; the old fixed-loop
   // implementation remains available in vehicles.ts for regression coverage.
-  const trafficGraph = new LaneGraph(NET, LANE);
+  // the lane graph the scene already built for the traffic-light plan (same lane offset)
+  const trafficGraph = townLaneGraph(NET);
   // body sizes from the models (half length along +z, half width), so queues keep real gaps and the bus fits
   const trafficKinds = (['car_a', 'van_a', 'bus_a'] as const)
     .map((id) => ({ mesh: mesh(id), b: scene.meshBounds(id) }))
@@ -185,6 +223,25 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     { mesh: trainMesh, speed: 3.2, seed: 901, track: 'town-loop-outer', startT: 0.1, cars: consist, gap: 0.35 },
     { mesh: trainMesh, speed: 3.0, seed: 907, track: 'town-loop-inner', startT: 0.58, cars: consist, gap: 0.35 },
   ]);
+  // ---- level crossings: booms that come down, flashing lamps, and everyone waiting for the train (rail/crossings.ts)
+  const levelCrossings: LevelCrossing[] = rail ? railCrossings().map(([x, z, rx, rz, half, road]) => ({ x, z, rx, rz, half, road })) : [];
+  const crossings = rail && levelCrossings.length ? new CrossingStates(levelCrossings, rail) : null;
+  const gateMeshes = crossings
+    ? { arm: scene.addMesh(buildBarrierArm(), 'barrier-arm'), lamp: scene.addMesh(buildCrossingLamp(), 'crossing-lamp') }
+    : null;
+  const gates = gateMeshes ? new CrossingGates(scene.world, scene.c, levelCrossings, gateMeshes) : null;
+  const crossingFlags = new Uint8Array(levelCrossings.length);
+  const walkWait = new Uint8Array(levelCrossings.length);
+  vehicles?.setCrossings(levelCrossings);
+  // ---- traffic lights at the street junctions (traffic/signals.ts): controllers, lit lenses, and vehicles obeying
+  const signalPlan = townSignals(NET);
+  const signals = vehicles && signalPlan.approaches.length ? new TrafficSignals(signalPlan) : null;
+  const lensMeshes = [0, 1, 2].map((k) => scene.addMesh(buildSignalLens(k), `signal-lens-${k}`)) as [number, number, number];
+  const signalHeads = signals ? new SignalHeads(scene.world, scene.c, signalPlan, lensMeshes) : null;
+  const signalDemand = new Uint8Array(signalPlan.approaches.length);
+  if (signals) vehicles?.setSignals(signalPlan.approaches);
+  const walkZones = levelCrossings.map((c) => ({ x: c.x, z: c.z, rx: c.rx, rz: c.rz, waitU: CROSSING_LAYOUT.walkU, halfV: c.half + 0.4 }));
+  for (const v of [villagers, ...islanders]) v.setRailCrossings(walkZones, walkWait);
 
   // ---- the Island Line: two cream-and-pine trains round the archipelago, stopping at every island's station
   const lineConsist = loco !== undefined && coach !== undefined ? [{ mesh: loco, length: 3.4 }, { mesh: coach, length: 3.6 }, { mesh: coach, length: 3.6 }] : undefined;
@@ -230,6 +287,13 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     return [{ bike: bm, rider: { mesh: pick(cy.rider[1]), scale: 0.8 }, passenger: cy.passenger ? { mesh: pick(cy.passenger[1]), scale: 0.78 } : undefined, lane: road.spec.id === 'ring' ? road.lane(road.half - 0.35, cy.dir) : boulevard && !road.spec.closed ? spurLoopLane(road, boulevard, 1.3, cy.dir) : road.lane(0.98, cy.dir), speed: cy.speed, startT: cy.startT }];
   });
   const bikes = bikeSpecs.length ? new Bicycles(scene.world, scene.c, ground, bikeSpecs, (x, z) => lifeRef.onBikeBell?.(x, z)) : null;
+  // the zebras, where cyclists stop while someone crosses
+  bikes?.setZebras(NET.crossings.flatMap((cr) => {
+    const r = NET.road(cr.road);
+    if (!r) return [];
+    const p = r.at(cr.s);
+    return [{ x: p.x, z: p.z, tx: p.tx, tz: p.tz, half: r.half }];
+  }));
 
   const santaLights = santa ? [dynamicLight(scene, '#FF5040', 2.6, 2.0), dynamicLight(scene, '#FFC27A', 3.4, 1.8)] : [];
   const lightPos = new Float32Array(6);
@@ -319,6 +383,22 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   }, ground, [2, 3, 1, 2, 3, 2, 1, 3, 2], 4711);
   // the circle round the campfire on the picnic lawn, and leaves now and then falling from the trees
   const campfire = scene.campfireSeats.length ? new CampfireCircle(scene.world, scene.c, adultsLook, kidsLook, scene.campfireSeats, scene.campfireStands, ground, 2525) : null;
+  // the lively pass: friends round the tropical beach bonfire and the hikers' campfire on the eco reserve, with names
+  const circles = scene.circles.map((c, k) => new CampfireCircle(scene.world, scene.c, adultsLook, kidsLook, c.seats, c.stands, ground, 2600 + k));
+  for (const e of circles.flatMap((c) => c.entities)) {
+    const i = entityIndex(e);
+    const lk = lookIds.find((id) => look[id] === scene.c.Renderable.mesh[i]) ?? 'a';
+    const kid = scene.c.Transform.scale[i]! < 0.65;
+    const girl = /[dfghlnp]/.test(lk);
+    let name: string;
+    if (kid) name = take(girl ? GIRLS : BOYS, counter);
+    else if (lk === 'i') name = take(GRANDMAS, counter);
+    else if (lk === 'j') name = take(GRANDPAS, counter);
+    else name = take(girl ? WOMEN : MEN, counter * 3);
+    used.add(name);
+    counter++;
+    tags.push({ entity: e, name, height: HEAD_TOP });
+  }
   const leaves = scene.leafTrees.length ? new LeafFall(scene.world, scene.c, scene.addMesh(buildLeaf(), 'leaf'), scene.leafTrees, ground, () => scene.focus, 77) : null;
   // ---- pigeons round the town square and the park benches; they come to anyone feeding them
   const pigeonMesh = mesh('pigeon_a');
@@ -333,16 +413,32 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   const carXZ = new Float32Array(2 * 64);
   const carHeading = new Float32Array(64);
   const bikeXZ = new Float32Array(2 * 64);
+  const bikeHeading = new Float32Array(64);
+  let bikeCount = 0;
   const barrierXZ = new Float32Array(2 * 64);
+  // what people at a zebra watch: the cars and (last frame's) cyclists
+  const roadXZ = new Float32Array(2 * 128);
+  const roadHeading = new Float32Array(128);
+  // everyone on foot last frame (every town's villagers in order, then strollers and commuters), for passing each other
+  const walkers = new Float32Array(2 * 384);
+  let walkerCount = 0;
   scene.tickers.push((dt, time, reducedMotion) => {
     const nc = vehicles ? vehicles.positions(carXZ, carHeading) : 0;
+    const nr = Math.min(128, nc + bikeCount);
+    roadXZ.set(carXZ.subarray(0, nc * 2));
+    roadHeading.set(carHeading.subarray(0, nc));
+    roadXZ.set(bikeXZ.subarray(0, (nr - nc) * 2), nc * 2);
+    roadHeading.set(bikeHeading.subarray(0, nr - nc), nc);
     audience?.update(dt, time, reducedMotion);
     promenade.update(dt, time, reducedMotion);
     campfire?.update(dt, time, reducedMotion);
+    for (const c of circles) c.update(dt, time, reducedMotion);
     leaves?.update(dt, time, scene.wind, reducedMotion);
     let n = 0;
     for (const v of everyone) {
-      v.setTraffic(carXZ, carHeading, nc);
+      v.setTraffic(roadXZ, roadHeading, nr);
+      // this town's own people start at n in last frame's walkers too (the same order every frame)
+      v.setWalkers(walkers, walkerCount, n, v.entities.length);
       v.update(dt, time, reducedMotion);
       const k = Math.min(v.positions(scratch), (positions.length >> 1) - n);
       positions.set(scratch.subarray(0, k * 2), n * 2);
@@ -351,12 +447,30 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     if (bikes) {
       bikes.update(dt, carXZ, nc, positions, n, reducedMotion);
       // cyclists are followed like slow vehicles, and passed when the oncoming lane is clear
-      const nb = bikes.positions(bikeXZ);
+      const nb = bikes.positions(bikeXZ, bikeHeading);
+      bikeCount = nb;
       vehicles?.setBicycles(bikeXZ, nb);
     }
     rail?.update(dt, time);
+    if (crossings) {
+      crossings.update(dt);
+      crossings.flags(crossingFlags);
+      // villagers do not start across once a train is due soon (they walk slowly); read on their next update
+      for (let k = 0; k < crossingFlags.length; k += 1) walkWait[k] = crossingFlags[k]! & CROSSING_SOON;
+      vehicles?.setCrossingFlags(crossingFlags);
+      gates?.update(crossings, time, reducedMotion);
+    }
     islandRail?.update(dt, time);
     commuters?.update(dt, reducedMotion);
+    // everyone on foot this frame, read by the villagers next frame to pass each other and the people of other towns
+    walkerCount = n;
+    walkers.set(positions.subarray(0, n * 2));
+    for (const group of [promenade, commuters]) {
+      if (!group) continue;
+      const k = Math.min(group.positions(scratch), (walkers.length >> 1) - walkerCount);
+      walkers.set(scratch.subarray(0, k * 2), walkerCount * 2);
+      walkerCount += k;
+    }
     if (rail) {
       // cars keep clear of the level crossings: the trains and the track just ahead of them never step aside
       const nr = Math.min(rail.carPositions(scratch), 48);
@@ -364,6 +478,12 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       const na = Math.min(rail.aheadPoints(scratch, 4, 3), 64 - nr);
       barrierXZ.set(scratch.subarray(0, na * 2), nr * 2);
       vehicles?.setBarriers(barrierXZ, nr + na);
+    }
+    if (signals && vehicles) {
+      vehicles.signalDemand(signalDemand);
+      signals.update(dt, signalDemand);
+      vehicles.setSignalAspects(signals.aspects);
+      signalHeads?.update(signals);
     }
     vehicles?.update(dt, time, positions, n);
     if (pigeons) {
@@ -391,7 +511,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       }
     }
   });
-  const life: VillageLife = { villagers, islanders, audience, promenade, vehicles, rail, islandRail, commuters, santa, bikes, tags };
+  const life: VillageLife = { villagers, islanders, audience, promenade, vehicles, rail, crossings, signals, islandRail, commuters, santa, bikes, tags };
   lifeRef.onBikeBell = (x, z) => life.onBikeBell?.(x, z);
   return life;
 }

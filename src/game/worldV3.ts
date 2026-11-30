@@ -14,8 +14,11 @@ const SNOW_SHADE = hexToRgb8('#C9D6E6');
 const PORTAL = hexToRgb8('#9C98A8');
 const PORTAL_DARK = hexToRgb8('#7C788C');
 const HOLE = hexToRgb8('#14121E');
-const ASPHALT = hexToRgb8('#4A4C5E');
 const ASPHALT_EDGE = hexToRgb8('#8E8CA0');
+/** the parking surfaces share the roads' asphalt tone (roads.ts), so an aisle and its bays read as one surface */
+const LOT_ASPHALT = hexToRgb8('#58546A');
+const KERB = hexToRgb8('#C9C4D1');
+const KERB_SIDE = hexToRgb8('#A7A2B3');
 const PAINT = hexToRgb8('#E8E6EE');
 const TILE: Rgb8[] = [hexToRgb8('#B6B2C4'), hexToRgb8('#ABA7BA'), hexToRgb8('#BEBACB')];
 
@@ -255,22 +258,65 @@ export function buildTunnelMountain(spec: MountainSpec): MeshData {
   return b.build();
 }
 
+/** Top of the parking surfaces: just under a road's carriageway, so the aisle's asphalt wins where they meet. */
+export const LOT_TOP = 0.05;
+
 /**
- * A parking lot: asphalt with a pale kerb, a row of painted bays along local x (cars nose in along -z). Centred.
+ * A row of parking bays opening onto an aisle (a road without sidewalks): asphalt in the road's tone, painted
+ * dividers, a wheel stop per bay, a pale back kerb and the plowed snow behind it. Local x runs along the row; the
+ * aisle edge is at z = -depth/2 (the pad tucks 0.12 under it) and cars nose in towards +z. Centred.
  */
-export function buildParkingLot(length: number, depth: number, bays: number): MeshData {
+export function buildParkingBays(length: number, depth: number, bays: number): MeshData {
   const b = new MeshBuilder();
   const hl = length / 2;
   const hd = depth / 2;
-  obox(b, 0, 0, 1, 0, hl + 0.15, hd + 0.15, -0.05, 0.05, ASPHALT_EDGE, ASPHALT_EDGE, MATERIAL.stone);
-  obox(b, 0, 0, 1, 0, hl, hd, -0.05, 0.065, ASPHALT, ASPHALT, MATERIAL.stone);
+  obox(b, 0, -0.06, 1, 0, hl, hd + 0.06, -0.3, LOT_TOP, LOT_ASPHALT, ASPHALT_EDGE, MATERIAL.stone);
   const bay = length / bays;
   for (let k = 0; k <= bays; k += 1) {
-    const x = -hl + k * bay;
-    obox(b, x, -hd * 0.25, 1, 0, 0.04, hd * 0.68, 0.065, 0.072, PAINT, PAINT, MATERIAL.stone);
+    obox(b, -hl + k * bay, -0.12, 1, 0, 0.035, hd - 0.3, LOT_TOP, LOT_TOP + 0.006, PAINT, PAINT, MATERIAL.stone);
   }
-  // the aisle line at the open side
-  obox(b, 0, hd * 0.45, 1, 0, hl - 0.1, 0.04, 0.065, 0.072, PAINT, PAINT, MATERIAL.stone);
+  for (let k = 0; k < bays; k += 1) {
+    obox(b, -hl + (k + 0.5) * bay, hd - 0.55, 1, 0, Math.min(0.34, bay * 0.22), 0.06, LOT_TOP, LOT_TOP + 0.06, KERB, KERB_SIDE, MATERIAL.stone);
+  }
+  // the back kerb and short end kerbs, then the snow the plough left behind the row
+  obox(b, 0, hd - 0.1, 1, 0, hl, 0.1, -0.05, LOT_TOP + 0.09, KERB, KERB_SIDE, MATERIAL.stone);
+  for (const s of [-1, 1]) obox(b, s * (hl - 0.08), 0, 1, 0, 0.08, hd - 0.2, -0.05, LOT_TOP + 0.07, KERB, KERB_SIDE, MATERIAL.stone);
+  obox(b, 0, hd + 0.22, 1, 0, hl + 0.1, 0.2, -0.1, 0.13, SNOW, SNOW_SHADE, MATERIAL.snow);
+  for (let x = -hl + 0.6; x < hl - 0.3; x += 1.3 + hash(x * 7.1) * 1.1) {
+    const r = 0.2 + hash(x * 3.3) * 0.16;
+    obox(b, x, hd + 0.3, 1, 0, r, r * 0.8, 0.1, 0.17 + hash(x * 5.9) * 0.08, SNOW, SNOW_SHADE, MATERIAL.snow);
+  }
+  return b.build();
+}
+
+/**
+ * A turning apron at a parking aisle's dead end (vehicles turn back there): asphalt from just under the road's end
+ * out to a rounded tip `length` beyond it, `width` across, with a pale rim. Local z runs out along the road.
+ */
+export function buildTurningApron(width: number, length: number): MeshData {
+  const b = new MeshBuilder();
+  const hw = width / 2;
+  const c = length - hw;
+  const outline: [number, number][] = [[hw, -0.3], [hw, c]];
+  for (let k = 1; k < 8; k += 1) {
+    const a = (k / 8) * Math.PI;
+    outline.push([Math.cos(a) * hw, c + Math.sin(a) * hw]);
+  }
+  outline.push([-hw, c], [-hw, -0.3]);
+  const rim = outline.map(([x, z]): [number, number] => {
+    const k = (hw + 0.12) / hw;
+    return [x * k, z < 0 ? z : c + (z - c) * k];
+  });
+  const up = [0, 1, 0];
+  for (let k = 1; k + 1 < outline.length; k += 1) {
+    face(b, [rim[0]![0], LOT_TOP - 0.004, rim[0]![1]], [rim[k]![0], LOT_TOP - 0.004, rim[k]![1]], [rim[k + 1]![0], LOT_TOP - 0.004, rim[k + 1]![1]], KERB, MATERIAL.stone, up);
+    face(b, [outline[0]![0], LOT_TOP, outline[0]![1]], [outline[k]![0], LOT_TOP, outline[k]![1]], [outline[k + 1]![0], LOT_TOP, outline[k + 1]![1]], LOT_ASPHALT, MATERIAL.stone, up);
+  }
+  for (let k = 0; k + 1 < rim.length; k += 1) {
+    const [x0, z0] = rim[k]!;
+    const [x1, z1] = rim[k + 1]!;
+    quad(b, [x0, -0.3, z0], [x1, -0.3, z1], [x1, LOT_TOP - 0.004, z1], [x0, LOT_TOP - 0.004, z0], KERB_SIDE, MATERIAL.stone, [(x0 + x1) / 2, 0, (z0 + z1) / 2 - c / 2]);
+  }
   return b.build();
 }
 

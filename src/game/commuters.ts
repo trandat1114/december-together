@@ -87,7 +87,7 @@ export class Commuters {
     this.taken = stations.map(() => new Uint8Array(SLOTS));
     for (const spec of specs) {
       const st = stations[spec.home % stations.length]!;
-      const spot = st.spots[Math.floor(this.rnd() * st.spots.length)] ?? st.foot;
+      const spot = this.freeSpot(spec.home % stations.length);
       const e = world.create();
       addComponent(c.Transform, e, { x: spot[0], y: ground(spot[0], spot[1]), z: spot[1], rotY: this.rnd() * 6.28, scale: spec.scale });
       addComponent(c.Renderable, e, { mesh: spec.mesh, flags: 0b11, tint: rigTint(1) });
@@ -148,8 +148,10 @@ export class Commuters {
         if (this.rail.dwellingAt(dest.id) !== p.train) return;
         const n = this.rail.trainCars(p.train, this.cars);
         const k = Math.floor(this.rnd() * Math.max(1, n));
-        const x = (this.cars[k * 2] ?? dest.x) + dest.nx * (dest.edge + 0.3);
-        const z = (this.cars[k * 2 + 1] ?? dest.z) + dest.nz * (dest.edge + 0.3);
+        // a little along the car, so two riders getting off the same car do not step out on one point
+        const along = (this.rnd() - 0.5) * 0.8;
+        const x = (this.cars[k * 2] ?? dest.x) + dest.nx * (dest.edge + 0.3) + dest.ux * along;
+        const z = (this.cars[k * 2 + 1] ?? dest.z) + dest.nz * (dest.edge + 0.3) + dest.uz * along;
         T.x[i] = x;
         T.z[i] = z;
         T.y[i] = dest.floorY;
@@ -213,7 +215,7 @@ export class Commuters {
         this.go(p, S.DOWN, st.foot[0], st.foot[1]);
         break;
       case S.DOWN: {
-        const spot = st.spots[Math.floor(this.rnd() * st.spots.length)] ?? st.foot;
+        const spot = this.freeSpot(p.station);
         this.go(p, S.TO_SPOT, spot[0], spot[1]);
         break;
       }
@@ -224,6 +226,21 @@ export class Commuters {
       default:
         break;
     }
+  }
+
+  /**
+   * A linger spot at a station that the fewest commuters are already standing at or heading for (random among the
+   * emptiest), nudged aside when every spot is taken, so commuters never stand stacked on one point.
+   */
+  private freeSpot(station: number): [number, number] {
+    const st = this.stations[station]!;
+    const used = st.spots.map(([x, z]) => this.people.filter((q) => q.station === station && (q.state === S.LINGER || q.state === S.TO_SPOT) && Math.hypot(q.tx - x, q.tz - z) < 0.7).length);
+    const least = Math.min(...used);
+    const free = st.spots.filter((_, k) => used[k] === least);
+    const [x, z] = free[Math.floor(this.rnd() * free.length)] ?? st.foot;
+    if (least === 0) return [x, z];
+    const a = least * 2.4 + this.rnd();
+    return [x + Math.cos(a) * 0.55, z + Math.sin(a) * 0.55];
   }
 
   private go(p: Commuter, state: S, x: number, z: number): void {

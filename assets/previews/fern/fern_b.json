@@ -1,0 +1,40 @@
+{
+  "id": "fern_b",
+  "title": "Tropical fern",
+  "family": "fern",
+  "triangles": 270,
+  "bounds_blender_zup": {
+    "min": [
+      -0.589,
+      -0.586,
+      -0.214
+    ],
+    "max": [
+      0.68,
+      0.514,
+      0.257
+    ]
+  },
+  "size": [
+    1.269,
+    1.1,
+    0.471
+  ],
+  "sockets": [],
+  "materials": [
+    "leaf_fern_lime",
+    "leaf_fern_lush"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    40,
+    400
+  ],
+  "ground_radius": 0.8,
+  "glb_bytes": 22048,
+  "glb_sha256": "70f3088bc1f2acd078cd053f4000680035aaec0175981580d0ed30f968d1d52f"
+}

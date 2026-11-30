@@ -1,0 +1,44 @@
+{
+  "id": "poinsettia_a",
+  "title": "Poinsettia in a pot",
+  "family": "poinsettia",
+  "triangles": 528,
+  "bounds_blender_zup": {
+    "min": [
+      -0.242,
+      -0.241,
+      0.0
+    ],
+    "max": [
+      0.242,
+      0.241,
+      0.431
+    ]
+  },
+  "size": [
+    0.484,
+    0.481,
+    0.431
+  ],
+  "sockets": [],
+  "materials": [
+    "fabric_flower_eye",
+    "fabric_poinsettia_red",
+    "leaf_poinsettia",
+    "metal_pot_band",
+    "stone_pot_cranberry",
+    "stone_soil"
+  ],
+  "blender": "5.3.0",
+  "footprint": [
+    1,
+    1
+  ],
+  "tri_budget": [
+    60,
+    600
+  ],
+  "ground_radius": 0.6,
+  "glb_bytes": 46876,
+  "glb_sha256": "56201791b65ad2c8979fbf025ae9f6cfedef684aea70aedb4719876f844758fd"
+}
