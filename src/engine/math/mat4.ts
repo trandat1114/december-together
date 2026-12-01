@@ -35,6 +35,18 @@ export function ortho(out: Mat4, left: number, right: number, bottom: number, to
   return out;
 }
 
+/** Perspective projection with WebGPU depth in [0, 1] and a right-handed view space. */
+export function perspective(out: Mat4, fovY: number, aspect: number, near: number, far: number): Mat4 {
+  out.fill(0);
+  const f = 1 / Math.tan(fovY / 2);
+  out[0] = f / Math.max(1e-6, aspect);
+  out[5] = f;
+  out[10] = far / (near - far);
+  out[11] = -1;
+  out[14] = (far * near) / (near - far);
+  return out;
+}
+
 export function lookAt(out: Mat4, eye: Vec3, target: Vec3, up: Vec3): Mat4 {
   let zx = eye[0] - target[0];
   let zy = eye[1] - target[1];

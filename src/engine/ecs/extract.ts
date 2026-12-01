@@ -8,6 +8,10 @@ function storeHasIndex(store: ComponentStoreBase, index: number): boolean {
 }
 
 export const INSTANCE_FLOATS = 8;
+/** Renderable flag bit reserved for world-scale meshes that must survive local distance culling. */
+export const RENDERABLE_FLAG_ALWAYS_VISIBLE = 1 << 2;
+/** Renderable flag bit for meshes that only render while the interior camera is active. */
+export const RENDERABLE_FLAG_INTERIOR = 1 << 3;
 
 const tintBits = new Uint32Array(1);
 const tintFloats = new Float32Array(tintBits.buffer);
@@ -72,12 +76,18 @@ export function extractRenderables(
   stores: RenderStores | CoreComponents,
   query: Query<readonly ComponentStoreBase[]>,
   batches: InstanceBatches,
+  cullCenterX = 0,
+  cullCenterZ = 0,
+  cullRadius = Number.POSITIVE_INFINITY,
+  interiorOnly = false,
 ): number {
   ensureQueryWorld(world, query);
   updateQuery(query);
 
   const transform = 'Transform' in stores ? stores.Transform : stores.transform;
   const renderable: RenderableStore = 'Renderable' in stores ? stores.Renderable : stores.renderable;
+  const useCulling = Number.isFinite(cullRadius) && cullRadius > 0;
+  const cullRadiusSquared = cullRadius * cullRadius;
   // Optional idle sway (foliage): amplitude -> slot 6, phase -> slot 7 (read by the mesh vertex shader).
   const sway: SwayStore | undefined = 'Sway' in stores ? stores.Sway : undefined;
   batches.offset.fill(0);
@@ -86,7 +96,13 @@ export function extractRenderables(
   let total = 0;
   for (let i = 0; i < query.count; i += 1) {
     const index = query.entities[i];
-    if (index === undefined || (renderable.flags[index]! & 1) === 0) {
+    if (
+      index === undefined ||
+      (renderable.flags[index]! & 1) === 0 ||
+      (((renderable.flags[index]! & RENDERABLE_FLAG_INTERIOR) !== 0) !== interiorOnly) ||
+      (useCulling && (renderable.flags[index]! & RENDERABLE_FLAG_ALWAYS_VISIBLE) === 0 &&
+        (transform.x[index]! - cullCenterX) ** 2 + (transform.z[index]! - cullCenterZ) ** 2 > cullRadiusSquared)
+    ) {
       continue;
     }
     const mesh = renderable.mesh[index];
@@ -111,7 +127,13 @@ export function extractRenderables(
 
   for (let i = 0; i < query.count; i += 1) {
     const index = query.entities[i];
-    if (index === undefined || (renderable.flags[index]! & 1) === 0) {
+    if (
+      index === undefined ||
+      (renderable.flags[index]! & 1) === 0 ||
+      (((renderable.flags[index]! & RENDERABLE_FLAG_INTERIOR) !== 0) !== interiorOnly) ||
+      (useCulling && (renderable.flags[index]! & RENDERABLE_FLAG_ALWAYS_VISIBLE) === 0 &&
+        (transform.x[index]! - cullCenterX) ** 2 + (transform.z[index]! - cullCenterZ) ** 2 > cullRadiusSquared)
+    ) {
       continue;
     }
 

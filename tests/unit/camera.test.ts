@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ISO_ELEVATION, IsoCamera } from '../../src/engine/renderer/camera';
+import { CAMERA_YAW_STEP, ISO_ELEVATION, ISO_YAW, IsoCamera } from '../../src/engine/renderer/camera';
 import { transformPoint } from '../../src/engine/math/mat4';
 
 const settle = (c: IsoCamera): void => {
@@ -67,5 +67,26 @@ describe('IsoCamera', () => {
     const s = transformPoint(c.viewProj, p[0], p[1], p[2]);
     expect(s[0]).toBeGreaterThan(0);
     expect(s[1]).toBeCloseTo(0, 4);
+  });
+
+  it('rotates through authored 45 degree views and keeps the basis orthonormal', () => {
+    const c = new IsoCamera();
+    c.rotateSnap(1);
+    c.update(1 / 60, true);
+    expect(c.current.yaw).toBeCloseTo(ISO_YAW + CAMERA_YAW_STEP, 6);
+    expect(c.yawStep).toBe(1);
+    expect(c.forward[0] * c.forward[0] + c.forward[2] * c.forward[2]).toBeCloseTo(Math.cos(ISO_ELEVATION) ** 2, 6);
+    expect(c.forward[0] * c.right[0] + c.forward[2] * c.right[2]).toBeCloseTo(0, 6);
+    c.rotateSnap(-1);
+    c.update(1 / 60, true);
+    expect(c.current.yaw).toBeCloseTo(ISO_YAW, 6);
+  });
+
+  it('snaps a free drag to the nearest 45 degree view', () => {
+    const c = new IsoCamera();
+    c.rotateBy(CAMERA_YAW_STEP * 1.4);
+    c.snapYaw();
+    c.update(1 / 60, true);
+    expect(c.yawStep).toBe(1);
   });
 });

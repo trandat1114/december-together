@@ -4,6 +4,8 @@ import { registerCoreComponents } from '../../src/engine/ecs/components';
 import {
   INSTANCE_FLOATS,
   InstanceBatches,
+  RENDERABLE_FLAG_ALWAYS_VISIBLE,
+  RENDERABLE_FLAG_INTERIOR,
   extractLights,
   extractRenderables,
 } from '../../src/engine/ecs/extract';
@@ -52,6 +54,47 @@ describe('render extraction', () => {
     const entity = world.create();
     addComponent(stores.Renderable, entity);
     expect(stores.Renderable.tint[entityIndex(entity)]).toBe(0xffffffff);
+  });
+
+  it('culls distant instances while retaining world-scale meshes', () => {
+    const world = new World(3);
+    const stores = registerCoreComponents(world);
+    const near = world.create();
+    const far = world.create();
+    const worldScale = world.create();
+
+    addComponent(stores.Transform, near, { x: 3, z: 4, scale: 1 });
+    addComponent(stores.Renderable, near, { mesh: 0, flags: 1 });
+    addComponent(stores.Transform, far, { x: 20, z: 0, scale: 1 });
+    addComponent(stores.Renderable, far, { mesh: 0, flags: 1 });
+    addComponent(stores.Transform, worldScale, { x: 100, z: 100, scale: 1 });
+    addComponent(stores.Renderable, worldScale, { mesh: 0, flags: 1 | RENDERABLE_FLAG_ALWAYS_VISIBLE });
+
+    const query = createQuery(world, [stores.Transform, stores.Renderable] as const);
+    const batches = new InstanceBatches(3, 1);
+
+    expect(extractRenderables(world, stores, query, batches, 0, 0, 5)).toBe(2);
+    expect(batches.count[0]).toBe(2);
+    expect(batches.data[0]).toBe(3);
+    expect(batches.data[INSTANCE_FLOATS]).toBe(100);
+  });
+
+  it('keeps the interior render layer isolated from the village layer', () => {
+    const world = new World(2);
+    const stores = registerCoreComponents(world);
+    const village = world.create();
+    const room = world.create();
+    addComponent(stores.Transform, village, { x: 0, z: 0, scale: 1 });
+    addComponent(stores.Renderable, village, { mesh: 0, flags: 1 });
+    addComponent(stores.Transform, room, { x: 0, z: 0, scale: 1 });
+    addComponent(stores.Renderable, room, { mesh: 1, flags: 1 | RENDERABLE_FLAG_INTERIOR });
+    const query = createQuery(world, [stores.Transform, stores.Renderable] as const);
+    const batches = new InstanceBatches(2, 2);
+
+    expect(extractRenderables(world, stores, query, batches)).toBe(1);
+    expect(batches.count[0]).toBe(1);
+    expect(extractRenderables(world, stores, query, batches, 0, 0, Number.POSITIVE_INFINITY, true)).toBe(1);
+    expect(batches.count[1]).toBe(1);
   });
 
   it('extracts capped point lights with intensity and offset', () => {

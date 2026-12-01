@@ -2,18 +2,20 @@ import { createFixedLoop } from './engine/core/loop';
 import { WeatherEffects } from './engine/effects/particles';
 import { GpuUnavailableError, initGpu } from './engine/gpu/device';
 import { CameraControls } from './engine/input/cameraControls';
-import { IsoCamera } from './engine/renderer/camera';
+import { IsoCamera, ISO_ELEVATION, type CameraBounds } from './engine/renderer/camera';
 import { Renderer } from './engine/renderer/renderer';
 import { GpuTimer, Profiler } from './engine/profiler';
 import { AmbientDrift } from './game/ambientDrift';
 import { loadAssets } from './game/assets';
 import { createAudio } from './game/audio';
 import { FirstSnowScene, NET, SCENE_ASSETS, applyBlueHour } from './game/firstSnow';
-import { entityIndex } from './engine/ecs';
+import { entityIndex, type Entity } from './engine/ecs';
 import { SNOW_PRESETS } from './engine/effects/particles';
 import { installLife } from './game/life';
+import { EggHunt } from './game/eggHunt';
 import { updateNameTags, type TagLabel } from './game/nameTags';
-import { createHud, type UiTestBridge } from './game/ui/hud';
+import { createHud, type HouseSelection, type UiTestBridge } from './game/ui/hud';
+import { InteriorStore, interiorHouseKey } from './game/interior';
 import { createLoadingScreen } from './engine/ui/loading';
 import { registerServiceWorker } from './engine/ui/serviceWorker';
 
@@ -27,10 +29,15 @@ interface DevBridge {
   assetErrors?: string[];
   /** Dev-only: place the camera for deterministic screenshots (numbers only, no eval). */
   setView?: (x: number, z: number, zoom: number) => void;
+  cameraYaw?: () => number;
   /** dev: world position of Santa's sleigh */
   santa?: () => [number, number, number] | null;
   /** dev: world position of a bicycle */
   bike?: (i: number) => [number, number] | null;
+  houses?: () => { id: string; island: string; x: number; z: number }[];
+  locations?: () => { id: string; island: string; x: number; z: number }[];
+  houseScreen?: (index: number) => [number, number] | null;
+  locationScreen?: (index: number) => [number, number] | null;
   /** dev: [x, z, rotY, swayAmplitude] of every villager (jitter probe) */
   people?: () => number[];
   activities?: () => Record<string, number>;
@@ -47,6 +54,13 @@ interface DevBridge {
   traffic?: () => Record<string, number> | null;
   trafficDiag?: () => unknown[];
   bikesXZ?: () => number[][];
+  bikeSparkles?: () => number[];
+  /** dev: per bicycle [rider mode, rider value, passenger mode or -1, passenger value or -1] */
+  bikeStates?: () => number[][];
+  catDecor?: () => number[][];
+  eggHunt?: () => { found: number; total: number; remaining: number };
+  eggSpots?: () => number[][];
+  eggScreen?: (index: number) => [number, number] | null;
   trafficWorst?: () => unknown;
   /** dev: level crossings [x, z, state (0 clear, 1 warning, 2 closed, 3 opening), boom down 0..1, eta s] each */
   crossings?: () => number[][];
@@ -160,7 +174,8 @@ async function boot(onLost: LostHandler): Promise<void> {
   applyBlueHour(renderer);
   const reducedMotionPreference = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const devUiBridge = import.meta.env.DEV ? (bridge.ui = { widgets: [], ambient: false }) : undefined;
-  const hud = await createHud(renderer, canvas, weather, audio, reducedMotionPreference, devUiBridge);
+  const interiorStore = new InteriorStore();
+  const hud = await createHud(renderer, canvas, weather, audio, reducedMotionPreference, devUiBridge, interiorStore);
   loading.update(0.29, 'Setting the village controls');
   if (!noUi) renderer.addOverlay(hud);
   const onPageHide = (e: PageTransitionEvent): void => {
@@ -174,6 +189,90 @@ async function boot(onLost: LostHandler): Promise<void> {
   });
   loading.update(0.86, 'Building the village paths');
   const scene = new FirstSnowScene(renderer, weather, assets.meshes);
+  const eggHunt = new EggHunt(scene);
+  hud.setEggHunt(eggHunt.progress.found, eggHunt.progress.total);
+  let followedCharacter: Entity | null = null;
+  const clearCharacterFocus = (): void => {
+    followedCharacter = null;
+    scene.setCharacterFocus(null);
+    camera.exitFirstPerson();
+  };
+  let savedVillageCamera: { x: number; z: number; zoom: number; yaw: number; bounds: CameraBounds; minZoom: number; maxZoom: number } | null = null;
+  let savedActivityCamera: { x: number; z: number; zoom: number; yaw: number; bounds: CameraBounds; minZoom: number; maxZoom: number } | null = null;
+  hud.onInteriorState = (state): void => {
+    clearCharacterFocus();
+    scene.setInteriorState(state);
+    if (state && !savedVillageCamera) {
+      savedVillageCamera = {
+        x: camera.target.x,
+        z: camera.target.z,
+        zoom: camera.target.zoom,
+        yaw: camera.target.yaw,
+        bounds: { ...camera.bounds },
+        minZoom: camera.minZoom,
+        maxZoom: camera.maxZoom,
+      };
+      camera.bounds = { minX: -5.4, maxX: 5.4, minZ: -3.9, maxZ: 3.9 };
+      camera.minZoom = 0.95;
+      camera.maxZoom = 2.5;
+      camera.target.x = camera.current.x = 0;
+      camera.target.z = camera.current.z = 0;
+      camera.target.zoom = camera.current.zoom = 1.62;
+      camera.target.yaw = camera.current.yaw = Math.PI / 4;
+      camera.rebuild();
+    } else if (!state && savedVillageCamera) {
+      const saved = savedVillageCamera;
+      camera.bounds = saved.bounds;
+      camera.minZoom = saved.minZoom;
+      camera.maxZoom = saved.maxZoom;
+      camera.target.x = camera.current.x = saved.x;
+      camera.target.z = camera.current.z = saved.z;
+      camera.target.zoom = camera.current.zoom = saved.zoom;
+      camera.target.yaw = camera.current.yaw = saved.yaw;
+      camera.rebuild();
+      savedVillageCamera = null;
+    }
+  };
+  hud.onActivityState = (state): void => {
+    clearCharacterFocus();
+    scene.setActivityState(state);
+    if (!state || state.kind !== 'woodcut') {
+      if (!state && savedActivityCamera) {
+        const saved = savedActivityCamera;
+        camera.bounds = saved.bounds;
+        camera.minZoom = saved.minZoom;
+        camera.maxZoom = saved.maxZoom;
+        camera.target.x = camera.current.x = saved.x;
+        camera.target.z = camera.current.z = saved.z;
+        camera.target.zoom = camera.current.zoom = saved.zoom;
+        camera.target.yaw = camera.current.yaw = saved.yaw;
+        camera.rebuild();
+        savedActivityCamera = null;
+      }
+      return;
+    }
+    if (!savedActivityCamera) {
+      savedActivityCamera = {
+        x: camera.target.x,
+        z: camera.target.z,
+        zoom: camera.target.zoom,
+        yaw: camera.target.yaw,
+        bounds: { ...camera.bounds },
+        minZoom: camera.minZoom,
+        maxZoom: camera.maxZoom,
+      };
+      camera.bounds = { minX: state.x - 7, maxX: state.x + 7, minZ: state.z - 7, maxZ: state.z + 7 };
+      camera.minZoom = 0.75;
+      camera.maxZoom = 2.5;
+    }
+    camera.target.x = camera.current.x = state.x;
+    camera.target.z = camera.current.z = state.z;
+    camera.target.zoom = camera.current.zoom = 1.52;
+    camera.rebuild();
+  };
+  hud.onHouseAction = (action: 'play' | 'decorate', house: HouseSelection): void => {
+    hud.openInterior(house, action);
+  };
   const life = installLife(scene);
   loading.update(0.92, 'Waking the village');
   // archipelago: pan across all islands, zoom far out to see the whole world
@@ -184,8 +283,43 @@ async function boot(onLost: LostHandler): Promise<void> {
   camera.target.zoom = camera.current.zoom = 0.6;
   const controls = new CameraControls(canvas, camera);
   controls.shouldIgnore = (x, y) => !noUi && hud.hitTest(x, y);
+  controls.onClick = (clientX, clientY) => {
+    const rect = canvas.getBoundingClientRect();
+    const ndcX = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    const ndcY = 1 - ((clientY - rect.top) / Math.max(1, rect.height)) * 2;
+    const point = camera.groundPointAt(ndcX, ndcY);
+    if (!point) return;
+    if (hud.interiorOpen) {
+      hud.handleInteriorGroundClick(point[0], point[2]);
+      return;
+    }
+    const character = life ? scene.characterAt(point[0], point[2], life.mainCharacters) : null;
+    if (character) {
+      followedCharacter = character;
+      scene.setCharacterFocus(character);
+      const i = entityIndex(character);
+      camera.enterFirstPerson(scene.c.Transform.x[i]!, scene.c.Transform.z[i]!, scene.c.Transform.rotY[i]!);
+      camera.clampTarget();
+      return;
+    }
+    const house = scene.houseAt(point[0], point[2]);
+    const activityPlace = scene.activityAt(point[0], point[2]);
+    const location = house ?? activityPlace;
+    if (location) {
+      hud.setHousePrompt({ id: location.id, island: location.island, x: location.x, z: location.z, key: interiorHouseKey(location) });
+      return;
+    }
+    if (!eggHunt.collectAt(point[0], point[2])) return;
+    const progress = eggHunt.progress;
+    hud.setEggHunt(progress.found, progress.total, progress.remaining === 0 ? 'All found!' : 'Found!');
+  };
   const drift = new AmbientDrift(camera);
-  controls.onInteract = () => drift.interact();
+  controls.onInteract = () => {
+    drift.interact();
+    // In first-person, WASD and mouse-look are the free-roam controls. They must not cancel the selected hero.
+    if (!camera.isFirstPerson) clearCharacterFocus();
+  };
+  controls.onExitFirstPerson = () => clearCharacterFocus();
 
   const resize = (): void => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -212,19 +346,31 @@ async function boot(onLost: LostHandler): Promise<void> {
   let frames = 0;
   let statsLive = false;
   let time = 0;
+  // Simulation stays deterministic at 60 Hz; shader-only motion needs the real render clock so heads do not
+  // hold for several display frames on 120/144 Hz screens and then jump.
+  let renderTime = 0;
   let timeBase = 0; // keeps animation time continuous across loop resets (tab hidden -> visible)
   // Fixed 60 Hz simulation (ECS state), presentation every animation frame (ENGINE.md: ECS contract).
   const loop = createFixedLoop({
     update(_dt, simTime) {
       time = timeBase + simTime;
       scene.update(time, hud.reducedMotion);
+      if (followedCharacter && !camera.isFirstPerson && life && scene.world.isAlive(followedCharacter)) {
+        const i = entityIndex(followedCharacter);
+        camera.target.x = scene.c.Transform.x[i]!;
+        camera.target.z = scene.c.Transform.z[i]!;
+        camera.clampTarget();
+      } else if (followedCharacter) {
+        clearCharacterFocus();
+      }
     },
     render(alpha, frameDt) {
+      renderTime += Math.max(0, frameDt);
       controls.update(frameDt);
       weather.reducedMotion = hud.reducedMotion;
       drift.update(frameDt, hud.ambient, hud.reducedMotion);
       camera.update(frameDt, hud.reducedMotion);
-      weather.update(frameDt, time, camera);
+      weather.update(frameDt, renderTime, camera);
       // church bells every two minutes, louder near the church; wind in the ambience follows the weather
       bellTimer -= frameDt;
       if (bellTimer <= 0) {
@@ -240,27 +386,30 @@ async function boot(onLost: LostHandler): Promise<void> {
       const W = WEATHER[hud.settings.weather];
       const ease = Math.min(1, frameDt * 0.7);
       for (const k of ['wx', 'wz', 'storm', 'fall', 'snow', 'fog'] as const) weatherNow[k] += (W[k] - weatherNow[k]) * ease;
-      const gust = 1 + weatherNow.storm * 0.45 * Math.sin(time * 0.7) * Math.sin(time * 0.23 + 1.3);
+      const gust = 1 + weatherNow.storm * 0.45 * Math.sin(renderTime * 0.7) * Math.sin(renderTime * 0.23 + 1.3);
       weather.wind[0] = weatherNow.wx * gust;
       weather.wind[1] = weatherNow.wz * gust;
       weather.fallScale = weatherNow.fall;
-      weather.setSnowCount(Math.round(SNOW_PRESETS[hud.settings.snowPreset] * weatherNow.snow));
+      weather.setSnowCount(hud.interiorOpen ? 0 : Math.round(SNOW_PRESETS[hud.settings.snowPreset] * weatherNow.snow));
       renderer.frame.setVec('wind', weather.wind[0], weather.wind[1], weatherNow.storm, 1);
       // northern lights fade behind the clouds of a storm; their hue drifts slowly between green and violet
-      renderer.frame.setVec('aurora', Math.max(0, 1 - 0.9 * weatherNow.storm), time * 0.021, 0, 0);
+      renderer.frame.setVec('aurora', Math.max(0, 1 - 0.9 * weatherNow.storm), renderTime * 0.021, 0, 0);
       // fog, snow volume and shadow fit scale with the zoom so the far islands stay readable when zoomed out
       const wide = 0.95 / Math.min(0.95, camera.current.zoom);
       renderer.frame.setVec('fogParams', 14 * wide * weatherNow.fog, 23 * wide * weatherNow.fog, 1 / 2048, 0);
       weather.extent[0] = weather.extent[2] = 15 * wide;
-      scene.extract(camera.current.x, camera.current.z, alpha);
+      // Keep simulation global, but only submit nearby instances to WebGPU. The margin covers house/prop extents and
+      // prevents a hard pop at the orthographic edge; world-scale meshes opt out through the always-visible flag.
+      const viewRadius = camera.isFirstPerson ? 58 : Math.hypot(camera.halfHeight * camera.aspect, camera.halfHeight / Math.sin(ISO_ELEVATION)) + 14;
+      scene.extract(camera.current.x, camera.current.z, alpha, hud.interiorOpen ? Number.POSITIVE_INFINITY : viewRadius, hud.interiorOpen);
       // name tags above every villager and Santa, projected after the camera moved this frame
-      if (life) updateNameTags(life.tags, scene.c, camera, canvas.clientWidth, canvas.clientHeight, hud.worldLabels, labelPool);
+      if (life && !hud.interiorOpen) updateNameTags(life.tags, scene.c, camera, canvas.clientWidth, canvas.clientHeight, hud.worldLabels, labelPool);
       hud.update(frameDt);
       // shadow map follows the view: tighter fit (sharper shadows) when zoomed in, texel-snapped in the renderer
       renderer.shadowCenter = [camera.current.x, 0, camera.current.z];
-      renderer.shadowRadius = Math.min(46, Math.max(8, 10.5 / camera.current.zoom + 3));
-      renderer.setCompositeTime(time);
-      renderer.render(camera, time);
+      renderer.shadowRadius = hud.interiorOpen ? 9 : camera.isFirstPerson ? 24 : Math.min(46, Math.max(8, 10.5 / camera.current.zoom + 3));
+      renderer.setCompositeTime(renderTime);
+      renderer.render(camera, renderTime);
       if (frameDt > 0) profiler.recordFrame(frameDt * 1000, renderer.lastEncodeMs);
       frames++;
       bridge.frame = frames;
@@ -338,6 +487,7 @@ async function boot(onLost: LostHandler): Promise<void> {
       camera.target.zoom = camera.current.zoom = Math.min(camera.maxZoom, Math.max(camera.minZoom, zoom));
       camera.clampTarget();
     };
+    bridge.cameraYaw = () => camera.yawStep;
     bridge.santa = () => {
       const e = life?.santa?.entities[0];
       if (e === undefined) return null;
@@ -349,6 +499,54 @@ async function boot(onLost: LostHandler): Promise<void> {
       if (e === undefined) return null;
       const k = entityIndex(e);
       return [scene.c.Transform.x[k]!, scene.c.Transform.z[k]!];
+    };
+    bridge.eggHunt = () => eggHunt.progress;
+    bridge.eggSpots = () => eggHunt.debugSpots();
+    bridge.eggScreen = (index: number) => {
+      const spot = eggHunt.debugSpots()[index];
+      if (!spot) return null;
+      const x = spot[0]!;
+      const z = spot[1]!;
+      const y = scene.walkHeight(x, z) + 0.35 * spot[3]!;
+      const m = camera.viewProj;
+      const w = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
+      if (Math.abs(w) < 1e-6) return null;
+      const nx = (m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) / w;
+      const ny = (m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / w;
+      return [(nx * 0.5 + 0.5) * canvas.clientWidth, (0.5 - ny * 0.5) * canvas.clientHeight];
+    };
+    bridge.houses = () => scene.houses.map((house) => ({ id: house.id, island: house.island, x: house.x, z: house.z }));
+    bridge.locations = () => [
+      ...scene.houses.map((house) => ({ id: house.id, island: house.island, x: house.x, z: house.z })),
+      ...scene.activityPlaces.map((place) => ({ id: place.id, island: place.island, x: place.x, z: place.z })),
+    ];
+    bridge.houseScreen = (index: number) => {
+      const house = scene.houses[index];
+      if (!house) return null;
+      const x = house.x;
+      const z = house.z;
+      const y = scene.walkHeight(x, z) + 0.2;
+      const m = camera.viewProj;
+      const w = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
+      if (Math.abs(w) < 1e-6) return null;
+      const nx = (m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) / w;
+      const ny = (m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / w;
+      return [(nx * 0.5 + 0.5) * canvas.clientWidth, (0.5 - ny * 0.5) * canvas.clientHeight];
+    };
+    bridge.locationScreen = (index: number) => {
+      const locations = [
+        ...scene.houses.map((house) => ({ x: house.x, z: house.z })),
+        ...scene.activityPlaces.map((place) => ({ x: place.x, z: place.z })),
+      ];
+      const location = locations[index];
+      if (!location) return null;
+      const y = scene.walkHeight(location.x, location.z) + 0.2;
+      const m = camera.viewProj;
+      const w = m[3]! * location.x + m[7]! * y + m[11]! * location.z + m[15]!;
+      if (Math.abs(w) < 1e-6) return null;
+      const nx = (m[0]! * location.x + m[4]! * y + m[8]! * location.z + m[12]!) / w;
+      const ny = (m[1]! * location.x + m[5]! * y + m[9]! * location.z + m[13]!) / w;
+      return [(nx * 0.5 + 0.5) * canvas.clientWidth, (0.5 - ny * 0.5) * canvas.clientHeight];
     };
     bridge.people = () => {
       const out: number[] = [];
@@ -420,6 +618,9 @@ async function boot(onLost: LostHandler): Promise<void> {
     bridge.traffic = () => (life?.vehicles?.stats ?? null) as Record<string, number> | null;
     bridge.trafficDiag = () => life?.vehicles?.diagnose() ?? [];
     bridge.bikesXZ = () => life?.bikes?.debug() ?? [];
+    bridge.bikeSparkles = () => life?.bikes?.sparkleDebug() ?? [];
+    bridge.bikeStates = () => life?.bikes?.poseDebug() ?? [];
+    bridge.catDecor = () => life?.catDecor?.debugSpots() ?? [];
     bridge.trafficWorst = () => (life?.vehicles && life.vehicles.worst >= 0 ? life.vehicles.diagnose()[life.vehicles.worst] : null);
     bridge.crossings = () => {
       const cr = life?.crossings;

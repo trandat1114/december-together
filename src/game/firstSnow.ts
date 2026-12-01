@@ -1,6 +1,8 @@
 import type { PackedMesh } from '../engine/assets/pack';
 import {
   InstanceBatches,
+  RENDERABLE_FLAG_ALWAYS_VISIBLE,
+  RENDERABLE_FLAG_INTERIOR,
   World,
   addComponent,
   createQuery,
@@ -17,8 +19,8 @@ import { MAX_LIGHTS, hexLinear } from '../engine/renderer/frame';
 import { MeshBuilder, type MeshData } from '../engine/renderer/meshBuilder';
 import type { DrawRange, Renderer } from '../engine/renderer/renderer';
 import {
-  SPURS,
   boulevardR,
+  LEGACY_ISLANDS,
   ISLANDS,
   RING_WALK,
   RING_WIDTH,
@@ -44,6 +46,8 @@ import {
   islandLayout,
   islandPolar,
   islandRingCentre,
+  legacyRoadRingCentre,
+  legacyRoadRingRadius,
   polar,
   type IslandKind,
   type IslandSpec,
@@ -72,16 +76,22 @@ import { BALLOON_ROUTES, balloonPose } from './balloons';
 import { DECK_HALF, ISLAND_LINE, LINE_Y, PLATFORM_HALF, PLATFORM_TOP, PLATFORM_W, buildLineStation, buildViaduct, inLineStation, nearIslandLine } from './rail/islandLine';
 import type { CommuterStation } from './commuters';
 import { stringLights } from './meshKit';
+import { buildBikeParking } from './bicycles';
 import { hexToRgb8 } from '../engine/renderer/meshBuilder';
+import { buildInteriorFurniture, buildInteriorRoom, buildInteriorSelectionRing } from './interior3d';
+import { ROOM_SIZE, furnitureFootprint, type FurnitureKind, type InteriorRenderState } from './interior';
 import { Terrain, type TerrainLayout } from './terrain';
 import { settleSignalPoles, townSignals } from './traffic/signals';
 import { buildSignals } from './traffic/signalMesh';
 import { dressGardens, dressGround, dressGroves, dressIslands, type DressKit, type FreeOpts } from './dressing';
+import type { ActivityVisualState } from './minigames';
+import { buildWoodcutAxe, buildWoodcutLog } from './woodcutting3d';
 
 /**
  * "The First Snow" — a winter archipelago of floating islands (owner feedback 2026-11-27, round 5):
  * a large main island with a roundabout town square, the church at its head, houses along soft curved roads,
- * a park, fields and an orchard; six satellite islands linked by road bridges that cars drive across.
+ * a park, fields and an orchard; all satellite islands use straight concrete links and local roundabouts, while the
+ * existing railway carries residents between distant islands.
  * World: Y up, XZ ground, the camera looks from +X+Z, so +Z/+X faces are fronts.
  */
 export const SCENE_ASSETS = [
@@ -114,18 +124,56 @@ export const NET = new RoadNet(ROADS);
 const CROSSINGS: [string, IslandKind, number, number][] = [
   ...[27, 52, 96, 118, 143, 196, 228, 271, 309, 336].map((d): [string, IslandKind, number, number] => ['ring', 'main', d, RING_R]),
   ...([12, 71, 92, 160, 203, 236, 263, 352] as number[]).map((d): [string, IslandKind, number, number] => ['boulevard', 'main', d, boulevardR(d)]),
-  // zebras on the satellite spurs a few metres out from the boulevard
-  ...(['R1', 'R2'] as const).flatMap((id) => SPURS[id].map((d): [string, IslandKind, number, number] => [id, 'main', d, boulevardR(d) + 5.5])),
   ['avenueWest', 'main', 141, 31], ['avenueEast', 'main', 316, 30],
 ];
+/** Add a zebra at the nearest authored sample; this keeps crossings on the real spline after a road is reshaped. */
+const addCrossingAt = (roadId: string, x: number, z: number): void => {
+  const road = NET.road(roadId);
+  if (!road || road.samples.length === 0) return;
+  let best = road.samples[0]!;
+  let bestDistance = Math.hypot(best.x - x, best.z - z);
+  for (const sample of road.samples) {
+    const d = Math.hypot(sample.x - x, sample.z - z);
+    if (d < bestDistance) {
+      best = sample;
+      bestDistance = d;
+    }
+  }
+  NET.crossings.push({ road: roadId, s: clearOfCorners(road, best.s) });
+};
 for (const [road, isl, deg, r] of CROSSINGS) {
-  const I = islandById(isl);
-  const R = NET.road(road);
-  if (!R) continue;
   const [x, z] = isl === 'main' ? polar(deg, r) : islandPolar(isl, deg, r);
-  let best = R.samples[0]!;
-  for (const p of R.samples) if (Math.hypot(p.x - x, p.z - z) < Math.hypot(best.x - x, best.z - z)) best = p;
-  NET.crossings.push({ road, s: clearOfCorners(R, best.s) });
+  addCrossingAt(road, x, z);
+}
+
+// Each legacy island now has its own smooth roundabout. Four local zebras keep both sidewalks connected while the
+// single straight concrete link to the main island replaces the old zig-zag legacy road network.
+for (const island of LEGACY_ISLANDS) {
+  const [cx, cz] = legacyRoadRingCentre(island);
+  const ringR = legacyRoadRingRadius(island);
+  for (const degrees of [0, 90, 180, 270]) {
+    const [x, z] = polar(degrees, ringR, cx, cz);
+    addCrossingAt(`ring_${island}`, x, z);
+  }
+}
+
+// A crossing on the main-island mouth of each legacy link joins the two concrete sidewalks to the boulevard.
+// The old islands remain separate towns; the existing Island Line still handles resident travel between them.
+for (const island of LEGACY_ISLANDS) {
+  const road = NET.road(`link_${island}`);
+  if (!road) continue;
+  const p = road.at(Math.min(6, road.length * 0.25));
+  addCrossingAt(road.spec.id, p.x, p.z);
+}
+
+// The newer mall/eco/tropical islands use their own roundabout road. Four evenly spaced crossings make the ring
+// traversable from either sidewalk while preserving the same curb/traffic rules as the main town.
+for (const island of ['mall', 'eco', 'tropical'] as const) {
+  const [cx, cz] = islandRingCentre(island);
+  for (const degrees of [0, 90, 180, 270]) {
+    const [x, z] = polar(degrees, ISLAND_RING_R, cx, cz);
+    addCrossingAt(`ring_${island}`, x, z);
+  }
 }
 
 /**
@@ -397,6 +445,34 @@ export interface HouseLot extends Footprint {
   doorX: number;
 }
 
+/** A small authored world prop that owns a location activity (currently wood piles). */
+export interface ActivityPlace {
+  id: string;
+  island: IslandKind;
+  x: number;
+  z: number;
+  rot: number;
+}
+
+interface WoodcutRig {
+  readonly key: string;
+  readonly body: Entity;
+  readonly axe: Entity;
+  readonly log: Entity;
+  readonly bodyX: number;
+  readonly bodyY: number;
+  readonly bodyZ: number;
+  readonly bodyRot: number;
+  readonly axeX: number;
+  readonly axeY: number;
+  readonly axeZ: number;
+  readonly axeRot: number;
+  readonly logX: number;
+  readonly logY: number;
+  readonly logZ: number;
+  readonly seed: number;
+}
+
 export class FirstSnowScene {
   readonly terrain = TERRAINS.main;
   readonly net = NET;
@@ -451,6 +527,18 @@ export class FirstSnowScene {
   private readonly lightIdx: number[] = [];
   private readonly lightDist = new Float32Array(MAX_SCENE_LIGHTS);
   private readonly meshIds = new Map<string, number>();
+  private readonly woodcutRigs: WoodcutRig[] = [];
+  private woodcutKey: string | null = null;
+  private woodcutActive = false;
+  private woodcutPulse = 0;
+  private readonly interiorMeshIds = new Map<FurnitureKind, number>();
+  private readonly interiorFurnitureEntities: Entity[] = [];
+  private readonly interiorLightEntities: Entity[] = [];
+  private readonly interiorRoomEntity: Entity;
+  private readonly interiorSelectionEntity: Entity;
+  private readonly characterFocusEntity: Entity;
+  private characterFocus: Entity | null = null;
+  private interiorState: InteriorRenderState | null = null;
   private flicker: { e: Entity; base: number; phase: number; amount: number }[] = [];
   private readonly draws: DrawRange[] = [];
   private readonly keepouts: Keepout[] = [];
@@ -469,6 +557,8 @@ export class FirstSnowScene {
   private readonly solids: { x: number; z: number; r: number; post: boolean }[] = [];
   /** every building that stood (gardens are laid out round them, dressing.ts) */
   readonly houses: HouseLot[] = [];
+  /** Authored interactive props that are not buildings, such as the wood storage piles. */
+  readonly activityPlaces: ActivityPlace[] = [];
   /** the tunnel mountains (eco reserve, rail tunnel): centre, turn and shape, for "inside the mountain" tests */
   readonly mountains: { x: number; z: number; rot: number; spec: MountainSpec }[] = [];
   /** people sitting round a fire on logs (life.ts CampfireCircle): the beach bonfire, the hikers' campfire */
@@ -489,35 +579,59 @@ export class FirstSnowScene {
     this.lightQuery = createQuery(this.world, [this.c.Transform, this.c.Light]);
     for (const [id, mesh] of Object.entries(meshes)) this.meshIds.set(id, renderer.addMesh(mesh, id));
     this.meshIds.set('train_red', renderer.addMesh(buildTrainMesh(), 'train-red'));
+    this.meshIds.set('woodcut-axe', renderer.addMesh(buildWoodcutAxe(), 'woodcut-axe'));
+    this.meshIds.set('woodcut-log', renderer.addMesh(buildWoodcutLog(), 'woodcut-log'));
+    this.meshIds.set('bike-parking', renderer.addMesh(buildBikeParking(), 'bike-parking'));
     for (const id of SCENE_ASSETS) if (!meshes[id]) this.missing.push(id);
 
+    // The room is procedural and deterministic so it stays lightweight on review devices and does not mutate the
+    // shared cottage Blender source. It lives in a separate render layer and is hidden until the HUD opens a house.
+    const roomMesh = renderer.addMesh(buildInteriorRoom(), 'interior-room');
+    this.interiorRoomEntity = this.spawnInterior(roomMesh, 0, 0, 0);
+    for (const kind of ['fireplace', 'rug', 'table', 'armchair', 'tree', 'bed', 'bookshelf', 'lamp'] as FurnitureKind[]) {
+      this.interiorMeshIds.set(kind, renderer.addMesh(buildInteriorFurniture(kind), `interior-${kind}`));
+    }
+    const fallbackMesh = this.interiorMeshIds.get('rug') ?? roomMesh;
+    for (let i = 0; i < 32; i += 1) this.interiorFurnitureEntities.push(this.spawnInterior(fallbackMesh, 0, 0, 0));
+    this.interiorSelectionEntity = this.spawnInterior(renderer.addMesh(buildInteriorSelectionRing(), 'interior-selection'), 0, 0, 0);
+    this.characterFocusEntity = this.spawn(renderer.addMesh(buildInteriorSelectionRing(), 'character-focus-ring'), 0, -100, 0, 0, 1, 0, 0, 0xffffffff, true);
+    this.c.Renderable.flags[entityIndex(this.characterFocusEntity)] = 0;
+    for (const [x, y, z, intensity, radius] of ([[0, 2.8, -0.2, 1.45, 5.5], [2.9, 2.1, 1.8, 0.72, 3.6], [-2.7, 1.55, -2.5, 0.9, 3.8]] as [number, number, number, number, number][])) {
+      const e = this.world.create();
+      addComponent(this.c.Transform, e, { x, y, z, rotY: 0, scale: 1 });
+      const [r, g, b] = hexLinear('#FFD786');
+      addComponent(this.c.Light, e, { r, g, b, intensity: 0, radius, offsetY: 0 });
+      this.interiorLightEntities.push(e);
+    }
+    this.syncInterior();
+
     // ground, sea of clouds, bridges and roads
-    this.spawn(renderer.addMesh(buildCloudFloor(), 'clouds'), 0, 0, 0);
+    this.spawn(renderer.addMesh(buildCloudFloor(), 'clouds'), 0, 0, 0, 0, 1, 0, 0, 0xffffffff, true);
     for (const spec of ISLANDS) {
       const T = TERRAINS[spec.id];
       const big = spec.id === 'main';
-      this.spawn(renderer.addMesh(T.buildMesh(big ? 150 : 48, big ? 340 : 120), `terrain-${spec.id}`), spec.cx, 0, spec.cz);
-      if (T.layout.pond) this.spawn(renderer.addMesh(spec.id === 'tropical' ? T.land.buildLagoon() : T.land.buildIce(), `ice-${spec.id}`), spec.cx, 0, spec.cz);
-      if (T.layout.mesas?.length) this.spawn(renderer.addMesh(T.land.buildCliffs(), `cliffs-${spec.id}`), spec.cx, 0, spec.cz);
-      if (T.layout.paths.length) this.spawn(renderer.addMesh(T.buildPathStones(), `paths-${spec.id}`), spec.cx, 0, spec.cz);
+      this.spawn(renderer.addMesh(T.buildMesh(big ? 150 : 48, big ? 340 : 120), `terrain-${spec.id}`), spec.cx, 0, spec.cz, 0, 1, 0, 0, 0xffffffff, true);
+      if (T.layout.pond) this.spawn(renderer.addMesh(spec.id === 'tropical' ? T.land.buildLagoon() : T.land.buildIce(), `ice-${spec.id}`), spec.cx, 0, spec.cz, 0, 1, 0, 0, 0xffffffff, true);
+      if (T.layout.mesas?.length) this.spawn(renderer.addMesh(T.land.buildCliffs(), `cliffs-${spec.id}`), spec.cx, 0, spec.cz, 0, 1, 0, 0, 0xffffffff, true);
+      if (T.layout.paths.length) this.spawn(renderer.addMesh(T.buildPathStones(), `paths-${spec.id}`), spec.cx, 0, spec.cz, 0, 1, 0, 0, 0xffffffff, true);
     }
     const bb = new MeshBuilder();
     const lanterns: [number, number, number][] = [];
     SPANS.forEach((e, i) => lanterns.push(...buildBridge(bb, e, 700 + i)));
-    this.spawn(renderer.addMesh(bb.build(), 'bridges'), 0, 0, 0);
+    this.spawn(renderer.addMesh(bb.build(), 'bridges'), 0, 0, 0, 0, 1, 0, 0, 0xffffffff, true);
     const tropicIsl = islandById('tropical');
     const inTropic = (x: number, z: number): boolean => Math.hypot(x - tropicIsl.cx, z - tropicIsl.cz) < tropicIsl.radius + 2;
     // traffic lights at the street junctions (traffic/signals.ts) paint their own stop lines instead of give-way ones
     for (const j of townSignals(NET, railCrossings()).junctions) NET.signalised.add(j);
-    this.spawn(renderer.addMesh(NET.build((x, z) => this.onSpan(x, z) || inTropic(x, z)), 'roads'), 0, 0, 0);
+    this.spawn(renderer.addMesh(NET.build((x, z) => this.onSpan(x, z) || inTropic(x, z)), 'roads'), 0, 0, 0, 0, 1, 0, 0, 0xffffffff, true);
     // the railway: two tracks near the rim (rails flush where roads cross), the station, crossing signs
     const onRoad = (x: number, z: number): boolean => NET.onRoad(x, z, 0.35);
-    this.spawn(renderer.addMesh(buildRailTrack(RAIL_ROUTE, true, onRoad), 'rail-track'), 0, 0, 0);
-    this.spawn(renderer.addMesh(buildRailTrack(RAIL_ROUTE_INNER, true, onRoad), 'rail-track-inner'), 0, 0, 0);
-    this.spawn(renderer.addMesh(buildRailStation(), 'rail-station'), RAIL_STATION.x, this.walkHeight(RAIL_STATION.x, RAIL_STATION.z), RAIL_STATION.z, RAIL_STATION.rot);
+    this.spawn(renderer.addMesh(buildRailTrack(RAIL_ROUTE, true, onRoad), 'rail-track'), 0, 0, 0, 0, 1, 0, 0, 0xffffffff, true);
+    this.spawn(renderer.addMesh(buildRailTrack(RAIL_ROUTE_INNER, true, onRoad), 'rail-track-inner'), 0, 0, 0, 0, 1, 0, 0, 0xffffffff, true);
+    this.spawn(renderer.addMesh(buildRailStation(), 'rail-station'), RAIL_STATION.x, this.walkHeight(RAIL_STATION.x, RAIL_STATION.z), RAIL_STATION.z, RAIL_STATION.rot, 1, 0, 0, 0xffffffff, true);
     this.footprints.push({ x: RAIL_STATION.x, z: RAIL_STATION.z, rot: RAIL_STATION.rot, minX: -7.6, maxX: 7.6, minZ: -2.3, maxZ: 2.5 });
     this.keepouts.push({ x: RAIL_STATION.x, z: RAIL_STATION.z, r: 8.5 });
-    this.spawn(renderer.addMesh(buildCrossingSigns(railCrossings()), 'rail-crossings'), 0, 0, 0);
+    this.spawn(renderer.addMesh(buildCrossingSigns(railCrossings()), 'rail-crossings'), 0, 0, 0, 0, 1, 0, 0, 0xffffffff, true);
     // decor keeps clear of each barrier unit (sign post, boom drive and the boom's counterweight; rail/crossings.ts)
     for (const [x, z, rx, rz, half] of railCrossings()) {
       for (const s of [1, -1]) {
@@ -569,7 +683,7 @@ export class FirstSnowScene {
     const signals = townSignals(NET);
     const poleBlocked = (x: number, z: number): boolean => this.inDoorZone(x, z) || this.onSpan(x, z, 0.5) || !this.islandAt(x, z, 0.3);
     settleSignalPoles(signals, poleBlocked, (x, z) => this.walkHeight(x, z));
-    this.spawn(this.renderer.addMesh(buildSignals(signals), 'traffic-signals'), 0, 0, 0);
+    this.spawn(this.renderer.addMesh(buildSignals(signals), 'traffic-signals'), 0, 0, 0, 0, 1, 0, 0, 0xffffffff, true);
     this.streetLamps();
     this.avenueTrees();
     // the lively pass (dressing.ts): gardens round every house and life on the new islands, then more groves; the
@@ -590,8 +704,215 @@ export class FirstSnowScene {
     weather.setClearZone(tropic.cx, tropic.cz, tropic.radius + 1, 6);
     renderer.frame.setVec('climate', tropic.cx, tropic.cz, tropic.radius + 0.5, 5);
     this.balloons();
+    this.createWoodcutRigs();
+    this.tickers.push((dt, time, reducedMotion) => this.updateWoodcutRigs(dt, time, reducedMotion));
     this.buildColliderGrid();
     this.batches = new InstanceBatches(this.world.capacity, 256);
+  }
+
+  /** Return the nearest authored house under a ground click, including its small doorstep area. */
+  houseAt(x: number, z: number): HouseLot | null {
+    let found: HouseLot | null = null;
+    let distance = Infinity;
+    for (const house of this.houses) {
+      const inWalls = inBox(house, x, z, 0.22);
+      const atDoor = Math.hypot(x - house.door[0], z - house.door[1]) <= 1.25;
+      if (!inWalls && !atDoor) continue;
+      const nextDistance = Math.hypot(x - house.x, z - house.z);
+      if (nextDistance < distance) {
+        found = house;
+        distance = nextDistance;
+      }
+    }
+    return found;
+  }
+
+  /** Return the nearest non-building activity prop under a ground click. */
+  activityAt(x: number, z: number): ActivityPlace | null {
+    let found: ActivityPlace | null = null;
+    let distance = Infinity;
+    for (const place of this.activityPlaces) {
+      const nextDistance = Math.hypot(x - place.x, z - place.z);
+      if (nextDistance > 1.65 || nextDistance >= distance) continue;
+      found = place;
+      distance = nextDistance;
+    }
+    return found;
+  }
+
+  /** Return only a selected main-cast character under the ground click; NPCs intentionally do not participate. */
+  characterAt(x: number, z: number, candidates: readonly Entity[]): Entity | null {
+    let found: Entity | null = null;
+    let distance = 1.15;
+    for (const entity of candidates) {
+      if (!this.world.isAlive(entity)) continue;
+      const i = entityIndex(entity);
+      const nextDistance = Math.hypot(this.c.Transform.x[i]! - x, this.c.Transform.z[i]! - z);
+      if (nextDistance < distance) {
+        found = entity;
+        distance = nextDistance;
+      }
+    }
+    return found;
+  }
+
+  /** Show a soft selection ring under the focused hero and keep it attached to the moving ECS entity. */
+  setCharacterFocus(entity: Entity | null): void {
+    this.characterFocus = entity && this.world.isAlive(entity) ? entity : null;
+    if (!this.characterFocus) this.c.Renderable.flags[entityIndex(this.characterFocusEntity)] = 0;
+  }
+
+  private updateCharacterFocus(time: number): void {
+    const ring = entityIndex(this.characterFocusEntity);
+    if (!this.characterFocus || !this.world.isAlive(this.characterFocus)) {
+      this.characterFocus = null;
+      this.c.Renderable.flags[ring] = 0;
+      return;
+    }
+    const target = entityIndex(this.characterFocus);
+    const T = this.c.Transform;
+    T.x[ring] = T.x[target]!;
+    T.z[ring] = T.z[target]!;
+    T.y[ring] = this.walkHeight(T.x[target]!, T.z[target]!) + 0.025;
+    T.rotY[ring] = time * 0.35;
+    T.scale[ring] = 0.92 + Math.sin(time * 3.5) * 0.05;
+    this.c.Renderable.flags[ring] = 0b11;
+  }
+
+  /** Connects the HUD's woodcutting session to the persistent 3D actor rig. */
+  setActivityState(state: ActivityVisualState | null): void {
+    if (!state || state.kind !== 'woodcut') {
+      this.woodcutKey = null;
+      this.woodcutActive = false;
+      return;
+    }
+    this.woodcutKey = state.key;
+    this.woodcutActive = state.active;
+    this.woodcutPulse = state.pulse;
+  }
+
+  private createWoodcutRigs(): void {
+    const bodyMesh = this.meshIds.get('villager_j');
+    const axeMesh = this.meshIds.get('woodcut-axe');
+    const logMesh = this.meshIds.get('woodcut-log');
+    if (bodyMesh === undefined || axeMesh === undefined || logMesh === undefined) return;
+
+    for (const place of this.activityPlaces) {
+      const [logOffsetX, logOffsetZ] = rotate(0, 0.78, place.rot);
+      const logX = place.x + logOffsetX;
+      const logZ = place.z + logOffsetZ;
+      // Stand beside the target rather than directly behind the authored stack so the actor remains readable in the
+      // woodcutting review camera.
+      const [bodyOffsetX, bodyOffsetZ] = rotate(0.92, -0.55, place.rot);
+      const bodyX = place.x + bodyOffsetX;
+      const bodyZ = place.z + bodyOffsetZ;
+      const bodyY = this.walkHeight(bodyX, bodyZ);
+      const bodyRot = facing(bodyX, bodyZ, logX, logZ);
+      const [axeOffsetX, axeOffsetZ] = rotate(0, 0.28, bodyRot);
+      const axeX = bodyX + axeOffsetX;
+      const axeZ = bodyZ + axeOffsetZ;
+      const axeY = bodyY + 0.38;
+      const key = `${place.island}:${place.id}:${place.x.toFixed(2)}:${place.z.toFixed(2)}`;
+      const body = this.spawn(bodyMesh, bodyX, bodyY, bodyZ, bodyRot, 0.82, rigAmplitude(RIG.WALK, 0), place.x * 0.17 + place.z * 0.11, rigTint(0));
+      const axe = this.spawn(axeMesh, axeX, axeY, axeZ, bodyRot, 0.76);
+      const log = this.spawn(logMesh, logX, this.walkHeight(logX, logZ), logZ, place.rot, 0.92);
+      this.woodcutRigs.push({
+        key,
+        body,
+        axe,
+        log,
+        bodyX,
+        bodyY,
+        bodyZ,
+        bodyRot,
+        axeX,
+        axeY,
+        axeZ,
+        axeRot: bodyRot,
+        logX,
+        logY: this.walkHeight(logX, logZ),
+        logZ,
+        seed: place.x * 0.37 + place.z * 0.19,
+      });
+    }
+  }
+
+  private updateWoodcutRigs(_dt: number, time: number, reducedMotion: boolean): void {
+    const T = this.c.Transform;
+    const S = this.c.Sway;
+    for (const rig of this.woodcutRigs) {
+      const bodyIndex = entityIndex(rig.body);
+      const axeIndex = entityIndex(rig.axe);
+      const active = this.woodcutActive && this.woodcutKey === rig.key;
+      const phase = (active ? time * 7.1 : time * 0.32) + rig.seed + this.woodcutPulse * 0.28;
+      const weight = active ? (reducedMotion ? 0.55 : 1) : 0;
+      S.amplitude[bodyIndex] = rigAmplitude(active ? RIG.CHOP : RIG.WALK, weight);
+      S.phase[bodyIndex] = phase;
+      T.x[bodyIndex] = rig.bodyX;
+      T.y[bodyIndex] = rig.bodyY;
+      T.z[bodyIndex] = rig.bodyZ;
+      T.rotY[bodyIndex] = rig.bodyRot;
+      T.x[axeIndex] = rig.axeX;
+      T.y[axeIndex] = rig.axeY + (active && !reducedMotion ? Math.max(0, Math.sin(phase)) * 0.045 : 0);
+      T.z[axeIndex] = rig.axeZ;
+      T.rotY[axeIndex] = rig.axeRot + (active ? Math.sin(phase) * (reducedMotion ? 0.28 : 0.72) : 0.06 * Math.sin(phase));
+      T.y[entityIndex(rig.log)] = rig.logY + (active && !reducedMotion ? Math.max(0, Math.sin(phase * 0.5)) * 0.012 : 0);
+    }
+  }
+
+  /** Switches the render layer and synchronizes persisted furniture into 3D ECS transforms. */
+  setInteriorState(state: InteriorRenderState | null): void {
+    this.interiorState = state;
+    this.syncInterior();
+  }
+
+  private spawnInterior(mesh: number, x: number, y: number, z: number, rotY = 0, scale = 1): Entity {
+    const e = this.world.create();
+    addComponent(this.c.Transform, e, { x, y, z, rotY, scale });
+    addComponent(this.c.Renderable, e, { mesh, flags: RENDERABLE_FLAG_INTERIOR, tint: 0xffffffff });
+    return e;
+  }
+
+  private syncInterior(): void {
+    const state = this.interiorState;
+    const active = state !== null;
+    const roomIndex = entityIndex(this.interiorRoomEntity);
+    const selectionIndex = entityIndex(this.interiorSelectionEntity);
+    this.c.Renderable.flags[roomIndex] = active ? RENDERABLE_FLAG_INTERIOR | 0b11 : RENDERABLE_FLAG_INTERIOR;
+    this.c.Renderable.flags[selectionIndex] = RENDERABLE_FLAG_INTERIOR;
+    for (const e of this.interiorFurnitureEntities) this.c.Renderable.flags[entityIndex(e)] = RENDERABLE_FLAG_INTERIOR;
+    for (const e of this.interiorLightEntities) this.c.Light.intensity[entityIndex(e)] = 0;
+    if (!state) return;
+
+    const design = state.design;
+    const selected = design.items.find((item) => item.id === state.selectedItemId) ?? null;
+    const T = this.c.Transform;
+    const R = this.c.Renderable;
+    for (let index = 0; index < design.items.length && index < this.interiorFurnitureEntities.length; index += 1) {
+      const item = design.items[index]!;
+      const e = this.interiorFurnitureEntities[index]!;
+      const entity = entityIndex(e);
+      const mesh = this.interiorMeshIds.get(item.kind);
+      if (mesh === undefined) continue;
+      R.mesh[entity] = mesh;
+      R.flags[entity] = RENDERABLE_FLAG_INTERIOR | 0b11;
+      T.x[entity] = item.x - ROOM_SIZE.width / 2;
+      T.y[entity] = 0;
+      T.z[entity] = item.y - ROOM_SIZE.height / 2;
+      T.rotY[entity] = item.rotation * Math.PI / 2;
+      T.scale[entity] = 1;
+    }
+    if (selected) {
+      const f = furnitureFootprint(selected);
+      T.x[selectionIndex] = selected.x - ROOM_SIZE.width / 2;
+      T.y[selectionIndex] = 0;
+      T.z[selectionIndex] = selected.y - ROOM_SIZE.height / 2;
+      T.rotY[selectionIndex] = selected.rotation * Math.PI / 2;
+      T.scale[selectionIndex] = Math.max(f.width, f.height) / 1.24;
+      R.flags[selectionIndex] = RENDERABLE_FLAG_INTERIOR | 0b11;
+    }
+    const lightLevels = [1.45, 0.72, 0.9];
+    for (let i = 0; i < this.interiorLightEntities.length; i += 1) this.c.Light.intensity[entityIndex(this.interiorLightEntities[i]!)] = lightLevels[i] ?? 0.7;
   }
 
   /** Model bounds of a loaded asset (body sizes for traffic). */
@@ -882,6 +1203,20 @@ export class FirstSnowScene {
     this.place('busstop_a', bsx, bsz, facing(bsx, bsz, 0, 0)); // shelter and bench face the road
     this.keepouts.push({ x: bsx, z: bsz, r: 1.3 });
     this.spots.busStop = polar(LAYOUT.busStop, RING_R + 0.95);
+    // A visible place to leave a bicycle beside the playground and park paths. Try a few authored clearings so the
+    // rack never lands in the pond, on a road or on a prop after the old-island road plan changes.
+    const bikeRack = this.meshIds.get('bike-parking');
+    if (bikeRack !== undefined) {
+      for (const [x, z] of [polar(65, 33), polar(145, 32), polar(20, 35)] as [number, number][]) {
+        if (this.blocked(x, z, 1.4) || !this.islandAt(x, z, 1.4) || NET.paved(x, z, 1.0)) continue;
+        const rot = facing(x, z, p.cx, p.cz);
+        this.spawn(bikeRack, x, this.walkHeight(x, z), z, rot, 1, 0, 0, 0xffffffff, true);
+        this.footprints.push({ x, z, rot, minX: -1.55, maxX: 1.65, minZ: -0.3, maxZ: 0.3 });
+        this.keepouts.push({ x, z, r: 1.8 });
+        this.spots.bikeParking = [x, z];
+        break;
+      }
+    }
     // park trees in loose groups
     this.plantClusters([
       { x: polar(25, 22)[0], z: polar(25, 22)[1], r: 2.5, n: 4, kinds: ['roundtree_a', 'roundtree_b', 'birch_a'], s: [0.8, 1.0] },
@@ -1224,7 +1559,7 @@ export class FirstSnowScene {
     S.hub = [px, pz];
     S.tree = [px, pz];
     this.treeWithGifts(px, pz, 0.9, 0.6, { lightRadius: 2.6, lightIntensity: 1.1 }, 1.4, 1.2, 4, 31);
-    const stalls: [number, number][] = [[-2.4, -2.4], [2.6, -2.2], [-2.6, 2.0]];
+    const stalls: [number, number][] = [[-3.2, -3.0], [3.1, -2.7], [-3.2, 2.8]];
     stalls.forEach(([dx, dz], i) => {
       const x = px + dx;
       const z = pz + dz;
@@ -1250,13 +1585,18 @@ export class FirstSnowScene {
     this.keepouts.push({ x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, r: 2.6 });
     const [smx, smz] = this.L(20, 10);
     this.place('snowman_a', smx, smz, facing(smx, smz, smx + 9, smz + 9), 0.75);
-    const [swx, swz] = this.L(85, 10.5);
-    this.swingFrame(swx, swz, Math.atan2(Math.cos((85 * Math.PI) / 180), Math.sin((85 * Math.PI) / 180)));
     this.angelSpot(...this.L(160, 10), Math.PI / 4);
     this.plantClusters([
       { x: 9.5, z: -5, r: 2.2, n: 5, kinds: ['roundtree_a', 'roundtree_b', 'poplar_a'], s: [0.75, 1.0] },
       { x: -4, z: 10, r: 2.0, n: 4, kinds: ['birch_a', 'shrub_b', 'pine_b'], s: [0.7, 0.9] },
     ], 3131);
+    // Keep the play seat in a real clearing after the market landscaping is planted.
+    for (const [deg, r] of [[105, 11.5], [125, 11.5], [85, 10.5]] as [number, number][]) {
+      const [swx, swz] = this.L(deg, r);
+      if (this.blocked(swx, swz, 1.7)) continue;
+      this.swingFrame(swx, swz, Math.atan2(Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)));
+      break;
+    }
   }
 
   private layoutHamlet(): void {
@@ -1280,8 +1620,9 @@ export class FirstSnowScene {
     for (const [dx, dz] of [[-1.2, -1.1], [1.2, -1.1], [-1.2, 1.1], [1.2, 1.1]] as [number, number][]) this.place('gardenbed_a', gx + dx, gz + dz, 0);
     for (const [dx, dz, r] of [[0, -2.4, 0], [0, 2.4, 0], [-2.5, 0, Math.PI / 2], [2.5, 0, Math.PI / 2]] as [number, number, number][]) {
       const horizontal = r === 0;
-      this.place('picket_a', gx + dx + (horizontal ? -1 : 0), gz + dz + (horizontal ? 0 : -1), r);
-      this.place('picket_a', gx + dx + (horizontal ? 1 : 0), gz + dz + (horizontal ? 0 : 1), r);
+      for (const [px2, pz2] of [[gx + dx + (horizontal ? -1 : 0), gz + dz + (horizontal ? 0 : -1)], [gx + dx + (horizontal ? 1 : 0), gz + dz + (horizontal ? 0 : 1)] ] as [number, number][]) {
+        if (!this.blocked(px2, pz2, 0.2)) this.place('picket_a', px2, pz2, r);
+      }
     }
     this.keepouts.push({ x: gx, z: gz, r: 3.2 });
     // the square's lamps after the gardens, so a lamp never stands in a vegetable bed (lamp() skips footprints)
@@ -1458,7 +1799,7 @@ export class FirstSnowScene {
   private layoutFarm(): void {
     const S = this.islandSpots.farm!;
     const I = this.isl;
-    const road = NET.road('R2');
+    const road = NET.road('ring_farm');
     let ux = 1;
     let uz = 0;
     if (road) {
@@ -1480,12 +1821,15 @@ export class FirstSnowScene {
     const [yx, yz] = P(10.6, 0);
     S.hub = [yx, yz];
     S.yard = [yx, yz];
-    for (const [a, b, r] of [[15.6, 1.2, 0.3], [16.1, 2.0, 1.4], [15.2, 7.6, 2.2]] as [number, number, number][]) this.place('haybale_a', ...P(a, b), r, 1);
+    for (const [a, b, r] of [[17.2, -1.2, 0.3], [17.8, 2.4, 1.4], [17.2, 8.2, 2.2]] as [number, number, number][]) {
+      const [hx, hz] = P(a, b);
+      if (!this.blocked(hx, hz, 0.7)) this.place('haybale_a', hx, hz, r, 1);
+    }
     this.place('woodpile_a', ...P(15.2, -8.4), rotU + Math.PI);
     this.lamp(...P(10.0, -2.2));
     // ---- three greenhouses in a row, between the road and the plots
     for (const b of [-6.4, 0, 6.4]) {
-      const [gx, gz] = P(0.6, b);
+      const [gx, gz] = P(-2.2, b);
       this.house('greenhouse_a', gx, gz, rotU + Math.PI, 1.0);
     }
     // ---- the plots: 3 across (v) × 2 deep (u), paths between, lights along the paths
@@ -1508,7 +1852,7 @@ export class FirstSnowScene {
           for (const da of [-1.4, -0.45, 0.5, 1.45]) {
             if (scare && da === 0.5) continue;
             const [rx, rz] = P(a + da, b);
-            this.spawn(this.meshIds.get('cornrow_a')!, rx, this.walkHeight(rx, rz), rz, rotU, 1.15);
+            if (!this.blocked(rx, rz, 0.25) && !this.inDoorZone(rx, rz)) this.spawn(this.meshIds.get('cornrow_a')!, rx, this.walkHeight(rx, rz), rz, rotU, 1.15);
           }
           if (scare) this.place('scarecrow_a', ...P(a + 0.5, b + 1.2), rotU + Math.PI);
         } else if (kind === 'pumpkin') {
@@ -1540,6 +1884,11 @@ export class FirstSnowScene {
     this.stonePath([P(3.6, 2.8), P(2.6, 3.2), P(-1.6, 3.15), P(-3.6, 3.15), P(-8.8, 3.15), P(-13.6, 3.15)], 82);
     this.stonePath([P(-3.6, -3.15), P(-8.8, -3.15), P(-13.6, -3.15)], 83);
     this.stonePath([P(-8.8, -8.6), P(-8.8, 8.6)], 84);
+    // Three greenhouse doors share a compact gravel aisle; the upper aisle keeps the third house connected to the
+    // farm roundabout without making a second island-to-island road.
+    for (const [b, seed] of [[-6.4, 85], [0, 86], [6.4, 87]] as [number, number][]) {
+      this.stonePath([P(5.0, b), P(2.5, b), P(-4.5, b)], seed);
+    }
     this.orchard(P(12.4, 10.6), 2, 3, (Math.atan2(uz, ux) * 180) / Math.PI);
   }
 
@@ -2219,9 +2568,9 @@ export class FirstSnowScene {
     const ground = (x: number, z: number): number | null => (this.islandAt(x, z, 0.2) ? this.walkHeight(x, z) : null);
     const clear = (x: number, z: number): boolean => !NET.paved(x, z, 0.45) && !NET.onJunctionAsphalt(x, z) && !this.onSpan(x, z, 1.5) && !nearGroundRail(x, z, 0.7) && !inLineStation(x, z, 0.5);
     const { mesh, piers } = buildViaduct(ground, clear);
-    this.spawn(this.renderer.addMesh(mesh, 'island-line-viaduct'), 0, 0, 0);
+    this.spawn(this.renderer.addMesh(mesh, 'island-line-viaduct'), 0, 0, 0, 0, 1, 0, 0, 0xffffffff, true);
     for (const [x, z] of piers) this.colliders.push({ x, z, r: 0.55 });
-    this.spawn(this.renderer.addMesh(buildRailTrack(ISLAND_LINE.points as [number, number][], true), 'island-line-track'), 0, LINE_Y, 0);
+    this.spawn(this.renderer.addMesh(buildRailTrack(ISLAND_LINE.points as [number, number][], true), 'island-line-track'), 0, LINE_Y, 0, 0, 1, 0, 0, 0xffffffff, true);
     const edge = DECK_HALF + PLATFORM_W;
     for (const st of ISLAND_LINE.stations) {
       const footY = this.walkHeight(st.foot[0], st.foot[1]);
@@ -2281,13 +2630,15 @@ export class FirstSnowScene {
         stones.push([x, this.walkHeight(x, z) + 0.015, z, 0.15 + rnd() * 0.06]);
       }
     }
-    if (stones.length) this.spawn(this.renderer.addMesh(buildStones(stones, seed), `stones-${seed}`), 0, 0, 0);
+    if (stones.length) this.spawn(this.renderer.addMesh(buildStones(stones, seed), `stones-${seed}`), 0, 0, 0, 0, 1, 0, 0, 0xffffffff, true);
   }
 
   // ------------------------------------------------------------------------------------------ roads furniture, lots, trees
   /** Street lamps on the verge every ~8 units, alternating sides; never on bridges or at junctions. */
   private streetLamps(): void {
     for (const r of NET.roads) {
+      const legacyLocal = r.spec.id.startsWith('ring_') && LEGACY_ISLANDS.some((id) => r.spec.id === `ring_${id}`);
+      if (legacyLocal) continue;
       const hw = r.half + r.spec.walk + 0.3;
       let side = 1;
       const step = r.spec.id === 'ring' ? 5.2 : 8;
@@ -2394,16 +2745,15 @@ export class FirstSnowScene {
     return true;
   }
 
-  /** Avenue trees on the verges of the loop roads (main, market, hamlet, farm). */
+  /** Avenue trees on the verges of the planned local rings and main avenues. */
   private avenueTrees(): void {
     const rnd = mulberry32(99);
-    for (const id of ['R1', 'R2', 'boulevard', 'avenueWest', 'avenueEast']) {
+    for (const id of ['boulevard', 'avenueWest', 'avenueEast', ...LEGACY_ISLANDS.map((island) => `ring_${island}`)]) {
       const r = NET.road(id);
       if (!r) continue;
       const off = r.half + r.spec.walk + 0.85;
       // each street gets its own mix (owner: identical trees everywhere looked spammed)
       const mixes: Record<string, string[]> = {
-        R1: ['birch_a', 'roundtree_b', 'birch_a', 'holly_a'], R2: ['poplar_a', 'roundtree_a', 'pine_b'],
         boulevard: ['roundtree_a', 'birch_a', 'roundtree_b', 'topiary_a', 'poplar_a'],
         avenueFront: ['topiary_a', 'roundtree_a'], avenueWest: ['birch_a', 'holly_a'], avenueEast: ['roundtree_b', 'poplar_a'],
       };
@@ -2663,6 +3013,10 @@ export class FirstSnowScene {
   }
 
   private pBench(x: number, z: number, tx: number, tz: number): void {
+    // The local legacy rings are newly planned; a fixed authored bench can otherwise land on their new carriageway.
+    if (NET.paved(x, z, 0.55) || NET.onJunctionAsphalt(x, z)) return;
+    if (this.keepouts.some((k) => Math.hypot(k.x - x, k.z - z) < k.r + 0.75)) return;
+    if (this.footprints.some((f) => inBox(f, x, z, 0.45))) return;
     this.bench(x, z, facing(x, z, tx, tz));
   }
 
@@ -2684,6 +3038,7 @@ export class FirstSnowScene {
   }
 
   private fort(x: number, z: number, rot: number): void {
+    if (NET.paved(x, z, 0.7) || NET.onJunctionAsphalt(x, z)) return;
     this.place('snowfort_a', x, z, rot);
     this.footprint('snowfort_a', x, z, rot, 1, 0.05);
   }
@@ -2694,7 +3049,7 @@ export class FirstSnowScene {
     if (this.audience.some((a) => Math.hypot(a.x - x, a.z - z) < 1.4)) return;
     if (this.inDoorZone(x, z) || nearRail(x, z, 0.4)) return;
     // never out on a junction's filleted corner asphalt (a lamp stood at a splitter nose)
-    if ([[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].some(([dx, dz]) => NET.onJunctionAsphalt(x + dx!, z + dz!))) return;
+    if (NET.paved(x, z, 0.4) || [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].some(([dx, dz]) => NET.onJunctionAsphalt(x + dx!, z + dz!))) return;
     // never on top of a fire, a stall, a bench or a tree trunk (owner: a lamp stood on the brazier)
     if (this.colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 0.6) || this.footprints.some((f) => inBox(f, x, z, 0.4))) return;
     this.lamps.push([x, z]);
@@ -2863,10 +3218,10 @@ export class FirstSnowScene {
     this.footprints.push({ x, z, rot, minX: b.min[0] * scale - pad, maxX: b.max[0] * scale + pad, minZ: b.min[2] * scale - pad, maxZ: b.max[2] * scale + pad });
   }
 
-  private spawn(mesh: number, x: number, y: number, z: number, rotY = 0, scale = 1, sway = 0, phase = 0, tint = 0xffffffff): Entity {
+  private spawn(mesh: number, x: number, y: number, z: number, rotY = 0, scale = 1, sway = 0, phase = 0, tint = 0xffffffff, alwaysVisible = false): Entity {
     const e = this.world.create();
     addComponent(this.c.Transform, e, { x, y, z, rotY, scale });
-    addComponent(this.c.Renderable, e, { mesh, flags: 0b11, tint });
+    addComponent(this.c.Renderable, e, { mesh, flags: 0b11 | (alwaysVisible ? RENDERABLE_FLAG_ALWAYS_VISIBLE : 0), tint });
     if (sway !== 0) addComponent(this.c.Sway, e, { amplitude: sway, frequency: 1, phase });
     return e;
   }
@@ -2885,6 +3240,7 @@ export class FirstSnowScene {
       if (!at) return null;
       [x, z] = at;
     }
+    if (id === 'woodpile_a') this.activityPlaces.push({ id, island: this.isl.id, x, z, rot });
     this.obstacleFor(id, x, z, rot, scale);
     this.solid(id, x, z, scale);
     if (TREE_KINDS.test(id) || id.startsWith('palm')) this.treeSpots.push([x, z, id, scale]);
@@ -2922,7 +3278,7 @@ export class FirstSnowScene {
   /** Small props without a footprint (snowmen, sleds, rocks, posts…) that greenery must keep clear of. */
   private solid(id: string, x: number, z: number, scale: number): void {
     if (TREE_KINDS.test(id) || /^(palm|gift|bench|picket|stall|busstop|woodpile|gardenbed|cornrow|pumpkins)_/.test(id)) return;
-    if (/^(beachhut|parasol|reindeer|hedge|planter)_/.test(id)) return;
+    if (/^(beachhut|parasol|reindeer|planter)_/.test(id)) return;
     const post = /^(streetlamp|lantern|signpost|scarecrow|mailbox|birdfeeder)_/.test(id);
     // a prop is judged by its bounds box: turned, the box reaches out to its corner (~1.42 x its half-size)
     this.solids.push({ x, z, r: post ? 0.15 : this.reach(id, scale) * (id.startsWith('rock') ? 0.7 : 1.42), post });
@@ -3038,6 +3394,7 @@ export class FirstSnowScene {
   update(time: number, reducedMotion: boolean): void {
     this.snapshot();
     for (const t of this.tickers) t(1 / 60, time, reducedMotion);
+    this.updateCharacterFocus(time);
     const L = this.c.Light;
     for (const f of this.flicker) {
       const i = entityIndex(f.e);
@@ -3098,11 +3455,11 @@ export class FirstSnowScene {
   }
 
   /** ECS render extraction -> instances; warm lights pooled to the MAX_LIGHTS closest to the camera focus. */
-  extract(focusX = 0, focusZ = 0, alpha = 1): void {
+  extract(focusX = 0, focusZ = 0, alpha = 1, visibleRadius = Number.POSITIVE_INFINITY, interiorOnly = false): void {
     this.focus[0] = focusX;
     this.focus[1] = focusZ;
     const lerped = this.interpolate(alpha);
-    const total = extractRenderables(this.world, this.c, this.renderQuery, this.batches);
+    const total = extractRenderables(this.world, this.c, this.renderQuery, this.batches, focusX, focusZ, visibleRadius, interiorOnly);
     this.draws.length = 0;
     const b = this.batches;
     for (let m = 0; m < b.maxMeshes; m++) {
@@ -3110,7 +3467,7 @@ export class FirstSnowScene {
       if (count > 0) this.draws.push({ mesh: m, first: b.offset[m]!, count });
     }
     this.renderer.setInstances(b.data, total, this.draws);
-    const n = extractLights(this.c, this.lightQuery, this.allLights, MAX_SCENE_LIGHTS);
+    const n = interiorOnly ? this.extractInteriorLights() : extractLights(this.c, this.lightQuery, this.allLights, MAX_SCENE_LIGHTS);
     const idx = this.lightIdx;
     idx.length = n;
     for (let i = 0; i < n; i++) {
@@ -3122,6 +3479,26 @@ export class FirstSnowScene {
     for (let k = 0; k < keep; k++) this.lightOut.set(this.allLights.subarray(idx[k]! * 8, idx[k]! * 8 + 8), k * 8);
     this.renderer.frame.setLightData(this.lightOut, keep);
     if (lerped) this.restore();
+  }
+
+  private extractInteriorLights(): number {
+    let count = 0;
+    for (const e of this.interiorLightEntities) {
+      if (count >= MAX_SCENE_LIGHTS) break;
+      const index = entityIndex(e);
+      const base = count * 8;
+      const intensity = this.c.Light.intensity[index]!;
+      this.allLights[base] = this.c.Transform.x[index]!;
+      this.allLights[base + 1] = this.c.Transform.y[index]! + this.c.Light.offsetY[index]!;
+      this.allLights[base + 2] = this.c.Transform.z[index]!;
+      this.allLights[base + 3] = this.c.Light.radius[index]!;
+      this.allLights[base + 4] = this.c.Light.r[index]! * intensity;
+      this.allLights[base + 5] = this.c.Light.g[index]! * intensity;
+      this.allLights[base + 6] = this.c.Light.b[index]! * intensity;
+      this.allLights[base + 7] = 0;
+      count += 1;
+    }
+    return count;
   }
 }
 

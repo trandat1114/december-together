@@ -95,6 +95,7 @@ const MODE_RIDE = 16u;  // pedalling a bicycle (v = weight, phase = crank angle)
 const MODE_PASSENGER = 17u; // riding side-saddle on a rear rack, one hand on the rider (v = weight)
 const MODE_GALLOP = 18u; // four-legged flying gallop (reindeer): forelegs reach, hind legs push (v = intensity)
 const MODE_CLIMB = 19u;  // climbing a ladder, facing it: hands on the rungs above, feet stepping (v = weight)
+const MODE_CHOP = 20u;   // two-handed axe swing (v = weight, phase = one chop per 2π)
 
 struct Pose {
   legL: f32, legR: f32, kneeL: f32, kneeR: f32, legLz: f32, legRz: f32,
@@ -121,8 +122,11 @@ fn rot_y_about(o: ptr<function, Local>, a: f32, pivot: vec3f) {
 
 fn pose_for(mode: u32, v: f32, ph: f32, t: f32, p2: f32, seed: f32) -> Pose {
   var P: Pose;
-  // idle life shared by every pose: an occasional glance around, softened while moving
-  let glance = sin(t * 0.31 + seed * 9.0) * 0.4 * smoothstep(0.55, 1.0, sin(t * 0.13 + seed * 5.0));
+  // idle life shared by every pose: a continuous, low-amplitude glance. Keep both waves smooth so a head never
+  // snaps from a held angle back to neutral when the old thresholded glance crossed its cutoff.
+  let glanceWave = sin(t * 0.22 + seed * 9.0);
+  let glanceEnvelope = 0.35 + 0.65 * (0.5 + 0.5 * sin(t * 0.075 + seed * 5.0));
+  let glance = glanceWave * 0.26 * glanceEnvelope;
   let s = sin(ph);
   if (mode == MODE_WALK || mode == MODE_HOLD) {
     let walk = min(v / 0.45, 1.0);
@@ -151,8 +155,10 @@ fn pose_for(mode: u32, v: f32, ph: f32, t: f32, p2: f32, seed: f32) -> Pose {
     P.spine = 0.05 * w;
     P.armL = -0.35 * w; P.armR = -0.35 * w - 0.35 * cup;
     P.elbowL = -0.95 * w; P.elbowR = -0.95 * w - 1.05 * cup;
-    P.head = -0.06 * w + sin(t * 0.5 + seed * 4.0) * 0.04 - 0.12 * cup;
-    P.headYaw = glance * 0.7;
+    // A seated character is anchored to a small seat. Side-to-side idle glance makes the head look disconnected
+    // from the still body, especially on Santa's sleigh, so keep yaw stable and retain only a quiet breathing motion.
+    P.head = -0.06 * w + sin(t * 0.5 + seed * 4.0) * 0.015 - 0.12 * cup;
+    P.headYaw = 0.0;
     P.skirt = -0.85 * w;
     P.hair = 0.02;
   } else if (mode == MODE_TALK) {
@@ -211,6 +217,23 @@ fn pose_for(mode: u32, v: f32, ph: f32, t: f32, p2: f32, seed: f32) -> Pose {
     P.twist = 0.5 * toss * w;
     P.legL = -0.25 * w; P.legR = 0.2 * w; P.kneeL = (0.25 + 0.3 * scoop) * w; P.kneeR = (0.2 + 0.3 * scoop) * w;
     P.bob = -0.04 * scoop * w;
+  } else if (mode == MODE_CHOP) {
+    let w = min(v, 1.0);
+    let k = fract(ph / 6.2831853);
+    let wind = smoothstep(0.0, 0.34, k) * (1.0 - smoothstep(0.5, 0.62, k));
+    let strike = smoothstep(0.38, 0.55, k) * (1.0 - smoothstep(0.58, 0.72, k));
+    let recover = 1.0 - smoothstep(0.7, 0.96, k);
+    P.spine = (-0.08 - 0.34 * strike + 0.1 * recover) * w;
+    P.armL = (0.15 + 0.8 * wind - 1.35 * strike - 0.22 * recover) * w;
+    P.armR = (0.12 + 0.84 * wind - 1.4 * strike - 0.2 * recover) * w;
+    P.elbowL = (-1.0 - 0.25 * wind - 0.35 * strike) * w;
+    P.elbowR = (-1.02 - 0.28 * wind - 0.38 * strike) * w;
+    P.armLz = 0.1 * w; P.armRz = -0.1 * w;
+    P.twist = (0.12 * wind - 0.08 * strike) * w;
+    P.head = (-0.05 - 0.12 * strike) * w;
+    P.legL = (-0.12 - 0.18 * strike) * w; P.legR = (0.08 + 0.14 * strike) * w;
+    P.kneeL = (0.14 + 0.26 * strike) * w; P.kneeR = (0.12 + 0.22 * strike) * w;
+    P.bob = (-0.025 * strike + 0.018 * recover) * w;
   } else if (mode == MODE_WARM) {
     let w = min(v, 1.0);
     let rub = sin(ph * 4.0) * 0.12;
@@ -267,17 +290,23 @@ fn pose_for(mode: u32, v: f32, ph: f32, t: f32, p2: f32, seed: f32) -> Pose {
     let w = min(v, 1.0);
     P.legL = (-0.78 - 0.38 * sin(ph)) * w; P.legR = (-0.78 - 0.38 * sin(ph + 3.14159)) * w;
     P.kneeL = (0.95 + 0.55 * max(0.0, sin(ph))) * w; P.kneeR = (0.95 + 0.55 * max(0.0, sin(ph + 3.14159))) * w;
-    P.armL = -1.15 * w; P.armR = -1.15 * w; P.elbowL = -0.3 * w; P.elbowR = -0.3 * w;
-    P.armLz = -0.12 * w; P.armRz = 0.12 * w;
-    P.spine = -0.28 * w; P.head = 0.24 * w; P.headYaw = glance * 0.4 * w;
-    P.spineRoll = sin(ph) * 0.025 * w; P.hair = 0.25 * w; P.skirt = -0.7 * w;
+    // Reach the bicycle grips: lean into the handlebar, lower the elbows and splay the arms outward. The previous
+    // pose leaned backwards and rotated both arms inward, leaving the mittens visibly short of the grips.
+    P.armL = -0.50 * w; P.armR = -0.50 * w; P.elbowL = -0.72 * w; P.elbowR = -0.72 * w;
+    P.armLz = 0.18 * w; P.armRz = -0.18 * w;
+    // A cyclist's head follows the road direction; the idle glance makes the head appear to shake against the bike.
+    // p2 is a named rider's head-lift weight: 0 keeps the regular cycling glance, 1 raises the chin for the
+    // named characters who should look cheerful rather than hunched over the handlebar.
+    P.spine = 0.28 * w; P.head = (0.24 - 0.42 * p2) * w; P.headYaw = 0.0;
+    P.hair = 0.25 * w; P.skirt = -0.7 * w;
   } else if (mode == MODE_PASSENGER) {
     let w = min(v, 1.0);
     P.legL = (-1.3 + 0.1 * sin(ph * 0.8)) * w; P.legR = (-1.3 + 0.1 * sin(ph * 0.8 + 1.7)) * w;
     P.kneeL = 1.2 * w; P.kneeR = 1.25 * w;
     P.armL = -0.35 * w; P.armLz = 0.75 * w; P.elbowL = -0.55 * w; // left hand on the rider's back
     P.armR = -0.4 * w; P.elbowR = -1.0 * w;                       // right hand on the lap
-    P.headYaw = (0.55 + glance * 0.4) * w; P.head = 0.04 * w; P.spineRoll = 0.06 * w;
+    // Keep the side-saddle passenger looking consistently sideways instead of oscillating with the idle glance.
+    P.headYaw = 0.55 * w; P.head = 0.04 * w; P.spineRoll = 0.06 * w;
     P.hair = 0.18 * w; P.skirt = -0.85 * w;
   } else if (mode == MODE_GALLOP) {
     let w = min(v, 1.0);
@@ -357,8 +386,11 @@ fn rig(v: VIn) -> Local {
     rot_y_about(&o, P.twist, waist);
     rot_x_about(&o, P.spine, waist);
     rot_z_about(&o, P.spineRoll, waist);
-    // breathing lifts the chest a touch (never on a swing)
-    if (mode != MODE_SWING) { o.p.y += sin(t * 1.6 + seed * 6.28) * 0.005 * (o.p.y - WAIST_Y + 0.3); }
+    // Bike riders and passengers are anchored to moving seats/handles. Keep the upper body stable so the
+    // high-frequency idle breathing cannot read as a detached, shaking head while the bicycle moves.
+    if (mode != MODE_SWING && mode != MODE_RIDE && mode != MODE_PASSENGER) {
+      o.p.y += sin(t * 1.6 + seed * 6.28) * 0.005 * (o.p.y - WAIST_Y + 0.3);
+    }
   }
   // ---- whole body: step bob (legs stay planted unless the pose lowers them too), then the swing arc
   let legs = cls == C_THIGH_L || cls == C_THIGH_R || cls == C_SHIN_L || cls == C_SHIN_R;

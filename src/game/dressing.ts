@@ -556,7 +556,8 @@ export function dressGround(k: DressKit): void {
       const c = Math.cos(a);
       const sn = Math.sin(a);
       while (r < 3 && k.pond(P.cx + c * P.rx * r, P.cz + sn * P.rz * r) < 0.2) r += 0.02;
-      const out = rnd() * 0.45;
+      // Keep the reed base on the snowy bank; a zero outward offset lets the wide mesh bounds dip into the ice.
+      const out = 0.45 + rnd() * 0.45;
       const x = P.cx + c * (P.rx * r + out);
       const z = P.cz + sn * (P.rz * r + out);
       // the pond's own keepout covers its banks: reeds ignore keepouts (benches, lamps, fires and trunks still count)

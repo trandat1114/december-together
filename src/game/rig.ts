@@ -35,6 +35,7 @@ export const RIG = {
   PASSENGER: 17, // value = weight: riding side-saddle on a rear rack, left hand on the rider
   GALLOP: 18, // value = intensity: four-legged flying gallop (reindeer), phase = stride
   CLIMB: 19, // value = weight: climbing a ladder facing it (phase = one rung per π)
+  CHOP: 20, // value = weight: two-handed axe swing (phase = one chop per 2π)
 } as const;
 export type RigMode = (typeof RIG)[keyof typeof RIG];
 
@@ -57,10 +58,15 @@ export function decodeRig(amplitude: number): { mode: number; value: number } | 
   return { mode, value: a - mode * 4 };
 }
 
+/** Pack an RGB appearance tint plus the second pose parameter (0..1) in alpha. */
+export function rigTintColor(rgb: number, p2: number): number {
+  const a = Math.round(Math.min(1, Math.max(0, Number.isFinite(p2) ? p2 : 0)) * 255);
+  return ((rgb & 0x00ffffff) | (a << 24)) >>> 0;
+}
+
 /** White tint carrying the second pose parameter (0..1) in its alpha byte. */
 export function rigTint(p2: number): number {
-  const a = Math.round(Math.min(1, Math.max(0, Number.isFinite(p2) ? p2 : 0)) * 255);
-  return (0x00ffffff | (a << 24)) >>> 0;
+  return rigTintColor(0x00ffffff, p2);
 }
 
 /** Swing pivot height in model units for an entity standing at originY with the given scale. */

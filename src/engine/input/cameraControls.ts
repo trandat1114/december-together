@@ -5,19 +5,25 @@ import type { IsoCamera } from '../renderer/camera';
  * `shouldIgnore` lets the canvas UI claim a pointer before the world sees it (no click-through).
  */
 export class CameraControls {
-  private pointers = new Map<number, { x: number; y: number }>();
+  private pointers = new Map<number, { x: number; y: number; startX: number; startY: number; mode: 'pan' | 'rotate' }>();
   private pinchDist = 0;
+  private multiTouch = false;
   private keys = new Set<string>();
   enabled = true;
   /** Set by the UI layer: returns true when the event position is over a UI widget. */
   shouldIgnore: (x: number, y: number) => boolean = () => false;
   onInteract: () => void = () => {};
+  /** Called for a tap/click that did not turn into a camera drag. */
+  onClick: (x: number, y: number) => void = () => {};
+  /** Escape returns from the selected hero's first-person view. */
+  onExitFirstPerson: () => void = () => {};
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly camera: IsoCamera) {
     canvas.addEventListener('pointerdown', this.onDown);
     canvas.addEventListener('pointermove', this.onMove);
     canvas.addEventListener('pointerup', this.onUp);
     canvas.addEventListener('pointercancel', this.onUp);
+    canvas.addEventListener('contextmenu', this.onContextMenu);
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', this.onKeyUp);
@@ -29,6 +35,7 @@ export class CameraControls {
     this.canvas.removeEventListener('pointermove', this.onMove);
     this.canvas.removeEventListener('pointerup', this.onUp);
     this.canvas.removeEventListener('pointercancel', this.onUp);
+    this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     this.canvas.removeEventListener('wheel', this.onWheel);
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('keyup', this.onKeyUp);
@@ -41,6 +48,10 @@ export class CameraControls {
     this.keys.clear();
   };
 
+  private onContextMenu = (e: MouseEvent): void => {
+    e.preventDefault();
+  };
+
   private ndc(x: number, y: number): [number, number] {
     const r = this.canvas.getBoundingClientRect();
     return [((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2];
@@ -48,10 +59,15 @@ export class CameraControls {
 
   private onDown = (e: PointerEvent): void => {
     if (!this.enabled || this.shouldIgnore(e.clientX, e.clientY)) return;
-    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    const mode = e.pointerType === 'mouse' && (e.button === 2 || (e.button === 0 && e.altKey)) ? 'rotate' : 'pan';
+    if (mode === 'rotate') e.preventDefault();
     this.canvas.setPointerCapture(e.pointerId);
-    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (this.pointers.size === 2) this.pinchDist = this.currentPinch();
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, mode });
+    if (this.pointers.size === 2) {
+      this.multiTouch = true;
+      this.pinchDist = this.currentPinch();
+    }
     this.onInteract();
   };
 
@@ -60,7 +76,11 @@ export class CameraControls {
     if (!p || !this.enabled) return;
     const h = this.canvas.getBoundingClientRect().height;
     if (this.pointers.size === 1) {
-      this.camera.panPixels(e.clientX - p.x, e.clientY - p.y, h);
+      if (p.mode === 'rotate') {
+        if (this.camera.isFirstPerson) this.camera.lookFirstPerson(-(e.clientX - p.x) * 0.008, (e.clientY - p.y) * 0.005);
+        else this.camera.rotateBy(-(e.clientX - p.x) * 0.008);
+      }
+      else this.camera.panPixels(e.clientX - p.x, e.clientY - p.y, h);
     } else if (this.pointers.size === 2) {
       p.x = e.clientX;
       p.y = e.clientY;
@@ -78,9 +98,16 @@ export class CameraControls {
   };
 
   private onUp = (e: PointerEvent): void => {
+    const p = this.pointers.get(e.pointerId);
     this.pointers.delete(e.pointerId);
     if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
     this.pinchDist = this.pointers.size === 2 ? this.currentPinch() : 0;
+    if (p?.mode === 'rotate') {
+      this.camera.snapYaw();
+      this.onInteract();
+    }
+    if (p && p.mode === 'pan' && !this.multiTouch && this.pointers.size === 0 && (e.pointerType !== 'mouse' || e.button === 0) && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) < 8) this.onClick(e.clientX, e.clientY);
+    if (this.pointers.size === 0) this.multiTouch = false;
   };
 
   private onWheel = (e: WheelEvent): void => {
@@ -95,8 +122,26 @@ export class CameraControls {
   private onKey = (e: KeyboardEvent): void => {
     if (!this.enabled || e.target instanceof HTMLInputElement) return;
     const k = e.key.toLowerCase();
+    if (k === 'escape' && this.camera.isFirstPerson) {
+      this.onExitFirstPerson();
+      e.preventDefault();
+      this.onInteract();
+      return;
+    }
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(k)) {
       this.keys.add(k);
+      e.preventDefault();
+      this.onInteract();
+    } else if (k === 'q') {
+      this.camera.rotateSnap(-1);
+      e.preventDefault();
+      this.onInteract();
+    } else if (k === 'e') {
+      this.camera.rotateSnap(1);
+      e.preventDefault();
+      this.onInteract();
+    } else if (k === 'r') {
+      this.camera.resetYaw();
       e.preventDefault();
       this.onInteract();
     } else if (k === '+' || k === '=') {
@@ -115,6 +160,16 @@ export class CameraControls {
   /** Continuous keyboard panning, called once per frame. */
   update(dt: number): void {
     if (!this.keys.size) return;
+    if (this.camera.isFirstPerson) {
+      let forward = 0;
+      let strafe = 0;
+      if (this.keys.has('arrowup') || this.keys.has('w')) forward += 4.8;
+      if (this.keys.has('arrowdown') || this.keys.has('s')) forward -= 4.8;
+      if (this.keys.has('arrowleft') || this.keys.has('a')) strafe -= 4.2;
+      if (this.keys.has('arrowright') || this.keys.has('d')) strafe += 4.2;
+      this.camera.moveFirstPerson(forward, strafe, dt);
+      return;
+    }
     const speed = 520 * dt;
     let dx = 0;
     let dy = 0;

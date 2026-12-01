@@ -62,8 +62,8 @@ describe('traffic with lights and trains on the real town network', () => {
     traffic.setCrossings(levelCrossings);
     const signals = new TrafficSignals(plan);
     traffic.setSignals(plan.approaches);
-    // cyclists on the kerb side of the ring and the satellite loops, as in the vehicle-only probe
-    const lanes = ['ring', 'R1', 'R2'].flatMap((id) => {
+    // cyclists on the kerb side of the ring and the planned local legacy roads, as in the vehicle-only probe
+    const lanes = ['ring', 'ring_market', 'ring_hamlet', 'ring_workshop', 'ring_forest', 'ring_lake', 'ring_farm'].flatMap((id) => {
       const road = NET.roads.find((r) => r.spec.id === id);
       return road ? ([1, -1] as const).map((dir) => road.lane(id === 'ring' ? road.half - 0.35 : 0.98, dir)) : [];
     });

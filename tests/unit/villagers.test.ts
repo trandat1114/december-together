@@ -57,6 +57,15 @@ describe('Villagers DT-17a', () => {
     const kinds = new Set<string>(); for (let i = 0; i < 6; i += 1) kinds.add(a.villagers.debug(i).activity); expect(kinds.size).toBeGreaterThan(0);
   });
 
+  it('advances the short village routine from simulation time', () => {
+    const { villagers } = make(people(4));
+    expect(villagers.debug(0).routine).toBeCloseTo(0, 5);
+    villagers.update(dt, 45, false);
+    expect(villagers.debug(0).routine).toBeCloseTo(0.25, 2);
+    villagers.update(dt, 135, false);
+    expect(villagers.debug(0).routine).toBeCloseTo(0.75, 2);
+  });
+
   it('reserves seats and starts friend activities without double booking', () => {
     const cast = people(10); cast[1] = { ...cast[1]!, kind: 'child', role: 'kid', friend: 2 }; cast[2] = { ...cast[2]!, kind: 'child', role: 'kid', friend: 1 }; const { villagers, components } = make(cast); const occupied = new Set<string>(); let together = false;
     for (let step = 0; step < 60 * 180; step += 1) { villagers.update(dt, step * dt, false); for (let i = 0; i < villagers.entities.length; i += 1) { const debug = villagers.debug(i); if (debug.mode !== RIG.SIT && debug.mode !== RIG.FEED) continue; const p = position(villagers, components, i); const key = `${Math.round(p[0] * 10)}:${Math.round(p[2] * 10)}`; occupied.add(key); } const a1 = villagers.debug(1).activity; if (a1 === villagers.debug(2).activity && ['duel', 'swing', 'snowball'].includes(a1)) together = true; }

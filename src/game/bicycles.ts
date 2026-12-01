@@ -1,5 +1,7 @@
 import { addComponent, entityIndex, type CoreComponents, type Entity, type World } from '../engine/ecs';
-import { RIG, rigAmplitude, rigTint } from './rig';
+import { MATERIAL, MeshBuilder, hexToRgb8, type MeshData } from '../engine/renderer/meshBuilder';
+import { RIG, decodeRig, rigAmplitude, rigTint, type RigMode } from './rig';
+import { beam, bulb, box } from './meshKit';
 
 /**
  * Bicycles (owner request: "Thanh Hưng gives cô Năm a ride; Minh Wang rides Cẩm Tú on his bicycle"). Each bike
@@ -18,11 +20,26 @@ export interface Zebra {
 
 export interface BikeSpec {
   bike: number;
-  rider: { mesh: number; scale: number };
+  /** Optional per-bike colour multiplier; riders and passengers keep their original materials. */
+  tint?: number;
+  /** Optional sparkle mesh; when set, a small star trail follows the moving bicycle. */
+  sparkle?: number;
+  /** Optional small Christmas-light garland attached to the bicycle frame. */
+  lights?: number;
+  rider: { mesh: number; scale: number; headLift?: number };
   passenger?: { mesh: number; scale: number };
   lane: [number, number][];
   speed: number;
   startT: number;
+}
+
+interface BikeSparkle {
+  e: Entity;
+  age: number;
+  x: number;
+  y: number;
+  z: number;
+  on: boolean;
 }
 
 interface Bike {
@@ -47,10 +64,82 @@ interface Bike {
   /** seconds held by someone standing in the way, then seconds edging round them */
   peopleWait: number;
   edge: number;
+  sparkles: BikeSparkle[];
+  sparkleTimer: number;
+  sparkleSeed: number;
+  lights: Entity | null;
 }
 
 const SADDLE_Y = 0.535;
 const RACK_Y = 0.475;
+
+/** Small double-sided Christmas-light garland covering the frame, handlebar and both wheels. */
+export function buildBikeLightMesh(): MeshData {
+  const b = new MeshBuilder();
+  const wire = hexToRgb8('#274339');
+  const palette = ['#FFE1A2', '#F6B85D', '#FF8F7A', '#9FE6B4', '#A6D8FF'].map(hexToRgb8);
+
+  // Engine bicycle coordinates: front is +Z, the wheel centres are at z ±0.34 and y 0.21.
+  const framePath: readonly (readonly [number, number])[] = [
+    [-0.34, 0.22], [-0.15, 0.43], [-0.08, 0.54], [0.0, 0.27], [0.30, 0.49], [0.34, 0.22], [0.0, 0.27], [-0.34, 0.22],
+  ];
+  const addPath = (x: number, path: readonly (readonly [number, number])[], phase: number): void => {
+    for (let i = 0; i < path.length; i += 1) {
+      const [z, y] = path[i]!;
+      if (i > 0) {
+        const [pz, py] = path[i - 1]!;
+        beam(b, [x, py, pz], [x, y, z], 0.005, wire, MATERIAL.metal, 4, false);
+      }
+      bulb(b, x, y, z, 0.019, palette[(i + phase) % palette.length]!, 2.1);
+    }
+  };
+  for (const x of [-0.16, 0.16]) {
+    addPath(x, framePath, x > 0 ? 1 : 0);
+  }
+
+  // A small strand follows each wheel rim, keeping the whole bicycle readable at isometric distance.
+  for (const wheelZ of [-0.34, 0.34]) {
+    for (const x of [-0.14, 0.14]) {
+      const points: [number, number, number][] = [];
+      for (let k = 0; k < 8; k += 1) {
+        const a = (k / 8) * Math.PI * 2;
+        points.push([x, 0.21 + Math.sin(a) * 0.18, wheelZ + Math.cos(a) * 0.18]);
+      }
+      for (let k = 0; k < points.length; k += 1) {
+        beam(b, points[k]!, points[(k + 1) % points.length]!, 0.004, wire, MATERIAL.metal, 3, false);
+        if (k % 2 === 0) {
+          const [px, py, pz] = points[k]!;
+          bulb(b, px, py, pz, 0.017, palette[(k / 2 + (x > 0 ? 1 : 0)) % palette.length]!, 2.0);
+        }
+      }
+    }
+  }
+
+  // Handlebar strand: five tiny bulbs sit on the crossbar without obscuring the rider's hands.
+  beam(b, [-0.21, 0.65, 0.22], [0.21, 0.65, 0.22], 0.005, wire, MATERIAL.metal, 4, false);
+  for (let k = 0; k < 5; k += 1) {
+    bulb(b, -0.2 + k * 0.1, 0.65, 0.22, 0.018, palette[(k + 2) % palette.length]!, 2.2);
+  }
+  return b.build();
+}
+
+/** A compact bike rack for the park: three coloured hoops, a timber base and a small sign plate. */
+export function buildBikeParking(): MeshData {
+  const b = new MeshBuilder();
+  const steel = hexToRgb8('#33485A');
+  const wood = hexToRgb8('#7E5A4C');
+  const accent = hexToRgb8('#F1B85B');
+  box(b, -1.35, 0.02, -0.16, 1.35, 0.16, 0.16, wood, MATERIAL.wood);
+  for (const [x, color] of [[-0.82, '#F27D72'], [0, '#78C8E8'], [0.82, '#A6D98C']] as [number, string][]) {
+    beam(b, [x - 0.33, 0.16, 0], [x - 0.33, 0.72, 0], 0.055, steel, MATERIAL.metal, 6);
+    beam(b, [x - 0.33, 0.72, 0], [x + 0.33, 0.72, 0], 0.055, steel, MATERIAL.metal, 6);
+    beam(b, [x + 0.33, 0.72, 0], [x + 0.33, 0.16, 0], 0.055, steel, MATERIAL.metal, 6);
+    bulb(b, x, 0.72, 0, 0.07, hexToRgb8(color), 1.4);
+  }
+  box(b, 1.45, 0.75, -0.06, 1.58, 1.45, 0.06, steel, MATERIAL.metal);
+  box(b, 1.47, 1.02, -0.075, 1.56, 1.37, 0.075, accent, MATERIAL.snow);
+  return b.build();
+}
 
 export class Bicycles {
   readonly entities: Entity[] = [];
@@ -73,21 +162,26 @@ export class Bicycles {
         const b = spec.lane[(i + 1) % n]!;
         cum[i + 1] = cum[i]! + Math.hypot(b[0] - a[0], b[1] - a[1]);
       }
-      const make = (mesh: number, scale: number, rigged: boolean): Entity => {
+      const make = (mesh: number, scale: number, rigged: boolean, tint = 0xffffffff, track = true, rig: RigMode = RIG.RIDE, poseParam = 0): Entity => {
         const e = world.create();
         addComponent(c.Transform, e, { x: 0, y: 0, z: 0, rotY: 0, scale });
-        addComponent(c.Renderable, e, { mesh, flags: 0b11, tint: rigged ? rigTint(1) : 0xffffffff });
-        if (rigged) addComponent(c.Sway, e, { amplitude: rigAmplitude(RIG.RIDE, 1), frequency: 1, phase: 0 });
-        this.entities.push(e);
+        addComponent(c.Renderable, e, { mesh, flags: 0b11, tint: rigged ? rigTint(poseParam) : tint });
+        if (rigged) addComponent(c.Sway, e, { amplitude: rigAmplitude(rig, 1), frequency: 1, phase: 0 });
+        if (track) this.entities.push(e);
         return e;
       };
-      const bike = make(spec.bike, 1, false);
-      const rider = make(spec.rider.mesh, spec.rider.scale, true);
-      const passenger = spec.passenger ? make(spec.passenger.mesh, spec.passenger.scale, true) : null;
+      const bike = make(spec.bike, 1, false, spec.tint);
+      // Every cyclist keeps a relaxed, forward-looking head. Named riders may still override the weight.
+      const rider = make(spec.rider.mesh, spec.rider.scale, true, 0xffffffff, true, RIG.RIDE, spec.rider.headLift ?? 1);
+      const passenger = spec.passenger ? make(spec.passenger.mesh, spec.passenger.scale, true, 0xffffffff, true, RIG.PASSENGER) : null;
+      const lights = spec.lights === undefined ? null : make(spec.lights, 1, false, 0xffffffff, false);
+      const sparkles: BikeSparkle[] = spec.sparkle === undefined ? [] : Array.from({ length: 8 }, () => ({
+        e: make(spec.sparkle!, 0, false, 0xffffffff, false), age: 0, x: 0, y: -50, z: 0, on: false,
+      }));
       this.riders.push(rider);
       if (passenger) this.passengers.push(passenger);
       const total = cum[n]!;
-      const b: Bike = { spec, bike, rider, passenger, cum, total, s: total * spec.startT, v: spec.speed, heading: 0, crank: 0, bellCooldown: 2, x: 0, z: 0, wait: 0, ghost: 0, held: 0, peopleWait: 0, edge: 0 };
+      const b: Bike = { spec, bike, rider, passenger, cum, total, s: total * spec.startT, v: spec.speed, heading: 0, crank: 0, bellCooldown: 2, x: 0, z: 0, wait: 0, ghost: 0, held: 0, peopleWait: 0, edge: 0, sparkles, sparkleTimer: 0.04, sparkleSeed: Math.floor(spec.startT * 100000 + spec.speed * 1000) + 1, lights };
       this.locate(b);
       b.heading = this.tangent(b);
       this.bikes.push(b);
@@ -99,6 +193,21 @@ export class Bicycles {
   /** Diagnostics: x, z, speed and what each bike is holding back for (0 none, 1 car, 2 person, 3 bike). */
   debug(): number[][] {
     return this.bikes.map((b) => [Math.round(b.x * 10) / 10, Math.round(b.z * 10) / 10, Math.round(b.v * 100) / 100, b.held, Math.round(b.ghost * 10) / 10]);
+  }
+
+  /** Dev-only diagnostic: active star particles per bicycle. */
+  sparkleDebug(): number[] {
+    return this.bikes.map((b) => b.sparkles.reduce((count, sparkle) => count + (sparkle.on ? 1 : 0), 0));
+  }
+
+  /** Dev-only diagnostic: [rider mode, rider value, passenger mode or -1, passenger value or -1, rider head-lift]. */
+  poseDebug(): number[][] {
+    const S = this.c.Sway;
+    return this.bikes.map((b) => {
+      const rider = decodeRig(S.amplitude[entityIndex(b.rider)] ?? 0);
+      const passenger = b.passenger ? decodeRig(S.amplitude[entityIndex(b.passenger)] ?? 0) : null;
+      return [rider?.mode ?? -1, rider?.value ?? -1, passenger?.mode ?? -1, passenger?.value ?? -1, b.spec.rider.headLift ?? 1];
+    });
   }
 
   /** Bike positions (x, z), and their headings when `headings` is given (people at a zebra watch them). */
@@ -212,9 +321,59 @@ export class Bicycles {
       let d = this.tangent(b) - b.heading;
       d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
       b.heading += Math.max(-3 * dt, Math.min(3 * dt, d));
-      b.crank += (b.v * dt) / 0.21 * 0.55;
+      b.crank = (b.crank + (b.v * dt) / 0.21 * 0.55) % (Math.PI * 2);
       this.write(b, dt);
+      this.updateSparkles(b, dt, reducedMotion);
     }
+  }
+
+  /** Reuses a tiny pool of sparkle meshes so the two named bikes leave the same star trail as Santa. */
+  private updateSparkles(b: Bike, dt: number, reducedMotion: boolean): void {
+    if (!b.sparkles.length) return;
+    const T = this.c.Transform;
+    b.sparkleTimer -= dt;
+    if (b.v > 0.8 && b.sparkleTimer <= 0) {
+      b.sparkleTimer = reducedMotion ? 0.14 : 0.055;
+      let sparkle: BikeSparkle | undefined;
+      for (const candidate of b.sparkles) {
+        if (!candidate.on) {
+          sparkle = candidate;
+          break;
+        }
+      }
+      if (sparkle) {
+        const h = b.heading;
+        const random = this.sparkleRandom(b);
+        sparkle.on = true;
+        sparkle.age = 0;
+        sparkle.x = b.x - Math.sin(h) * 0.62 + (random - 0.5) * 0.34;
+        sparkle.y = this.ground(b.x, b.z) + 0.26 + this.sparkleRandom(b) * 0.36;
+        sparkle.z = b.z - Math.cos(h) * 0.62 + (this.sparkleRandom(b) - 0.5) * 0.34;
+      }
+    }
+    for (const sparkle of b.sparkles) {
+      const i = entityIndex(sparkle.e);
+      if (!sparkle.on) continue;
+      sparkle.age += dt;
+      sparkle.y += 0.2 * dt;
+      const life = 1.05;
+      if (sparkle.age >= life) {
+        sparkle.on = false;
+        this.c.Renderable.flags[i] = 0;
+        continue;
+      }
+      T.x[i] = sparkle.x;
+      T.y[i] = sparkle.y;
+      T.z[i] = sparkle.z;
+      T.scale[i] = 0.7 * (1 - sparkle.age / life);
+      T.rotY[i] = sparkle.age * 4.5;
+      this.c.Renderable.flags[i] = 0b11;
+    }
+  }
+
+  private sparkleRandom(b: Bike): number {
+    b.sparkleSeed = (b.sparkleSeed * 1664525 + 1013904223) >>> 0;
+    return b.sparkleSeed / 4294967296;
   }
 
   private locate(b: Bike): void {
@@ -265,6 +424,14 @@ export class Bicycles {
     T.y[bi] = y;
     T.z[bi] = b.z;
     T.rotY[bi] = h;
+    if (b.lights) {
+      const li = entityIndex(b.lights);
+      T.x[li] = b.x;
+      T.y[li] = y;
+      T.z[li] = b.z;
+      T.rotY[li] = h;
+      T.scale[li] = 1;
+    }
     const ri = entityIndex(b.rider);
     const rs = b.spec.rider.scale;
     T.x[ri] = b.x - fx * 0.08;

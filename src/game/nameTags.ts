@@ -1,7 +1,7 @@
 import { entityIndex, type CoreComponents, type Entity } from '../engine/ecs';
 import type { IsoCamera } from '../engine/renderer/camera';
 
-/** A name shown above a character's head (owner request); height is the model-space head top. */
+/** A name shown above a character's head; only accented (warm yellow) tags are rendered in the world. */
 export interface NameTag {
   entity: Entity;
   name: string;
@@ -29,6 +29,8 @@ export function updateNameTags(tags: readonly NameTag[], c: CoreComponents, came
   const R = c.Renderable;
   let k = 0;
   for (const t of tags) {
+    // Keep the world readable: named/important characters use the warm-yellow accent; generic names stay hidden.
+    if (!t.accent) continue;
     const i = entityIndex(t.entity);
     if ((R.flags[i]! & 1) === 0) continue;
     const x = T.x[i]!;

@@ -1,8 +1,18 @@
-import { clamp, damp, invert, lookAt, mat4, multiply, ortho, type Mat4, type Vec3 } from '../math/mat4';
+import { clamp, damp, invert, lookAt, mat4, multiply, ortho, perspective, type Mat4, type Vec3 } from '../math/mat4';
 
-/** True isometric orthographic camera (ART_BIBLE §2): yaw 45°, elevation 35.264°, pan + zoom, no rotation. */
+/** True isometric orthographic camera (ART_BIBLE §2): 45° snap steps, elevation 35.264°, pan + zoom. */
 export const ISO_YAW = (45 * Math.PI) / 180;
 export const ISO_ELEVATION = Math.atan(1 / Math.SQRT2); // 35.264°
+export const CAMERA_YAW_STEP = Math.PI / 4;
+
+function wrapAngle(value: number): number {
+  const full = Math.PI * 2;
+  return ((value + Math.PI) % full + full) % full - Math.PI;
+}
+
+function shortestAngleDelta(from: number, to: number): number {
+  return wrapAngle(to - from);
+}
 
 export interface CameraBounds {
   minX: number;
@@ -17,38 +27,40 @@ export class IsoCamera {
   minZoom = 0.65;
   maxZoom = 2.5;
   focusY = 0.8;
+  /** Camera presentation mode. The village remains isometric until a main hero is selected. */
+  mode: 'isometric' | 'first-person' = 'isometric';
+  firstPersonEyeY = 1.45;
+  firstPersonFov = (68 * Math.PI) / 180;
+  private readonly near = 0.08;
+  private readonly far = 420;
+  readonly targetPitch = { value: 0.1 };
+  readonly currentPitch = { value: 0.1 };
   bounds: CameraBounds = { minX: -14, maxX: 14, minZ: -14, maxZ: 14 };
   /** Smoothing rate (1/s); reduced motion snaps faster. */
   smoothing = 9;
 
-  readonly target = { x: 0, z: 0, zoom: 1 };
-  readonly current = { x: 0, z: 0, zoom: 1 };
+  readonly target = { x: 0, z: 0, zoom: 1, yaw: ISO_YAW };
+  readonly current = { x: 0, z: 0, zoom: 1, yaw: ISO_YAW };
   readonly view: Mat4 = mat4();
   readonly proj: Mat4 = mat4();
   readonly viewProj: Mat4 = mat4();
   readonly invViewProj: Mat4 = mat4();
-  readonly forward: Vec3;
-  readonly right: Vec3;
-  readonly up: Vec3;
+  readonly forward: Vec3 = [0, 0, 0];
+  readonly right: Vec3 = [0, 0, 0];
+  readonly up: Vec3 = [0, 0, 0];
   aspect = 16 / 9;
 
   constructor() {
-    const ce = Math.cos(ISO_ELEVATION);
-    // eye direction (from target towards eye)
-    const ex = ce * Math.sin(ISO_YAW);
-    const ey = Math.sin(ISO_ELEVATION);
-    const ez = ce * Math.cos(ISO_YAW);
-    this.forward = [-ex, -ey, -ez];
-    this.right = [Math.cos(ISO_YAW), 0, -Math.sin(ISO_YAW)];
-    // up = right x forward
-    const f = this.forward;
-    const r = this.right;
-    this.up = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+    this.updateBasis(ISO_YAW);
     this.update(0);
   }
 
   get halfHeight(): number {
     return this.baseHeight / 2 / this.current.zoom;
+  }
+
+  get isFirstPerson(): boolean {
+    return this.mode === 'first-person';
   }
 
   setViewport(width: number, height: number): void {
@@ -63,19 +75,104 @@ export class IsoCamera {
     // zoom eases in log space so in/out feel symmetric
     const lz = Math.log(this.current.zoom);
     this.current.zoom = Math.exp(lz + (Math.log(this.target.zoom) - lz) * k);
+    this.current.yaw = wrapAngle(this.current.yaw + shortestAngleDelta(this.current.yaw, this.target.yaw) * k);
+    this.currentPitch.value += (this.targetPitch.value - this.currentPitch.value) * k;
     this.rebuild();
   }
 
   rebuild(): void {
-    const dist = 200;
-    const t: Vec3 = [this.current.x, this.focusY, this.current.z];
-    const eye: Vec3 = [t[0] - this.forward[0] * dist, t[1] - this.forward[1] * dist, t[2] - this.forward[2] * dist];
-    lookAt(this.view, eye, t, [0, 1, 0]);
-    const hh = this.halfHeight;
-    const hw = hh * this.aspect;
-    ortho(this.proj, -hw, hw, -hh, hh, 1, 420);
+    this.updateBasis(this.current.yaw);
+    if (this.isFirstPerson) {
+      const eye: Vec3 = [this.current.x, this.firstPersonEyeY, this.current.z];
+      const target: Vec3 = [eye[0] + this.forward[0] * 10, eye[1] + this.forward[1] * 10, eye[2] + this.forward[2] * 10];
+      lookAt(this.view, eye, target, [0, 1, 0]);
+      perspective(this.proj, this.firstPersonFov, this.aspect, this.near, this.far);
+    } else {
+      const dist = 200;
+      const t: Vec3 = [this.current.x, this.focusY, this.current.z];
+      const eye: Vec3 = [t[0] - this.forward[0] * dist, t[1] - this.forward[1] * dist, t[2] - this.forward[2] * dist];
+      lookAt(this.view, eye, t, [0, 1, 0]);
+      const hh = this.halfHeight;
+      const hw = hh * this.aspect;
+      ortho(this.proj, -hw, hw, -hh, hh, 1, this.far);
+    }
     multiply(this.viewProj, this.proj, this.view);
     invert(this.invViewProj, this.viewProj);
+  }
+
+  /** Enter a head-height view aligned with the selected character's forward direction. */
+  enterFirstPerson(x: number, z: number, characterRotY?: number): void {
+    this.mode = 'first-person';
+    this.target.x = x;
+    this.target.z = z;
+    if (characterRotY !== undefined && Number.isFinite(characterRotY)) this.target.yaw = wrapAngle(characterRotY + Math.PI);
+    this.targetPitch.value = 0.1;
+    this.current.x = x;
+    this.current.z = z;
+    this.current.yaw = this.target.yaw;
+    this.currentPitch.value = this.targetPitch.value;
+    this.rebuild();
+  }
+
+  /** Return to the normal isometric village view at the current ground position. */
+  exitFirstPerson(): void {
+    if (!this.isFirstPerson) return;
+    this.mode = 'isometric';
+    this.targetPitch.value = 0.1;
+    this.currentPitch.value = 0.1;
+    this.target.zoom = clamp(Math.max(this.target.zoom, 1.28), this.minZoom, this.maxZoom);
+    this.rebuild();
+  }
+
+  /** Free movement in the first-person ground plane. `forward` and `strafe` are metres per second. */
+  moveFirstPerson(forward: number, strafe: number, dt: number): void {
+    if (!this.isFirstPerson || !Number.isFinite(dt)) return;
+    const speed = Math.max(0, Math.hypot(forward, strafe));
+    if (speed <= 1e-6) return;
+    const fx = -Math.sin(this.target.yaw);
+    const fz = -Math.cos(this.target.yaw);
+    const rx = Math.cos(this.target.yaw);
+    const rz = -Math.sin(this.target.yaw);
+    this.target.x += (fx * forward + rx * strafe) * dt;
+    this.target.z += (fz * forward + rz * strafe) * dt;
+    this.clampTarget();
+  }
+
+  /** Look with the mouse while in first-person; vertical look is clamped so the horizon stays usable. */
+  lookFirstPerson(deltaYaw: number, deltaPitch: number): void {
+    if (!this.isFirstPerson) return;
+    this.target.yaw = wrapAngle(this.target.yaw + deltaYaw);
+    this.targetPitch.value = clamp(this.targetPitch.value + deltaPitch, -0.9, 1.05);
+  }
+
+  /** Add a free camera rotation. The target is normalized so long drags never accumulate unbounded angles. */
+  rotateBy(radians: number): void {
+    if (!Number.isFinite(radians)) return;
+    this.target.yaw = wrapAngle(this.target.yaw + radians);
+  }
+
+  /** Rotate by one or more 45° steps, preserving the shortest route for smoothing. */
+  rotateSnap(steps: number): void {
+    if (!Number.isFinite(steps)) return;
+    const currentStep = Math.round(shortestAngleDelta(ISO_YAW, this.target.yaw) / CAMERA_YAW_STEP);
+    this.target.yaw = wrapAngle(ISO_YAW + (currentStep + Math.round(steps)) * CAMERA_YAW_STEP);
+  }
+
+  /** Return to the authored default view. */
+  resetYaw(): void {
+    this.target.yaw = ISO_YAW;
+  }
+
+  /** Snap a free drag to the nearest authored 45° view. */
+  snapYaw(): void {
+    const currentStep = Math.round(shortestAngleDelta(ISO_YAW, this.target.yaw) / CAMERA_YAW_STEP);
+    this.target.yaw = wrapAngle(ISO_YAW + currentStep * CAMERA_YAW_STEP);
+  }
+
+  /** Current view direction in authored 45° steps, useful for a compass or accessibility bridge. */
+  get yawStep(): number {
+    const step = Math.round(shortestAngleDelta(ISO_YAW, this.current.yaw) / CAMERA_YAW_STEP);
+    return ((step % 8) + 8) % 8;
   }
 
   /** Pan by a screen-space delta in CSS pixels. */
@@ -121,9 +218,13 @@ export class IsoCamera {
       this.current.x = this.target.x;
       this.current.z = this.target.z;
       this.current.zoom = this.target.zoom;
+      this.current.yaw = this.target.yaw;
+      const savedPitch = this.currentPitch.value;
+      this.currentPitch.value = this.targetPitch.value;
       this.rebuild();
       const p = this.rayPlane(ndcX, ndcY, planeY);
       Object.assign(this.current, saved);
+      this.currentPitch.value = savedPitch;
       this.rebuild();
       return p;
     }
@@ -137,9 +238,63 @@ export class IsoCamera {
     const oz = m[2]! * ndcX + m[6]! * ndcY + m[14]!;
     const ow = m[3]! * ndcX + m[7]! * ndcY + m[15]!;
     const o: Vec3 = [ox / ow, oy / ow, oz / ow];
+    if (this.isFirstPerson) {
+      const nx = m[0]! * ndcX + m[4]! * ndcY + m[12]!;
+      const ny = m[1]! * ndcX + m[5]! * ndcY + m[13]!;
+      const nz = m[2]! * ndcX + m[6]! * ndcY + m[14]!;
+      const nw = m[3]! * ndcX + m[7]! * ndcY + m[15]!;
+      const nearPoint: Vec3 = [nx / nw, ny / nw, nz / nw];
+      const fx = m[0]! * ndcX + m[4]! * ndcY + m[12]! + m[8]!;
+      const fy = m[1]! * ndcX + m[5]! * ndcY + m[13]! + m[9]!;
+      const fz = m[2]! * ndcX + m[6]! * ndcY + m[14]! + m[10]!;
+      const fw = m[3]! * ndcX + m[7]! * ndcY + m[11]! + m[15]!;
+      const farPoint: Vec3 = [fx / fw, fy / fw, fz / fw];
+      const dx = farPoint[0] - nearPoint[0];
+      const dy = farPoint[1] - nearPoint[1];
+      const dz = farPoint[2] - nearPoint[2];
+      if (Math.abs(dy) < 1e-6) return null;
+      const t = (planeY - nearPoint[1]) / dy;
+      return [nearPoint[0] + dx * t, planeY, nearPoint[2] + dz * t];
+    }
     const d = this.forward;
     if (Math.abs(d[1]) < 1e-6) return null;
     const t = (planeY - o[1]) / d[1];
     return [o[0] + d[0] * t, planeY, o[2] + d[2] * t];
+  }
+
+  private updateBasis(yaw: number): void {
+    if (this.isFirstPerson) {
+      const pitch = this.currentPitch.value;
+      const cp = Math.cos(pitch);
+      this.forward[0] = -cp * Math.sin(yaw);
+      this.forward[1] = -Math.sin(pitch);
+      this.forward[2] = -cp * Math.cos(yaw);
+      this.right[0] = Math.cos(yaw);
+      this.right[1] = 0;
+      this.right[2] = -Math.sin(yaw);
+      const f = this.forward;
+      const r = this.right;
+      this.up[0] = r[1]! * f[2]! - r[2]! * f[1]!;
+      this.up[1] = r[2]! * f[0]! - r[0]! * f[2]!;
+      this.up[2] = r[0]! * f[1]! - r[1]! * f[0]!;
+      return;
+    }
+    const ce = Math.cos(ISO_ELEVATION);
+    // eye direction (from target towards eye)
+    const ex = ce * Math.sin(yaw);
+    const ey = Math.sin(ISO_ELEVATION);
+    const ez = ce * Math.cos(yaw);
+    this.forward[0] = -ex;
+    this.forward[1] = -ey;
+    this.forward[2] = -ez;
+    this.right[0] = Math.cos(yaw);
+    this.right[1] = 0;
+    this.right[2] = -Math.sin(yaw);
+    // up = right x forward
+    const f = this.forward;
+    const r = this.right;
+    this.up[0] = r[1]! * f[2]! - r[2]! * f[1]!;
+    this.up[1] = r[2]! * f[0]! - r[0]! * f[2]!;
+    this.up[2] = r[0]! * f[1]! - r[1]! * f[0]!;
   }
 }

@@ -40,7 +40,7 @@ export type {
   SwayStore,
   TransformStore,
 } from './components';
-export { INSTANCE_FLOATS, InstanceBatches, extractLights, extractRenderables } from './extract';
+export { INSTANCE_FLOATS, RENDERABLE_FLAG_ALWAYS_VISIBLE, RENDERABLE_FLAG_INTERIOR, InstanceBatches, extractLights, extractRenderables } from './extract';
 export type {
   LightStores,
   LowercaseLightStores,

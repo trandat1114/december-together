@@ -57,6 +57,7 @@ export function buildTowns(scene: FirstSnowScene): { main: Town; east: Town; wes
     seats: scene.seats,
     spots: [
       ...(S.busStop ? [{ id: 'bus_stop', at: offset(S.busStop, 1.6), dwell: [6, 12] as [number, number], face: [0, 0] as [number, number] }] : []),
+      ...(S.bikeParking ? [{ id: 'bike_parking', at: offset(S.bikeParking, 1.15), dwell: [4, 8] as [number, number], face: [S.bikeParking[0], S.bikeParking[1]] as [number, number], social: true }] : []),
       ...(S.reindeerPen ? [{ id: 'reindeer_pen', at: S.reindeerPen, dwell: [6, 12] as [number, number], face: [S.reindeerPen[0] - 2.9, S.reindeerPen[1]] as [number, number], social: true }] : []),
       ...scene.shops.map((s) => ({ id: `shop_${s.id}`, at: [s.x, s.z] as [number, number], face: s.face, dwell: [5, 10] as [number, number] })),
     ],
@@ -439,7 +440,7 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
   /** A spot inside a trunk, a stall or a wall can't be reached: the nearest walkable ground within 1.5 m instead. */
   const settle = (at: [number, number]): [number, number] => {
     if (scene.walkable(at[0], at[1])) return at;
-    for (let r = 0.2; r <= 1.5; r += 0.2) {
+    for (let r = 0.2; r <= 3.5; r += 0.2) {
       for (let k = 0; k < 16; k++) {
         const a = (k / 16) * Math.PI * 2;
         const x = at[0] + Math.cos(a) * r;
@@ -506,8 +507,19 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
   // doors (people pause at their door)
   for (const d of scene.doors) {
     if (!cfg.islands.includes(d.island)) continue;
-    const id = add(`door_${d.id}`, d.x, d.z, { dwell: [2, 5] }, `door_${d.id}`);
-    link(id, nearestClear(d.x, d.z, (m) => m.id.startsWith('w_') || m.id.startsWith('ring'), 6));
+    // The authored socket is the threshold itself. Move the navigation node a short step towards the front so a
+    // building footprint can never leave an isolated door node (greenhouses on the resized farm were the edge case).
+    let fx = d.x - d.face[0];
+    let fz = d.z - d.face[1];
+    const fl = Math.hypot(fx, fz) || 1;
+    fx /= fl;
+    fz /= fl;
+    const ax = d.x + fx * 0.75;
+    const az = d.z + fz * 0.75;
+    const x = scene.walkable(ax, az) && allowed(ax, az) ? ax : d.x;
+    const z = scene.walkable(ax, az) && allowed(ax, az) ? az : d.z;
+    const id = add(`door_${d.id}`, x, z, { dwell: [2, 5] }, `door_${d.id}`);
+    link(id, nearestClear(x, z, (m) => m.id.startsWith('w_') || m.id.startsWith('ring'), 8));
   }
   // benches: a node in front of each seat
   cfg.seats.forEach((s, i) => {

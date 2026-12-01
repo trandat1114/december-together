@@ -5,9 +5,9 @@ import { edgeRadiusOf, type TerrainLayout } from './terrain';
 
 /**
  * Archipelago of floating islands (owner feedback 2026-11-27: bigger main island, island undersides like a
- * floating low-poly diorama, curved roads so cars can drive between islands over the bridges).
- * Two road loops tie the islands together: R1 (east) main → market → hamlet → workshop → main and
- * R2 (west) main → forest → lake → farm → main; both cross the main island beside the town circle.
+ * floating low-poly diorama). The three newer islands keep their straight bridge-and-roundabout plan. The six
+ * legacy islands use compact local roundabouts and one straight concrete link back to the main island; the existing
+ * railway handles longer resident travel without extra legacy-to-legacy roads.
  */
 export type IslandKind = 'main' | 'market' | 'lake' | 'forest' | 'workshop' | 'hamlet' | 'farm' | 'mall' | 'eco' | 'tropical';
 
@@ -33,21 +33,33 @@ const at = (deg: number, r: number): { cx: number; cz: number } => {
 // positions, sizes and depths are deliberately uneven (owner: "too symmetric, needs natural asymmetry")
 export const ISLANDS: IslandSpec[] = [
   { id: 'main', name: 'Làng Tuyết Đầu Mùa', cx: 0, cz: 0, radius: 68, seed: 1225, depth: 30 },
-  { id: 'market', name: 'Chợ Giáng Sinh', ...at(339, 94), radius: 15, seed: 31, depth: 16 },
-  { id: 'hamlet', name: 'Làng Đồi', ...at(316, 114), radius: 13, seed: 71, depth: 12 },
-  { id: 'workshop', name: 'Xưởng Ông Già Noel', ...at(293, 97), radius: 16.5, seed: 61, depth: 18 },
-  { id: 'forest', name: 'Rừng Thông', ...at(185, 101), radius: 20.5, seed: 51, depth: 21 },
-  { id: 'lake', name: 'Hồ Băng', ...at(158, 108), radius: 14.5, seed: 41, depth: 14 },
-  { id: 'farm', name: 'Nông Trại', ...at(133, 101), radius: 21, seed: 81, depth: 17 },
+  // The legacy islands are intentionally roomier than their first-pass footprints. Their authored buildings, fields and
+  // local roundabouts now have a clear pedestrian shoulder instead of stacking props against the edge or the road.
+  { id: 'market', name: 'Chợ Giáng Sinh', ...at(339, 94), radius: 18, seed: 31, depth: 16 },
+  { id: 'hamlet', name: 'Làng Đồi', ...at(316, 114), radius: 17, seed: 71, depth: 12 },
+  { id: 'workshop', name: 'Xưởng Ông Già Noel', ...at(293, 97), radius: 21, seed: 61, depth: 18 },
+  { id: 'forest', name: 'Rừng Thông', ...at(185, 101), radius: 25, seed: 51, depth: 21 },
+  { id: 'lake', name: 'Hồ Băng', ...at(158, 108), radius: 19, seed: 41, depth: 14 },
+  { id: 'farm', name: 'Nông Trại', ...at(133, 101), radius: 26, seed: 81, depth: 17 },
   // world v3: the new islands sit in the open gaps of the ring of islands (front-right, front, back), never overlapping
   { id: 'mall', name: 'Trung tâm mua sắm', ...at(22, 103), radius: 22, seed: 111, depth: 19 },
   { id: 'eco', name: 'Khu bảo tồn sinh thái', ...at(245, 101), radius: 23, seed: 131, depth: 23 },
   { id: 'tropical', name: 'Đảo Nhiệt đới', ...at(78, 104), radius: 21, seed: 151, depth: 18 },
 ];
 
+export const LEGACY_ISLANDS = ['market', 'hamlet', 'workshop', 'forest', 'lake', 'farm'] as const;
+export type LegacyIslandKind = (typeof LEGACY_ISLANDS)[number];
+export const NEW_ISLANDS = ['mall', 'eco', 'tropical'] as const;
+
+/** Every legacy island has one direct concrete link to the main island; there are no legacy-to-legacy roads. */
+export const LEGACY_MAIN_LINKS: [IslandKind, IslandKind][] = [
+  ['main', 'market'], ['main', 'hamlet'], ['main', 'workshop'],
+  ['main', 'forest'], ['main', 'lake'], ['main', 'farm'],
+];
+
+/** The three newer islands keep the same direct-link treatment as the old islands. */
 export const BRIDGES: [IslandKind, IslandKind][] = [
-  ['main', 'market'], ['market', 'hamlet'], ['hamlet', 'workshop'], ['workshop', 'main'],
-  ['main', 'forest'], ['forest', 'lake'], ['lake', 'farm'], ['farm', 'main'],
+  ...LEGACY_MAIN_LINKS,
   ['main', 'mall'], ['main', 'eco'], ['main', 'tropical'],
 ];
 
@@ -100,20 +112,17 @@ export function boulevardR(deg: number): number {
 }
 const onBoulevard = (deg: number, extra = 0): [number, number] => [deg, boulevardR(deg) + extra];
 
-/** Via points (degrees, radius) of each loop across the main island: the loops run along the boulevard. */
-function mainVia(prev: IslandKind, next: IslandKind): [number, number][] {
-  const M = islandById('main');
-  const a = toward(M, islandById(prev));
-  const { sweep } = shortArc(a, toward(M, islandById(next)));
-  const b = a + sweep;
-  const dir = Math.sign(sweep);
-  return [onBoulevard(a, 7.5), onBoulevard(a + dir * 6), onBoulevard(a + sweep / 2), onBoulevard(b - dir * 6), onBoulevard(b, 7.5)];
-}
-
 /** Compass angle (degrees) from island a towards island b. */
 function toward(a: IslandSpec, b: IslandSpec): number {
   return ((Math.atan2(b.cz - a.cz, b.cx - a.cx) * 180) / Math.PI + 360) % 360;
 }
+
+/** Road-side bisector of each satellite in the authored (old) layout; layouts rotate by the change. */
+const AUTHORED_BISECTOR: Partial<Record<IslandKind, number>> = { market: 244.4, hamlet: 160, workshop: 75.4, forest: 59.4, lake: 332.2, farm: 245.4 };
+const LEGACY_LAYOUT_LOOPS: readonly (readonly IslandKind[])[] = [
+  ['main', 'market', 'hamlet', 'workshop'],
+  ['main', 'forest', 'lake', 'farm'],
+];
 
 /** Midpoint of the shorter arc between two angles, and the arc's signed sweep. */
 function shortArc(a: number, b: number): { mid: number; sweep: number } {
@@ -122,23 +131,17 @@ function shortArc(a: number, b: number): { mid: number; sweep: number } {
   return { mid: (a + sweep / 2 + 360) % 360, sweep };
 }
 
-/** Road-side bisector of each satellite in the authored (old) layout; layouts rotate by the change. */
-const AUTHORED_BISECTOR: Partial<Record<IslandKind, number>> = { market: 244.4, hamlet: 160, workshop: 75.4, forest: 59.4, lake: 332.2, farm: 245.4 };
-const LOOPS: Record<'R1' | 'R2', IslandKind[]> = { R1: ['main', 'market', 'hamlet', 'workshop'], R2: ['main', 'forest', 'lake', 'farm'] };
-
 /** Rotation (degrees) applied to a satellite's authored local layout so it fits the current road directions. */
 export const ISLAND_ROT = {} as Record<IslandKind, number>;
-const SAT_VIA: Record<string, [number, number][]> = {};
-for (const [loop, seq] of Object.entries(LOOPS)) {
-  seq.forEach((id, k) => {
-    ISLAND_ROT.main = 0;
+ISLAND_ROT.main = 0;
+for (const sequence of LEGACY_LAYOUT_LOOPS) {
+  sequence.forEach((id, k) => {
     if (id === 'main') return;
     const X = islandById(id);
-    const a = toward(X, islandById(seq[(k - 1 + seq.length) % seq.length]!));
-    const b = toward(X, islandById(seq[(k + 1) % seq.length]!));
-    const { mid, sweep } = shortArc(a, b);
+    const a = toward(X, islandById(sequence[(k - 1 + sequence.length) % sequence.length]!));
+    const b = toward(X, islandById(sequence[(k + 1) % sequence.length]!));
+    const { mid } = shortArc(a, b);
     ISLAND_ROT[id] = mid - (AUTHORED_BISECTOR[id] ?? mid);
-    SAT_VIA[`${loop}:${id}`] = [[a + sweep / 3, 6.6], [a + (2 * sweep) / 3, 6.6]];
   });
 }
 
@@ -148,62 +151,46 @@ export function islandPolar(id: IslandKind, deg: number, r: number): [number, nu
   return polar(deg + (ISLAND_ROT[id] ?? 0), r, I.cx, I.cz);
 }
 
-/**
- * A loop out to the satellites that leaves the boulevard at a right angle and comes back to it at a right angle (owner:
- * junctions natural and big enough, like a planned interchange): straight radial spurs on the main island, then rim →
- * bridge → each island → bridge → rim. Open road: both ends are T-junctions on the boulevard; cars close the loop
- * along the boulevard (life.ts).
- */
-function spurLoop(id: 'R1' | 'R2', seq: IslandKind[]): RoadSpec {
-  const M = islandById('main');
-  const next = islandById(seq[1]!);
-  const prev = islandById(seq[seq.length - 1]!);
-  const aOut = toward(M, next);
-  const aIn = toward(M, prev);
-  const pts: [number, number][] = [polar(aOut, boulevardR(aOut)), polar(aOut, boulevardR(aOut) + 3), polar(aOut, boulevardR(aOut) + 6)];
-  {
-    const [ox, oz] = rimToward(M, next);
-    pts.push([ox - Math.cos((aOut * Math.PI) / 180) * 3.5, oz - Math.sin((aOut * Math.PI) / 180) * 3.5], [ox, oz]);
-  }
-  for (let k = 1; k < seq.length; k++) {
-    const X = islandById(seq[k]!);
-    const p = islandById(seq[k - 1]!);
-    const n = islandById(seq[(k + 1) % seq.length]!);
-    const [ex, ez] = rimToward(X, p);
-    const inL = Math.hypot(X.cx - p.cx, X.cz - p.cz);
-    pts.push([ex, ez], [ex + ((X.cx - p.cx) / inL) * 3.5, ez + ((X.cz - p.cz) / inL) * 3.5]);
-    for (const [deg, r] of SAT_VIA[`${id}:${X.id}`]!) pts.push(polar(deg, r, X.cx, X.cz));
-    const [ox, oz] = rimToward(X, n);
-    const outL = Math.hypot(n.cx - X.cx, n.cz - X.cz);
-    pts.push([ox - ((n.cx - X.cx) / outL) * 3.5, oz - ((n.cz - X.cz) / outL) * 3.5], [ox, oz]);
-  }
-  {
-    const [ex, ez] = rimToward(M, prev);
-    pts.push([ex, ez], [ex - Math.cos((aIn * Math.PI) / 180) * 3.5, ez - Math.sin((aIn * Math.PI) / 180) * 3.5]);
-  }
-  pts.push(polar(aIn, boulevardR(aIn) + 6), polar(aIn, boulevardR(aIn) + 3), polar(aIn, boulevardR(aIn)));
-  return { id, pts, closed: false, width: ROAD_WIDTH, walk: ROAD_WALK, dashed: true };
+/** Local roundabout centre, pulled toward the main-island link like the newer islands' plan. */
+export function legacyRoadRingCentre(target: LegacyIslandKind): [number, number] {
+  const X = islandById(target);
+  // The lake station stair lands on the inner-west side; keep the local roundabout on the opposite bank so the
+  // platform landing remains open ground instead of turning into a road junction.
+  if (target === 'lake') return [X.cx + 2.8, X.cz + 2.8];
+  // The forest station stair is on the camera-facing inner rim; place its ring on the quiet back side.
+  if (target === 'forest') return [X.cx - 2.8, X.cz + 2.8];
+  // The workshop platform is close to the island's north-west landing; bias the ring toward the south-east yard.
+  if (target === 'workshop') return [X.cx + 6.0, X.cz - 4.0];
+  // The farm's fields occupy the lake-facing side; put the ring on the opposite shoulder so the farmstead keeps its
+  // clear central sightline and retains the old southwest road bearing.
+  if (target === 'farm') return [X.cx + 1.2, X.cz + 4.5];
+  const a = (toward(X, islandById('main')) * Math.PI) / 180;
+  const pull = Math.min(3.6, X.radius * 0.2);
+  return [X.cx + Math.cos(a) * pull, X.cz + Math.sin(a) * pull];
 }
 
-function loopRoad(id: 'R1' | 'R2', seq: IslandKind[]): RoadSpec {
-  const pts: [number, number][] = [];
-  for (let k = 0; k < seq.length; k++) {
-    const X = islandById(seq[k]!);
-    const prev = islandById(seq[(k - 1 + seq.length) % seq.length]!);
-    const next = islandById(seq[(k + 1) % seq.length]!);
-    const [ex, ez] = rimToward(X, prev);
-    const inL = Math.hypot(X.cx - prev.cx, X.cz - prev.cz);
-    const ix = (X.cx - prev.cx) / inL;
-    const iz = (X.cz - prev.cz) / inL;
-    pts.push([ex, ez], [ex + ix * 3.5, ez + iz * 3.5]);
-    for (const [deg, r] of X.id === 'main' ? mainVia(prev.id, next.id) : SAT_VIA[`${id}:${X.id}`]!) pts.push(polar(deg, r, X.cx, X.cz));
-    const [ox, oz] = rimToward(X, next);
-    const outL = Math.hypot(next.cx - X.cx, next.cz - X.cz);
-    const nx = (next.cx - X.cx) / outL;
-    const nz = (next.cz - X.cz) / outL;
-    pts.push([ox - nx * 3.5, oz - nz * 3.5], [ox, oz]);
-  }
-  return { id, pts, closed: true, width: ROAD_WIDTH, walk: ROAD_WALK, dashed: true };
+/** Local roundabout radius, scaled to fit each legacy island without swallowing its activities. */
+export function legacyRoadRingRadius(target: LegacyIslandKind): number {
+  const X = islandById(target);
+  // Keep the authored activity clearings at their established scale; the extra island area is for landscape and
+  // circulation shoulders, not a larger carriageway swallowing the plazas.
+  if (target === 'workshop') return 4.6;
+  if (target === 'hamlet') return 4.6;
+  return Math.min(6.8, Math.max(4.8, X.radius * 0.32));
+}
+
+/** One smooth local roundabout. The only outward road is the direct main-island link below. */
+export function legacyIslandRoads(target: LegacyIslandKind): RoadSpec[] {
+  const [cx, cz] = legacyRoadRingCentre(target);
+  const ringR = legacyRoadRingRadius(target);
+  const ring: RoadSpec = {
+    id: `ring_${target}`,
+    pts: Array.from({ length: 16 }, (_, k) => polar(k * 22.5, ringR, cx, cz)),
+    closed: true,
+    width: ROAD_WIDTH,
+    walk: ROAD_WALK,
+  };
+  return [ring];
 }
 
 /** Town square ×10 in area (owner request): radius 14, ringed by a wide two-lane roundabout. */
@@ -223,11 +210,6 @@ const boulevardArc = (a0: number, a1: number, step = 6): [number, number][] => {
   return out;
 };
 const M0 = islandById('main');
-/** where the loops meet the boulevard: R1 between workshop and market, R2 between farm and forest */
-const R1_IN = toward(M0, islandById('workshop'));
-const R1_OUT = toward(M0, islandById('market'));
-const R2_IN = toward(M0, islandById('farm'));
-const R2_OUT = toward(M0, islandById('forest'));
 /**
  * An avenue from the roundabout to the boulevard: wide (room for a splitter island), leaving the ring and landing on the
  * boulevard straight and at right angles (6 m of straight road at each end), with its bend in the middle.
@@ -338,14 +320,44 @@ function mallRoads(): RoadSpec[] {
   return [drive, aisle];
 }
 
-/** where the satellite loops leave and rejoin the boulevard (for crossings, houses, lanes) */
-export const SPURS = { R1: [R1_OUT, R1_IN] as [number, number], R2: [R2_OUT, R2_IN] as [number, number] };
+/** A straight concrete link from the main boulevard, over the bridge span, and into a legacy roundabout. */
+function legacyMainLink(target: LegacyIslandKind): RoadSpec {
+  const X = islandById(target);
+  const a = toward(M0, X);
+  const targetA = toward(X, M0);
+  const [bx, bz] = polar(a, boulevardR(a));
+  const ux = Math.cos((a * Math.PI) / 180);
+  const uz = Math.sin((a * Math.PI) / 180);
+  const [ox, oz] = rimToward(M0, X);
+  const [ix, iz] = rimToward(X, M0);
+  const [rcx, rcz] = legacyRoadRingCentre(target);
+  const ringR = legacyRoadRingRadius(target);
+  const ringStart: [number, number] = polar(targetA, ringR, rcx, rcz);
+  const lerp = (t: number): [number, number] => [ix + (ringStart[0] - ix) * t, iz + (ringStart[1] - iz) * t];
+  return {
+    id: `link_${target}`,
+    pts: [
+      [bx, bz],
+      polar(a, boulevardR(a) + 3),
+      polar(a, boulevardR(a) + 6),
+      [ox, oz],
+      [ix, iz],
+      lerp(0.45),
+      ringStart,
+    ],
+    closed: false,
+    width: ROAD_WIDTH,
+    walk: ROAD_WALK,
+    dashed: true,
+  };
+}
 
 export const ROADS: RoadSpec[] = [
-  spurLoop('R1', LOOPS.R1),
-  spurLoop('R2', LOOPS.R2),
+  // legacy islands: each has one smooth local roundabout and one direct concrete link to the main island
+  ...LEGACY_ISLANDS.flatMap((id) => legacyIslandRoads(id)),
+  ...LEGACY_ISLANDS.map((id) => legacyMainLink(id)),
   { id: 'ring', pts: Array.from({ length: 36 }, (_, k) => polar(k * 10, RING_R)), closed: true, width: RING_WIDTH, walk: RING_WALK, dashed: true },
-  // the organic boulevard: one closed loop; the satellite loops meet it at right-angle T-junctions
+  // the organic boulevard: one closed loop with direct links branching at right angles
   { id: 'boulevard', pts: boulevardArc(0, 354), closed: true, width: 3.0, walk: 1.0, dashed: true },
   // three avenues at uneven angles, each with its own bend (the church closes the view at 225°)
   avenue('avenueWest', 141),

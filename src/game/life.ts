@@ -10,7 +10,7 @@ import { RAIL_ROUTE, RAIL_ROUTE_INNER, RAIL_STATION_DISTANCE, RAIL_STATION_DISTA
 import { buildBarrierArm, buildCrossingLamp } from './rail/railMesh';
 import { CROSSING_LAYOUT, CROSSING_SOON, CrossingGates, CrossingStates, type LevelCrossing } from './rail/crossings';
 import type { NameTag } from './nameTags';
-import { Bicycles } from './bicycles';
+import { Bicycles, buildBikeLightMesh } from './bicycles';
 import { Pigeons } from './pigeons';
 import { RIG, decodeRig } from './rig';
 import { SantaFlight, buildLadderSegment, buildReinBead, type Rooftop } from './santa';
@@ -22,10 +22,13 @@ import { LeafFall, buildLeaf } from './leaves';
 import { Villagers, type Person, type Role, type VillageCast } from './villagers';
 import { ISLAND_LINE, LINE_Y } from './rail/islandLine';
 import { Commuters } from './commuters';
+import { CatDecor } from './catDecor';
 
-/** Village life: townsfolk on every island, traffic on roads that cross the bridges, Santa's sleigh in the sky. */
+/** Village life: local island towns, train commuters, traffic on the planned roads, and Santa's sleigh in the sky. */
 export interface VillageLife {
   villagers: Villagers;
+  /** Click-to-follow cast; NPCs in the other groups remain ordinary background life. */
+  mainCharacters: readonly Entity[];
   islanders: Villagers[];
   audience: Audience | null;
   promenade: Promenade | null;
@@ -40,6 +43,7 @@ export interface VillageLife {
   commuters: Commuters | null;
   santa: SantaFlight | null;
   bikes: Bicycles | null;
+  catDecor: CatDecor | null;
   tags: NameTag[];
   /** set by the app: a bicycle bell rang at (x, z) */
   onBikeBell?: (x: number, z: number) => void;
@@ -51,14 +55,19 @@ const WOMEN = ['Minh Anh', 'Bảo Châu', 'Khánh Linh', 'Hà My', 'Ngọc Hân'
 const GRANDMAS = ['Bà Tư', 'Bà Sáu', 'Bà Hai', 'Bà Bảy'];
 // named cyclists (owner request): Thanh Hưng gives cô Năm a ride, Minh Wang gives Cẩm Tú a ride
 // more riders (owner): some alone, some giving someone a lift; names drawn from the village pools
-const CYCLISTS: { rider: [string, string]; passenger?: [string, string]; bike: string; road: string; dir: 1 | -1; startT: number; speed: number }[] = [
+const GREEN_BIKE_TINT = 0xff78d65c;
+const CYCLISTS: { rider: [string, string]; passenger?: [string, string]; bike: string; tint?: number; sparkle?: boolean; lights?: boolean; headLift?: number; road: string; dir: 1 | -1; startT: number; speed: number }[] = [
   { rider: ['Thanh Hưng', 'a'], passenger: ['cô Năm', 'd'], bike: 'bicycle_a', road: 'ring', dir: -1, startT: 0.3, speed: 1.35 },
-  { rider: ['Minh Wang', 'e'], passenger: ['Cẩm Tú', 'h'], bike: 'bicycle_b', road: 'R2', dir: 1, startT: 0.02, speed: 1.6 },
+  { rider: ['Minh Wang', 'e'], passenger: ['Cẩm Tú', 'h'], bike: 'bicycle_b', road: 'ring_farm', dir: 1, startT: 0.02, speed: 1.6 },
+  // Mỹ Ngọc and Thùy Trang are the two named walking heroes. Do not spawn second copies of them as bicycle riders;
+  // the anonymous cyclists below keep cycling alive while each named character remains a single entity.
+  { rider: ['', 'f'], bike: 'bicycle_b', tint: GREEN_BIKE_TINT, sparkle: true, lights: true, headLift: 1, road: 'ring', dir: 1, startT: 0.58, speed: 1.45 },
+  { rider: ['', 'g'], bike: 'bicycle_a', sparkle: true, lights: true, headLift: 1, road: 'ring_market', dir: -1, startT: 0.62, speed: 1.45 },
   { rider: ['', 'c'], bike: 'bicycle_b', road: 'ring', dir: -1, startT: 0.75, speed: 1.55 },
-  { rider: ['', 'h'], passenger: ['', 'b'], bike: 'bicycle_a', road: 'R1', dir: 1, startT: 0.4, speed: 1.4 },
-  { rider: ['', 'b'], bike: 'bicycle_a', road: 'R1', dir: -1, startT: 0.15, speed: 1.7 },
-  { rider: ['', 'd'], passenger: ['', 'a'], bike: 'bicycle_b', road: 'R2', dir: -1, startT: 0.55, speed: 1.35 },
-  { rider: ['', 'j'], bike: 'bicycle_a', road: 'R2', dir: 1, startT: 0.7, speed: 1.2 },
+  { rider: ['', 'h'], passenger: ['', 'b'], bike: 'bicycle_a', road: 'ring_hamlet', dir: 1, startT: 0.4, speed: 1.4 },
+  { rider: ['', 'b'], bike: 'bicycle_a', road: 'ring_workshop', dir: -1, startT: 0.15, speed: 1.7 },
+  { rider: ['', 'd'], passenger: ['', 'a'], bike: 'bicycle_b', road: 'ring_forest', dir: -1, startT: 0.55, speed: 1.35 },
+  { rider: ['', 'j'], bike: 'bicycle_a', road: 'ring_lake', dir: 1, startT: 0.7, speed: 1.2 },
 ];
 const GRANDPAS = ['Ông Ba', 'Ông Bảy', 'Ông Hai', 'Ông Tám', 'Ông Chín'];
 const BOYS = ['Tí', 'Bin', 'Cốm', 'Bơ', 'Nấm', 'Su', 'Tũn', 'Bi'];
@@ -80,6 +89,11 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   if (['a', 'b', 'c', 'd', 'e'].some((k) => look[k] === undefined) || snowball === undefined || cup === undefined) return null;
   const pick = (k: string): number => look[k] ?? look.a!;
   let seed = 101;
+  const rgb = (r: number, g: number, b: number): number => (r | (g << 8) | (b << 16)) >>> 0;
+  // Each imported villager source already has its own silhouette. These restrained palette shifts make the cast read
+  // as separate winter outfits instead of one duplicated base model; heroes get the more saturated signature tones.
+  const npcTints = [rgb(255, 250, 244), rgb(240, 248, 255), rgb(255, 244, 229), rgb(245, 238, 255), rgb(236, 252, 242), rgb(255, 239, 244), rgb(244, 244, 255), rgb(255, 248, 226)];
+  const heroTints = [rgb(255, 224, 190), rgb(190, 231, 255), rgb(255, 211, 130), rgb(220, 196, 255)];
   /** one person with a role (DT-17a needs-driven AI); elders are looks i/j */
   const person = (k: string, role: Role, kind: 'adult' | 'child' = 'adult', scale?: number): Person => ({
     mesh: pick(k),
@@ -87,7 +101,15 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     seed: seed++,
     kind,
     role,
+    tint: npcTints[Math.max(0, lookIds.indexOf(k)) % npcTints.length],
   });
+  let heroStyle = 0;
+  const hero = (k: string, role: Role, kind: 'adult' | 'child' = 'adult', scale?: number): Person => {
+    const p = person(k, role, kind, scale);
+    p.hero = true;
+    p.tint = heroTints[heroStyle++ % heroTints.length];
+    return p;
+  };
   /** friends do things together (snowball duels, swings, walks) */
   const friends = (list: Person[], a: number, b: number): void => {
     list[a]!.friend = b;
@@ -104,15 +126,15 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   const ground = (x: number, z: number): number => scene.walkHeight(x, z);
   const towns = buildTowns(scene);
 
-  // ---- main island: Mỹ Ngọc and Thùy Trang go round together; carolers on the stage, kids, skaters, a shoveller
+  // ---- main island: named riders are created in CYCLISTS; carolers on the stage, kids, skaters, a shoveller
   const mainPeople: Person[] = [
-    person('f', 'stroller'), person('g', 'stroller'),
+    hero('f', 'stroller'), hero('g', 'stroller'),
     person('i', 'elder'), person('j', 'elder'),
     ...['a', 'b', 'c', 'd', 'e', 'h', 'a', 'c'].map((k) => person(k, 'stroller')),
     ...['n', 'o', 'p', 'q'].map((k) => person(look[k] !== undefined ? k : 'a', 'caroler')),
     ...['a', 'b', 'c', 'd', 'h'].map((k) => person(k, 'kid', 'child')),
-    person('l', 'skater'), person('m', 'skater', 'child', 0.6),
-    person('k', 'shoveler'),
+    hero('l', 'skater'), person('m', 'skater', 'child', 0.6),
+    hero('k', 'shoveler'),
     person('a', 'vendor'),
     ...['e', 'b', 'h', 'c', 'd', 'a'].map((k) => person(k, 'kid', 'child')),
   ];
@@ -267,6 +289,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   const reindeer = mesh('reindeer_a');
   const santaMesh = mesh('santa_a');
   const sparkle = mesh('sparkle_a');
+  const bikeLights = scene.addMesh(buildBikeLightMesh(), 'my-ngoc-bike-lights');
   if (sleigh !== undefined && reindeer !== undefined && santaMesh !== undefined && sparkle !== undefined && scene.rooftops.length) {
     const rooftops: Rooftop[] = scene.rooftops.map((r) => ({ ...r }));
     const gifts = ['gift_a', 'gift_b', 'gift_c'].map(mesh).filter((m): m is number => m !== undefined);
@@ -284,9 +307,10 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     const road = NET.road(cy.road);
     const bm = mesh(cy.bike);
     if (!road || bm === undefined) return [];
-    return [{ bike: bm, rider: { mesh: pick(cy.rider[1]), scale: 0.8 }, passenger: cy.passenger ? { mesh: pick(cy.passenger[1]), scale: 0.78 } : undefined, lane: road.spec.id === 'ring' ? road.lane(road.half - 0.35, cy.dir) : boulevard && !road.spec.closed ? spurLoopLane(road, boulevard, 1.3, cy.dir) : road.lane(0.98, cy.dir), speed: cy.speed, startT: cy.startT }];
+    return [{ bike: bm, tint: cy.tint, sparkle: cy.sparkle ? sparkle : undefined, lights: cy.lights ? bikeLights : undefined, rider: { mesh: pick(cy.rider[1]), scale: 0.8, headLift: cy.headLift }, passenger: cy.passenger ? { mesh: pick(cy.passenger[1]), scale: 0.78 } : undefined, lane: road.spec.id === 'ring' ? road.lane(road.half - 0.35, cy.dir) : boulevard && !road.spec.closed ? spurLoopLane(road, boulevard, 1.3, cy.dir) : road.lane(0.98, cy.dir), speed: cy.speed, startT: cy.startT }];
   });
   const bikes = bikeSpecs.length ? new Bicycles(scene.world, scene.c, ground, bikeSpecs, (x, z) => lifeRef.onBikeBell?.(x, z)) : null;
+  const catDecor = new CatDecor(scene);
   // the zebras, where cyclists stop while someone crosses
   bikes?.setZebras(NET.crossings.flatMap((cr) => {
     const r = NET.road(cr.road);
@@ -511,7 +535,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       }
     }
   });
-  const life: VillageLife = { villagers, islanders, audience, promenade, vehicles, rail, crossings, signals, islandRail, commuters, santa, bikes, tags };
+  const life: VillageLife = { villagers, mainCharacters: villagers.heroEntities, islanders, audience, promenade, vehicles, rail, crossings, signals, islandRail, commuters, santa, bikes, catDecor, tags };
   lifeRef.onBikeBell = (x, z) => life.onBikeBell?.(x, z);
   return life;
 }

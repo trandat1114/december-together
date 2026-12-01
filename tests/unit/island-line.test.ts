@@ -32,6 +32,7 @@ describe('Island Line', () => {
     for (const st of ISLAND_LINE.stations) {
       const I = ISLANDS.find((i) => i.id === st.island)!;
       expect(Math.hypot(st.foot[0] - I.cx, st.foot[1] - I.cz)).toBeLessThan(I.radius);
+      if (net.paved(st.foot[0], st.foot[1], 0.4)) console.log('station-on-road', st.island, st.foot);
       expect(net.paved(st.foot[0], st.foot[1], 0.4)).toBe(false);
       expect(net.onJunctionAsphalt(st.foot[0], st.foot[1])).toBe(false);
       // the stairs footprint reaches the foot (a point just inside it)

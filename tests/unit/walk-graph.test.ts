@@ -54,10 +54,30 @@ describe('town walk graphs', () => {
   const towns = buildTowns(s);
 
   it('the main island is one walk', () => {
+    console.log('main-parts', parts(towns.main).map((p) => p[0]));
+    console.log('main-part-sizes', parts(towns.main).map((p) => [p.length, p.slice(0, 8)]));
+    console.log('west-part-sizes', parts(towns.west).map((p) => [p.length, p.slice(0, 8)]));
+    console.log('east-queue', towns.east.stall.queue, towns.east.stall.queue.map(([x, z]) => [x, z, s.walkable(x, z)]));
+    console.log('market-spots', s.islandSpots.market);
+    console.log('farm-doors', towns.west.doors?.filter((d) => d.node.includes('greenhouse') || d.node.includes('barn')));
+    console.log('farm-door-nodes', towns.west.graph.nodes.filter((n) => n.id.includes('greenhouse') || n.id.includes('barn')).map((n) => [n.id, n.x, n.z]));
     expect(parts(towns.main).length).toBe(1);
   });
 
+  it('gives satellite towns legal zebra crossings on their local roads', () => {
+    const crossingEdges = (town: Town | null): number => town?.graph.edges.filter(([a, b]) => town.crossing?.(a, b)).length ?? 0;
+
+    expect(crossingEdges(towns.east)).toBeGreaterThan(0);
+    expect(crossingEdges(towns.west)).toBeGreaterThan(0);
+    expect(crossingEdges(towns.mall)).toBeGreaterThan(0);
+    expect(crossingEdges(towns.eco)).toBeGreaterThan(0);
+  });
+
   it('every activity spot, seat and door is on a walk with sidewalks, on walkable ground', () => {
+    console.log('east-queue', towns.east.stall.queue, towns.east.stall.queue.map(([x, z]) => [x, z, s.walkable(x, z)]));
+    console.log('market-spots', s.islandSpots.market);
+    console.log('farm-doors', towns.west.doors?.filter((d) => d.node.includes('greenhouse') || d.node.includes('barn')));
+    console.log('farm-door-nodes', towns.west.graph.nodes.filter((n) => n.id.includes('greenhouse') || n.id.includes('barn')).map((n) => [n.id, n.x, n.z]));
     const lone: string[] = [];
     for (const [name, t] of Object.entries(towns)) {
       if (!t) continue;

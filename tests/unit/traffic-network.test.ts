@@ -33,8 +33,8 @@ describe('traffic on the real town network', () => {
       return { mesh: 1, speed: 1.35 + (i % 5) * 0.12, seed, start: graph.destination(seed), destination: graph.destination(seed + 131), halfLength: sizes[i % 3]![0], halfWidth: sizes[i % 3]![1] };
     });
     const traffic = new Traffic(world, c, () => 0, graph, specs);
-    // cyclists riding the kerb side of the ring and the satellite loops, slower than most cars
-    const lanes = ['ring', 'R1', 'R2'].flatMap((id) => {
+    // cyclists riding the kerb side of the ring and the planned local legacy roads, slower than most cars
+    const lanes = ['ring', 'ring_market', 'ring_hamlet', 'ring_workshop', 'ring_forest', 'ring_lake', 'ring_farm'].flatMap((id) => {
       const road = NET.roads.find((r) => r.spec.id === id);
       return road ? ([1, -1] as const).map((dir) => road.lane(id === 'ring' ? road.half - 0.35 : 0.98, dir)) : [];
     });
