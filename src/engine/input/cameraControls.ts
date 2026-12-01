@@ -1,4 +1,4 @@
-import type { IsoCamera } from '../renderer/camera';
+import type { CameraMode, IsoCamera } from '../renderer/camera';
 
 /**
  * Pointer / wheel / touch / keyboard camera controls on the canvas.
@@ -15,8 +15,12 @@ export class CameraControls {
   onInteract: () => void = () => {};
   /** Called for a tap/click that did not turn into a camera drag. */
   onClick: (x: number, y: number) => void = () => {};
-  /** Escape returns from the selected hero's first-person view. */
+  /** Escape returns from the selected hero's character camera. */
   onExitFirstPerson: () => void = () => {};
+  /** Cycle the selected hero between first-person and third-person. */
+  onCycleCamera: () => void = () => {};
+  /** Select a camera mode explicitly; the main game decides whether a character is available to follow. */
+  onSetCameraMode: (mode: CameraMode) => void = () => {};
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly camera: IsoCamera) {
     canvas.addEventListener('pointerdown', this.onDown);
@@ -78,6 +82,7 @@ export class CameraControls {
     if (this.pointers.size === 1) {
       if (p.mode === 'rotate') {
         if (this.camera.isFirstPerson) this.camera.lookFirstPerson(-(e.clientX - p.x) * 0.008, (e.clientY - p.y) * 0.005);
+        else if (this.camera.isThirdPerson) this.camera.lookThirdPerson(-(e.clientX - p.x) * 0.008, (e.clientY - p.y) * 0.005);
         else this.camera.rotateBy(-(e.clientX - p.x) * 0.008);
       }
       else this.camera.panPixels(e.clientX - p.x, e.clientY - p.y, h);
@@ -103,7 +108,8 @@ export class CameraControls {
     if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
     this.pinchDist = this.pointers.size === 2 ? this.currentPinch() : 0;
     if (p?.mode === 'rotate') {
-      this.camera.snapYaw();
+      // Isometric drags return to authored 45° views; first-person mouse-look must keep the exact heading.
+      if (!this.camera.isCharacterView) this.camera.snapYaw();
       this.onInteract();
     }
     if (p && p.mode === 'pan' && !this.multiTouch && this.pointers.size === 0 && (e.pointerType !== 'mouse' || e.button === 0) && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) < 8) this.onClick(e.clientX, e.clientY);
@@ -122,8 +128,20 @@ export class CameraControls {
   private onKey = (e: KeyboardEvent): void => {
     if (!this.enabled || e.target instanceof HTMLInputElement) return;
     const k = e.key.toLowerCase();
-    if (k === 'escape' && this.camera.isFirstPerson) {
+    if (k === 'escape' && this.camera.isCharacterView) {
       this.onExitFirstPerson();
+      e.preventDefault();
+      this.onInteract();
+      return;
+    }
+    if (k === 'v') {
+      this.onCycleCamera();
+      e.preventDefault();
+      this.onInteract();
+      return;
+    }
+    if (k === '1' || k === '2' || k === '3') {
+      this.onSetCameraMode(k === '1' ? 'isometric' : k === '2' ? 'third-person' : 'first-person');
       e.preventDefault();
       this.onInteract();
       return;
@@ -170,6 +188,7 @@ export class CameraControls {
       this.camera.moveFirstPerson(forward, strafe, dt);
       return;
     }
+    if (this.camera.isThirdPerson) return;
     const speed = 520 * dt;
     let dx = 0;
     let dy = 0;

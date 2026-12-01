@@ -89,4 +89,47 @@ describe('IsoCamera', () => {
     c.update(1 / 60, true);
     expect(c.yawStep).toBe(1);
   });
+
+  it('enters first-person, moves freely and projects the center ray onto the ground', () => {
+    const c = new IsoCamera();
+    c.setViewport(1280, 720);
+    c.enterFirstPerson(2, 3, 0);
+    expect(c.isFirstPerson).toBe(true);
+    expect(c.current.x).toBe(2);
+    expect(c.current.z).toBe(3);
+    const ground = c.groundPointAt(0, 0);
+    expect(ground).not.toBeNull();
+    expect(ground![2]).toBeGreaterThan(3);
+
+    c.moveFirstPerson(1, 0, 1);
+    expect(c.target.z).toBeGreaterThan(3);
+    c.lookFirstPerson(0.3, 0.4);
+    expect(c.targetPitch.value).toBeCloseTo(0.5, 6);
+    c.update(1 / 60);
+    expect(c.currentPitch.value).toBeGreaterThan(0.1);
+
+    c.exitFirstPerson();
+    expect(c.isFirstPerson).toBe(false);
+    expect(c.target.zoom).toBeGreaterThanOrEqual(1.28);
+  });
+
+  it('enters third-person, keeps the selected character centred and orbits without losing focus', () => {
+    const c = new IsoCamera();
+    c.setViewport(1280, 720);
+    c.enterThirdPerson(4, 6, 0);
+    expect(c.isThirdPerson).toBe(true);
+    expect(c.isCharacterView).toBe(true);
+    expect(c.current.x).toBe(4);
+    expect(c.current.z).toBe(6);
+    expect(c.groundPointAt(0, 0)).not.toBeNull();
+
+    const yaw = c.target.yaw;
+    c.lookThirdPerson(0.35, -0.08);
+    expect(c.target.yaw).not.toBeCloseTo(yaw, 5);
+    expect(c.targetPitch.value).toBeCloseTo(0.26, 6);
+    c.zoomAt(1.3, 0, 0);
+    expect(c.thirdPersonDistance).toBeLessThan(7.5);
+    c.exitCharacterView();
+    expect(c.mode).toBe('isometric');
+  });
 });

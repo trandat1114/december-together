@@ -1559,7 +1559,7 @@ export class FirstSnowScene {
     S.hub = [px, pz];
     S.tree = [px, pz];
     this.treeWithGifts(px, pz, 0.9, 0.6, { lightRadius: 2.6, lightIntensity: 1.1 }, 1.4, 1.2, 4, 31);
-    const stalls: [number, number][] = [[-3.2, -3.0], [3.1, -2.7], [-3.2, 2.8]];
+    const stalls: [number, number][] = [[-4.0, -3.5], [4.0, -3.0], [-4.0, 3.8]];
     stalls.forEach(([dx, dz], i) => {
       const x = px + dx;
       const z = pz + dz;
@@ -2879,6 +2879,8 @@ export class FirstSnowScene {
       },
       lit: (id, x, z, rot, scale, light, keepout) => !!this.placeWithSockets(id, x, z, rot, scale, light, keepout),
       cover: (id, x, z, rot, scale, sway = 0) => {
+        // Ground tufts are decorative, but a tuft should not visibly grow through a planted bush/tree base.
+        if (/^(grass|fern|hellebore|heather|poinsettia)_/.test(id) && this.treeSpots.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 0.58)) return;
         const m = this.meshIds.get(id);
         if (m !== undefined) this.spawn(m, x, this.walkHeight(x, z), z, rot, scale, sway, (x * 3.7 + z * 1.3) % 1);
       },
@@ -3078,7 +3080,7 @@ export class FirstSnowScene {
       fz /= l;
       const along = (x - d.x) * fx + (z - d.z) * fz;
       const across = Math.abs(-(x - d.x) * fz + (z - d.z) * fx);
-      if (along > -0.4 && along < 2.8 && across < 0.9) return true;
+      if (along > -0.4 && along < 3.2 && across < 1.2) return true;
     }
     return false;
   }
@@ -3197,8 +3199,23 @@ export class FirstSnowScene {
     this.keepouts.push({ x, z, r: Math.max(half, (front + back) / 2) + 0.3 });
     const door = mesh.sockets.find((s) => s.name.includes('door') || s.name.includes('shop'));
     const [dx, dz] = rotate(door ? door.position[0] * scale : 0, front + 0.35, rot);
+    const doorX = x + dx;
+    const doorZ = z + dz;
+    // A tree or small prop may have been dressed before a later house lot was found. Keep the doorstep clear in both
+    // construction orders so the final decoration audit cannot leave a trunk in the player's approach lane.
+    if (this.colliders.some((c) => Math.hypot(c.x - doorX, c.z - doorZ) < c.r + 0.75)) return false;
+    const doorLength = Math.hypot(doorX - x, doorZ - z) || 1;
+    const doorFx = (doorX - x) / doorLength;
+    const doorFz = (doorZ - z) / doorLength;
+    const treeInDoorLane = this.treeSpots.some(([tx, tz, treeId, treeScale]) => {
+      const reach = Math.max(0.35, this.reach(treeId, treeScale) * 0.55);
+      const along = (tx - doorX) * doorFx + (tz - doorZ) * doorFz;
+      const across = Math.abs(-(tx - doorX) * doorFz + (tz - doorZ) * doorFx);
+      return along > -0.3 - reach && along < 2.8 + reach && across < 0.9 + reach;
+    });
+    if (treeInDoorLane) return false;
     this.doors.push({ id: `${this.isl.id}:${id}:${this.doors.length}`, x: x + dx, z: z + dz, island: this.isl.id, face: [x, z] });
-    this.houses.push({ ...walls, id, island: this.isl.id, door: [x + dx, z + dz], doorX: door ? door.position[0] * scale : 0 });
+    this.houses.push({ ...walls, id, island: this.isl.id, door: [doorX, doorZ], doorX: door ? door.position[0] * scale : 0 });
     const [fx, fz] = rotate(0, 1, rot);
     for (let k = firstChimney; k < this.chimneys.length; k++) {
       this.rooftops.push({ x, z, roofY: top, chimney: this.chimneys[k]!, front: [fx, fz], door: [x + dx, z + dz], doorY: this.walkHeight(x + dx, z + dz) });

@@ -35,11 +35,11 @@ type Role = 'building' | 'prop' | 'gift' | 'tree' | 'bush' | 'cover' | 'rock' | 
 
 /** Audit role per mesh label (asset id or procedural mesh label); first matching pattern wins. */
 const ROLES: [RegExp, Role][] = [
-    [/^(clouds|terrain-|ice-|cliffs-|paths-|bridges$|roads$|ferry-docks$|rail-track|rail-crossings|island-line-|line-station-|character-focus-ring$)/, 'flat'],
+  [/^(clouds|terrain-|ice-|cliffs-|paths-|bridges$|roads$|rail-track|rail-crossings|island-line-|line-station-|character-focus-ring$)/, 'flat'],
   [/^interior-/, 'flat'],
   [/^(traffic-signals|plaza|picnic-|snow-angel|stones-|field-|farm-plot-|eco-mountain|rail-mountain|tropical-string-lights)/, 'flat'],
   [/^(mall-forecourt|mall-parking|mall-apron|mall-light-tunnel)$/, 'zone'],
-    [/^(villager_|ferry-boat$|santa_|sleigh_|sparkle_|pigeon_|bicycle_|snowball_|cup_|train|reindeer_|deer_|fox_|rabbit_|bus_a)/, 'dynamic'],
+  [/^(villager_|santa_|sleigh_|sparkle_|pigeon_|bicycle_|snowball_|cup_|train|reindeer_|deer_|fox_|rabbit_|bus_a)/, 'dynamic'],
   [/^(swingseat_|carouselhorse_|turtle|ferris-cabin|ferris-wheel|balloon-|leaf|rein-|ladder-|barrier-|crossing-lamp|signal-lens)/, 'dynamic'],
   [/^gift_/, 'gift'],
   [/^(pine|fir|spruce|birch|poplar|roundtree|palm|herotree)_/, 'tree'],

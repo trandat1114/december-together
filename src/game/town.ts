@@ -514,10 +514,25 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
     const fl = Math.hypot(fx, fz) || 1;
     fx /= fl;
     fz /= fl;
-    const ax = d.x + fx * 0.75;
-    const az = d.z + fz * 0.75;
-    const x = scene.walkable(ax, az) && allowed(ax, az) ? ax : d.x;
-    const z = scene.walkable(ax, az) && allowed(ax, az) ? az : d.z;
+    // A threshold can sit inside the building footprint, especially on the resized farm. Search a short fan in
+    // front of it for the first legal ground point so the door node lands on the aisle rather than becoming a
+    // singleton. The small lateral offsets handle door sockets that are slightly off the authored centre line.
+    let x = d.x;
+    let z = d.z;
+    const laterals = [0, -0.45, 0.45];
+    const px = -fz;
+    const pz = fx;
+    for (let step = 0.5; step <= 6 && x === d.x && z === d.z; step += 0.25) {
+      for (const lateral of laterals) {
+        const ax = d.x + fx * step + px * lateral;
+        const az = d.z + fz * step + pz * lateral;
+        if (allowed(ax, az) && scene.walkable(ax, az)) {
+          x = ax;
+          z = az;
+          break;
+        }
+      }
+    }
     const id = add(`door_${d.id}`, x, z, { dwell: [2, 5] }, `door_${d.id}`);
     link(id, nearestClear(x, z, (m) => m.id.startsWith('w_') || m.id.startsWith('ring'), 8));
   }

@@ -1180,10 +1180,11 @@ export class Hud implements OverlayContributor {
       addText('December Together', PAGE_MARGIN, 48, 'title', 24, PALETTE.ink);
       addText('The First Snow', PAGE_MARGIN + 2, 70, 'body', 15, PALETTE.quiet);
       if (width >= 620) {
-        const viewHint = { x: width - 244, y: 24, w: 220, h: 54 };
+        const viewHint = { x: width - 244, y: 24, w: 220, h: 64 };
         addRect(viewHint, alpha(PALETTE.nightDeep, 0.78), alpha(PALETTE.brass, 0.55), 14, 1, 6, 0.1);
         addText('Góc nhìn', viewHint.x + 14, viewHint.y + 21, 'body', 13, PALETTE.candle);
-        addText('Q / E · 8 hướng · R về đầu', viewHint.x + 14, viewHint.y + 42, 'body', 12, PALETTE.quiet);
+        addText('Q / E · 8 hướng · R về đầu', viewHint.x + 14, viewHint.y + 41, 'body', 12, PALETTE.quiet);
+        addText('V hoặc 1 / 2 / 3 · đổi camera', viewHint.x + 14, viewHint.y + 57, 'body', 11, PALETTE.quiet);
       }
 
       if (this.eggTotal > 0) {

@@ -2,7 +2,7 @@ import { createFixedLoop } from './engine/core/loop';
 import { WeatherEffects } from './engine/effects/particles';
 import { GpuUnavailableError, initGpu } from './engine/gpu/device';
 import { CameraControls } from './engine/input/cameraControls';
-import { IsoCamera, ISO_ELEVATION, type CameraBounds } from './engine/renderer/camera';
+import { IsoCamera, ISO_ELEVATION, type CameraBounds, type CameraMode } from './engine/renderer/camera';
 import { Renderer } from './engine/renderer/renderer';
 import { GpuTimer, Profiler } from './engine/profiler';
 import { AmbientDrift } from './game/ambientDrift';
@@ -195,7 +195,16 @@ async function boot(onLost: LostHandler): Promise<void> {
   const clearCharacterFocus = (): void => {
     followedCharacter = null;
     scene.setCharacterFocus(null);
-    camera.exitFirstPerson();
+    camera.exitCharacterView();
+  };
+  const focusCharacter = (mode: Exclude<CameraMode, 'isometric'>, character: Entity): void => {
+    const i = entityIndex(character);
+    const x = scene.c.Transform.x[i]!;
+    const z = scene.c.Transform.z[i]!;
+    const rot = scene.c.Transform.rotY[i]!;
+    if (mode === 'third-person') camera.enterThirdPerson(x, z, rot);
+    else camera.enterFirstPerson(x, z, rot);
+    camera.clampTarget();
   };
   let savedVillageCamera: { x: number; z: number; zoom: number; yaw: number; bounds: CameraBounds; minZoom: number; maxZoom: number } | null = null;
   let savedActivityCamera: { x: number; z: number; zoom: number; yaw: number; bounds: CameraBounds; minZoom: number; maxZoom: number } | null = null;
@@ -297,15 +306,15 @@ async function boot(onLost: LostHandler): Promise<void> {
     if (character) {
       followedCharacter = character;
       scene.setCharacterFocus(character);
-      const i = entityIndex(character);
-      camera.enterFirstPerson(scene.c.Transform.x[i]!, scene.c.Transform.z[i]!, scene.c.Transform.rotY[i]!);
-      camera.clampTarget();
+      // Preserve the established click-to-first-person entry; V or 2 switches to the chase camera.
+      focusCharacter('first-person', character);
       return;
     }
     const house = scene.houseAt(point[0], point[2]);
     const activityPlace = scene.activityAt(point[0], point[2]);
     const location = house ?? activityPlace;
     if (location) {
+      clearCharacterFocus();
       hud.setHousePrompt({ id: location.id, island: location.island, x: location.x, z: location.z, key: interiorHouseKey(location) });
       return;
     }
@@ -316,10 +325,22 @@ async function boot(onLost: LostHandler): Promise<void> {
   const drift = new AmbientDrift(camera);
   controls.onInteract = () => {
     drift.interact();
-    // In first-person, WASD and mouse-look are the free-roam controls. They must not cancel the selected hero.
-    if (!camera.isFirstPerson) clearCharacterFocus();
+    // In a character camera, pointer/keyboard input changes the view without dropping the selected hero.
+    if (!camera.isCharacterView) clearCharacterFocus();
   };
   controls.onExitFirstPerson = () => clearCharacterFocus();
+  controls.onCycleCamera = () => {
+    if (!followedCharacter || !life || !scene.world.isAlive(followedCharacter)) return;
+    focusCharacter(camera.isFirstPerson ? 'third-person' : 'first-person', followedCharacter);
+  };
+  controls.onSetCameraMode = (mode) => {
+    if (mode === 'isometric') {
+      clearCharacterFocus();
+      return;
+    }
+    if (!followedCharacter || !life || !scene.world.isAlive(followedCharacter)) return;
+    focusCharacter(mode, followedCharacter);
+  };
 
   const resize = (): void => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -355,11 +376,13 @@ async function boot(onLost: LostHandler): Promise<void> {
     update(_dt, simTime) {
       time = timeBase + simTime;
       scene.update(time, hud.reducedMotion);
-      if (followedCharacter && !camera.isFirstPerson && life && scene.world.isAlive(followedCharacter)) {
-        const i = entityIndex(followedCharacter);
-        camera.target.x = scene.c.Transform.x[i]!;
-        camera.target.z = scene.c.Transform.z[i]!;
-        camera.clampTarget();
+      if (followedCharacter && life && scene.world.isAlive(followedCharacter)) {
+        if (!camera.isFirstPerson) {
+          const i = entityIndex(followedCharacter);
+          camera.target.x = scene.c.Transform.x[i]!;
+          camera.target.z = scene.c.Transform.z[i]!;
+          camera.clampTarget();
+        }
       } else if (followedCharacter) {
         clearCharacterFocus();
       }
@@ -400,14 +423,14 @@ async function boot(onLost: LostHandler): Promise<void> {
       weather.extent[0] = weather.extent[2] = 15 * wide;
       // Keep simulation global, but only submit nearby instances to WebGPU. The margin covers house/prop extents and
       // prevents a hard pop at the orthographic edge; world-scale meshes opt out through the always-visible flag.
-      const viewRadius = camera.isFirstPerson ? 58 : Math.hypot(camera.halfHeight * camera.aspect, camera.halfHeight / Math.sin(ISO_ELEVATION)) + 14;
+      const viewRadius = camera.isCharacterView ? 58 : Math.hypot(camera.halfHeight * camera.aspect, camera.halfHeight / Math.sin(ISO_ELEVATION)) + 14;
       scene.extract(camera.current.x, camera.current.z, alpha, hud.interiorOpen ? Number.POSITIVE_INFINITY : viewRadius, hud.interiorOpen);
       // name tags above every villager and Santa, projected after the camera moved this frame
       if (life && !hud.interiorOpen) updateNameTags(life.tags, scene.c, camera, canvas.clientWidth, canvas.clientHeight, hud.worldLabels, labelPool);
       hud.update(frameDt);
       // shadow map follows the view: tighter fit (sharper shadows) when zoomed in, texel-snapped in the renderer
       renderer.shadowCenter = [camera.current.x, 0, camera.current.z];
-      renderer.shadowRadius = hud.interiorOpen ? 9 : camera.isFirstPerson ? 24 : Math.min(46, Math.max(8, 10.5 / camera.current.zoom + 3));
+      renderer.shadowRadius = hud.interiorOpen ? 9 : camera.isCharacterView ? 24 : Math.min(46, Math.max(8, 10.5 / camera.current.zoom + 3));
       renderer.setCompositeTime(renderTime);
       renderer.render(camera, renderTime);
       if (frameDt > 0) profiler.recordFrame(frameDt * 1000, renderer.lastEncodeMs);

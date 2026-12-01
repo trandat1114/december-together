@@ -21,6 +21,8 @@ export interface CameraBounds {
   maxZ: number;
 }
 
+export type CameraMode = 'isometric' | 'third-person' | 'first-person';
+
 export class IsoCamera {
   /** World units visible vertically at zoom 1. */
   baseHeight = 15;
@@ -28,9 +30,12 @@ export class IsoCamera {
   maxZoom = 2.5;
   focusY = 0.8;
   /** Camera presentation mode. The village remains isometric until a main hero is selected. */
-  mode: 'isometric' | 'first-person' = 'isometric';
+  mode: CameraMode = 'isometric';
   firstPersonEyeY = 1.45;
   firstPersonFov = (68 * Math.PI) / 180;
+  thirdPersonTargetY = 1.1;
+  thirdPersonDistance = 7.5;
+  thirdPersonFov = (62 * Math.PI) / 180;
   private readonly near = 0.08;
   private readonly far = 420;
   readonly targetPitch = { value: 0.1 };
@@ -63,6 +68,14 @@ export class IsoCamera {
     return this.mode === 'first-person';
   }
 
+  get isThirdPerson(): boolean {
+    return this.mode === 'third-person';
+  }
+
+  get isCharacterView(): boolean {
+    return this.isFirstPerson || this.isThirdPerson;
+  }
+
   setViewport(width: number, height: number): void {
     this.aspect = width / Math.max(1, height);
   }
@@ -87,6 +100,11 @@ export class IsoCamera {
       const target: Vec3 = [eye[0] + this.forward[0] * 10, eye[1] + this.forward[1] * 10, eye[2] + this.forward[2] * 10];
       lookAt(this.view, eye, target, [0, 1, 0]);
       perspective(this.proj, this.firstPersonFov, this.aspect, this.near, this.far);
+    } else if (this.isThirdPerson) {
+      const target: Vec3 = [this.current.x, this.thirdPersonTargetY, this.current.z];
+      const eye: Vec3 = [target[0] - this.forward[0] * this.thirdPersonDistance, target[1] - this.forward[1] * this.thirdPersonDistance, target[2] - this.forward[2] * this.thirdPersonDistance];
+      lookAt(this.view, eye, target, [0, 1, 0]);
+      perspective(this.proj, this.thirdPersonFov, this.aspect, this.near, this.far);
     } else {
       const dist = 200;
       const t: Vec3 = [this.current.x, this.focusY, this.current.z];
@@ -114,9 +132,30 @@ export class IsoCamera {
     this.rebuild();
   }
 
+  /** Enter a chase camera behind the selected character, keeping the character at the centre of the view. */
+  enterThirdPerson(x: number, z: number, characterRotY?: number): void {
+    this.mode = 'third-person';
+    this.target.x = x;
+    this.target.z = z;
+    if (characterRotY !== undefined && Number.isFinite(characterRotY)) this.target.yaw = wrapAngle(characterRotY + Math.PI);
+    this.target.zoom = clamp(Math.max(this.target.zoom, 1.05), 0.75, 1.8);
+    this.targetPitch.value = 0.34;
+    this.current.x = x;
+    this.current.z = z;
+    this.current.yaw = this.target.yaw;
+    this.current.zoom = this.target.zoom;
+    this.currentPitch.value = this.targetPitch.value;
+    this.rebuild();
+  }
+
   /** Return to the normal isometric village view at the current ground position. */
   exitFirstPerson(): void {
-    if (!this.isFirstPerson) return;
+    this.exitCharacterView();
+  }
+
+  /** Return to the normal isometric village view from either character camera. */
+  exitCharacterView(): void {
+    if (!this.isCharacterView) return;
     this.mode = 'isometric';
     this.targetPitch.value = 0.1;
     this.currentPitch.value = 0.1;
@@ -143,6 +182,13 @@ export class IsoCamera {
     if (!this.isFirstPerson) return;
     this.target.yaw = wrapAngle(this.target.yaw + deltaYaw);
     this.targetPitch.value = clamp(this.targetPitch.value + deltaPitch, -0.9, 1.05);
+  }
+
+  /** Orbit the third-person camera while keeping the selected character in focus. */
+  lookThirdPerson(deltaYaw: number, deltaPitch: number): void {
+    if (!this.isThirdPerson) return;
+    this.target.yaw = wrapAngle(this.target.yaw + deltaYaw);
+    this.targetPitch.value = clamp(this.targetPitch.value + deltaPitch, 0.05, 0.95);
   }
 
   /** Add a free camera rotation. The target is normalized so long drags never accumulate unbounded angles. */
@@ -191,6 +237,13 @@ export class IsoCamera {
 
   /** Multiply zoom, keeping the ground point under (ndcX, ndcY) fixed. */
   zoomAt(factor: number, ndcX: number, ndcY: number): void {
+    if (this.isThirdPerson) {
+      if (!Number.isFinite(factor) || factor <= 0) return;
+      const oldZoom = this.target.zoom;
+      this.target.zoom = clamp(oldZoom * factor, 0.75, 1.8);
+      this.thirdPersonDistance = clamp(this.thirdPersonDistance * oldZoom / this.target.zoom, 3.8, 12);
+      return;
+    }
     const before = this.groundPointAt(ndcX, ndcY, true);
     const centre = this.groundPointAt(0, 0, true);
     const z0 = this.target.zoom;
@@ -238,7 +291,7 @@ export class IsoCamera {
     const oz = m[2]! * ndcX + m[6]! * ndcY + m[14]!;
     const ow = m[3]! * ndcX + m[7]! * ndcY + m[15]!;
     const o: Vec3 = [ox / ow, oy / ow, oz / ow];
-    if (this.isFirstPerson) {
+    if (this.isFirstPerson || this.isThirdPerson) {
       const nx = m[0]! * ndcX + m[4]! * ndcY + m[12]!;
       const ny = m[1]! * ndcX + m[5]! * ndcY + m[13]!;
       const nz = m[2]! * ndcX + m[6]! * ndcY + m[14]!;
@@ -263,7 +316,7 @@ export class IsoCamera {
   }
 
   private updateBasis(yaw: number): void {
-    if (this.isFirstPerson) {
+    if (this.isFirstPerson || this.isThirdPerson) {
       const pitch = this.currentPitch.value;
       const cp = Math.cos(pitch);
       this.forward[0] = -cp * Math.sin(yaw);
