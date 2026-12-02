@@ -286,13 +286,23 @@ export class TrafficSignals {
       const s = this.states[i]!;
       s.timer += dt;
       const wants = (phase: number): boolean => c.phases[phase]!.some((a) => demand[a]! > 0);
+      const committed = c.phases[s.phase]!.some((a) => demand[a]! >= 2);
+      const committedPhase = c.phases.findIndex((phase) => phase.some((a) => demand[a]! >= 2));
+      if (s.stage === 0 && committedPhase >= 0 && committedPhase !== s.phase) {
+        // A vehicle already inside the preceding box must clear the junction even if the controller changed phase
+        // between frames. Give its downstream approach the green immediately; ordinary approaches still use the
+        // normal amber/all-red cycle below.
+        s.phase = committedPhase;
+        s.timer = 0;
+        return;
+      }
       if (s.stage === 0) {
         if (s.phase === 0) {
           // the main road rests on green until a side road has demand; then it changes after its minimum, at once
           // when nobody is coming on the main road, or at its maximum
           const side = c.phases.some((_, k) => k > 0 && wants(k));
-          if (side && s.timer >= T.mainMin && (!wants(0) || s.timer >= T.mainMax)) this.go(s, 1);
-        } else if (s.timer >= T.sideMax || (s.timer >= T.sideMin && !wants(s.phase))) this.go(s, 1);
+          if (!committed && side && s.timer >= T.mainMin && (!wants(0) || s.timer >= T.mainMax)) this.go(s, 1);
+        } else if (!committed && (s.timer >= T.sideMax || (s.timer >= T.sideMin && !wants(s.phase)))) this.go(s, 1);
       } else if (s.stage === 1) {
         if (s.timer >= T.amber) this.go(s, 2);
       } else if (s.timer >= T.allRed) {

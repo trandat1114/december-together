@@ -982,14 +982,25 @@ export class FirstSnowScene {
   walkable(x: number, z: number): boolean {
     if (NET.onRoad(x, z) || NET.onJunctionAsphalt(x, z)) return false;
     if (!NET.paved(x, z) && !this.islandAt(x, z, 0.7)) return false;
-    // props people walk round: tree trunks, lamps, stalls, the fire, snowmen, fences, bench backs, houses…
+    return this.clearStaticCollision(x, z, 0);
+  }
+
+  /** Player surface: keeps the same static props out of the hero's path, while allowing roads and bridge decks. */
+  playerWalkable(x: number, z: number): boolean {
+    if (!this.walkable(x, z) && !NET.onRoad(x, z) && !NET.onJunctionAsphalt(x, z) && !this.onSpan(x, z, 0.2)) return false;
+    return this.clearStaticCollision(x, z, 0.28);
+  }
+
+  /** Props people and the player walk round: tree trunks, lamps, stalls, fences, bench backs, houses… */
+  private clearStaticCollision(x: number, z: number, margin: number): boolean {
     const cell = this.colliderGrid.get(gridKey(Math.floor(x / COLLIDER_CELL), Math.floor(z / COLLIDER_CELL)));
     if (cell) {
       for (const k of cell) {
         if (k >= 0) {
           const c = this.colliders[k]!;
-          if ((x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) < c.r * c.r) return false;
-        } else if (inBox(this.footprints[-k - 1]!, x, z, 0)) return false;
+          const reach = c.r + margin;
+          if ((x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) < reach * reach) return false;
+        } else if (inBox(this.footprints[-k - 1]!, x, z, margin)) return false;
       }
     }
     return true;

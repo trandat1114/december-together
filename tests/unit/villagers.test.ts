@@ -44,6 +44,25 @@ describe('Villagers DT-17a', () => {
     }
   });
 
+  it('moves only the selected hero from third-person camera-relative input', () => {
+    const cast = people(2);
+    cast[0] = { ...cast[0]!, hero: true };
+    const { villagers, components } = make(cast);
+    const before = position(villagers, components, 0);
+    const otherBefore = position(villagers, components, 1);
+    villagers.setPlayerControl(villagers.entities[0]!);
+    for (let step = 0; step < 60; step += 1) {
+      villagers.movePlayer(1, 0, Math.PI, dt);
+      villagers.update(dt, step * dt, false);
+    }
+    const after = position(villagers, components, 0);
+    expect(after[2] - before[2]).toBeCloseTo(3.2, 2);
+    expect(after[0]).toBeCloseTo(before[0], 5);
+    expect(after[3]).toBeCloseTo(0, 5);
+    const otherAfter = position(villagers, components, 1);
+    expect(Math.hypot(otherAfter[0] - otherBefore[0], otherAfter[2] - otherBefore[2])).toBeGreaterThan(0);
+  });
+
   it('blends pose modes and derives stride from displacement', () => {
     const { villagers, components } = make(people(8)); const previousMode = new Int32Array(8); const previousValue = new Float32Array(8); const previousX = new Float32Array(8); const previousZ = new Float32Array(8);
     for (let i = 0; i < 8; i += 1) { previousMode[i] = villagers.debug(i).mode; previousValue[i] = villagers.debug(i).value; const p = position(villagers, components, i); previousX[i] = p[0]; previousZ[i] = p[2]; }

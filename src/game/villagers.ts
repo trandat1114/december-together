@@ -28,6 +28,8 @@ export interface Town {
   pond: { cx: number; cz: number; rx: number; rz: number };
   shops: ShopSpot[];
   walkable?: (x: number, z: number) => boolean;
+  /** A wider controller surface for the selected hero; roads and bridges may be valid here. */
+  playerWalkable?: (x: number, z: number) => boolean;
   crossing?: (a: string, b: string) => boolean;
   blocked?: (x: number, z: number) => boolean;
   swings?: SwingSeat[];
@@ -87,7 +89,7 @@ function activityName(activity: number): string {
 
 function defaultTown(town: Town): Town {
   const graph = town.graph ?? { nodes: [], edges: [] }; const first = graph.nodes[0]; const p: [number, number] = first ? [first.x, first.z] : [0, 0];
-  return { graph, nodeFor: town.nodeFor ?? {}, seats: town.seats ?? [], stall: town.stall ?? { queue: [p], face: [p[0], p[1] + 1], vendor: p }, fire: town.fire ?? { x: p[0], z: p[1], radius: 1 }, carol: town.carol ?? { x: p[0], z: p[1], face: [p[0], p[1] + 1], spacing: 0.7 }, snowball: town.snowball ?? { teamA: p, teamB: p }, pond: town.pond ?? { cx: p[0], cz: p[1], rx: 1, rz: 1 }, shops: town.shops ?? [], walkable: town.walkable, crossing: town.crossing, blocked: town.blocked, swings: town.swings, duel: town.duel, shovel: town.shovel, doors: town.doors, angels: town.angels, feedSeats: town.feedSeats, snowmen: town.snowmen, slides: town.slides, carousel: town.carousel };
+  return { graph, nodeFor: town.nodeFor ?? {}, seats: town.seats ?? [], stall: town.stall ?? { queue: [p], face: [p[0], p[1] + 1], vendor: p }, fire: town.fire ?? { x: p[0], z: p[1], radius: 1 }, carol: town.carol ?? { x: p[0], z: p[1], face: [p[0], p[1] + 1], spacing: 0.7 }, snowball: town.snowball ?? { teamA: p, teamB: p }, pond: town.pond ?? { cx: p[0], cz: p[1], rx: 1, rz: 1 }, shops: town.shops ?? [], walkable: town.walkable, playerWalkable: town.playerWalkable, crossing: town.crossing, blocked: town.blocked, swings: town.swings, duel: town.duel, shovel: town.shovel, doors: town.doors, angels: town.angels, feedSeats: town.feedSeats, snowmen: town.snowmen, slides: town.slides, carousel: town.carousel };
 }
 function fallbackRole(person: Person, cast: VillageCast): Role { if (cast.vendor === person) return 'vendor'; if (cast.carolers?.includes(person)) return 'caroler'; if (cast.snowballKids?.includes(person)) return 'kid'; if (cast.skaters?.includes(person)) return 'skater'; return person.role ?? (person.kind === 'child' ? 'kid' : 'stroller') }
 function collectPeople(cast: VillageCast): Person[] { if (cast.people && cast.people.length > 0) return cast.people.slice(); const result: Person[] = []; const append = (pool: Person[] | undefined): void => { if (pool) for (const person of pool) result.push(person) }; append(cast.wanderers); append(cast.carolers); append(cast.snowballKids); append(cast.skaters); if (cast.vendor) result.push(cast.vendor); return result }
@@ -100,6 +102,8 @@ export class Villagers {
   private readonly scale: Float32Array; private readonly appearanceTint: Uint32Array; private readonly baseSpeed: Float32Array; private readonly vx: Float32Array; private readonly vz: Float32Array; private readonly desiredVX: Float32Array; private readonly desiredVZ: Float32Array; private readonly frameX: Float64Array; private readonly frameZ: Float64Array; private readonly frameRot: Float32Array; private readonly goalBest: Float32Array; private readonly escaping: Uint8Array; private readonly ghost: Float32Array; private readonly blockedTime: Float32Array; private readonly rideStage: Int8Array; private readonly rideTime: Float32Array; private readonly rideY: Float32Array; private readonly rideFromX: Float32Array; private readonly rideFromZ: Float32Array; private readonly slideOwner: Int32Array; private readonly horseOwner: Int32Array; private readonly seatScratch = new Float32Array(4); private readonly goalAnchorZ: Float32Array; private readonly buildSlot: Int32Array; private readonly buildCheer: Float32Array; private readonly goalStuck: Float32Array; private readonly crossWait: Float32Array; private readonly lastX: Float32Array; private readonly lastZ: Float32Array; private readonly targetX: Float32Array; private readonly targetZ: Float32Array; private readonly targetNode: Int32Array; private readonly currentNode: Int32Array; private readonly routeCursor: Int32Array; private readonly routeLength: Int32Array; private readonly routes: Int32Array; private readonly routeScratch: Int32Array; private readonly pathScratch: PathScratch; private readonly nodeIndex = new Map<string, number>(); private readonly seatNodes: Int32Array; private readonly shopNodes: Int32Array; private readonly crossingStarted: Uint8Array;
   private readonly activity: Uint8Array; private readonly activityState: Uint8Array; private readonly activityElapsed: Float32Array; private readonly activityDuration: Float32Array; private readonly activitySpot: Int32Array; private readonly activityExit: Uint8Array; private readonly lastActivity: Int8Array; private readonly lastSpot: Int32Array; private readonly repeatCount: Uint8Array; private readonly seenActivities: Uint32Array;
   private readonly energy: Float32Array; private readonly warmth: Float32Array; private readonly thirst: Float32Array; private readonly social: Float32Array; private readonly fun: Float32Array; private readonly curiosity: Float32Array; private readonly personality: Float32Array; private readonly chatty: Float32Array; private readonly playful: Float32Array; private readonly friend: Int32Array;
+  /** Index of the one hero currently driven by the player; NPCs keep the normal needs-driven loop. */
+  private playerIndex = -1;
   private readonly seatOwner: Int32Array; private readonly seatSlot: Int32Array; private readonly swingOwner: Int32Array; private readonly swingSlot: Int32Array; private readonly doorOwner: Int32Array; private readonly doorSlot: Int32Array; private readonly angelOwner: Int32Array; private readonly angelSlot: Int32Array; private readonly queueOwner: Int32Array; private readonly queueSlot: Int32Array;
   private readonly shovelLine: Int32Array; private readonly shovelPoint: Int32Array; private readonly cocoaStage: Uint8Array; private readonly feedStage: Uint8Array; private readonly angelStage: Uint8Array; private readonly swingStage: Uint8Array; private readonly swingAlpha: Float32Array; private readonly doorHidden: Float32Array; private readonly cups: Array<Entity | null>;
   private readonly throwStage: Uint8Array; private readonly throwTimer: Float32Array; private readonly throwTarget: Int32Array; private readonly throwReleased: Uint8Array; private readonly projectiles: Entity[]; private readonly projectileActive: Uint8Array; private readonly projectileAge: Float32Array; private readonly projectileDuration: Float32Array; private readonly projectileSX: Float32Array; private readonly projectileSY: Float32Array; private readonly projectileSZ: Float32Array; private readonly projectileTX: Float32Array; private readonly projectileTY: Float32Array; private readonly projectileTZ: Float32Array;
@@ -127,6 +131,107 @@ export class Villagers {
 
   private worldTime = 0;
   update(dt: number, time: number, reducedMotion: boolean): void { if (!(dt > 0) || !Number.isFinite(dt)) return; this.worldTime = Number.isFinite(time) ? Math.max(0, time) : this.worldTime + dt; this.refreshNeighbours(dt); const steps = Math.max(1, Math.min(8, Math.ceil(dt / (1 / 60)))); const stepDt = dt / steps; for (let step = 0; step < steps; step += 1) this.step(stepDt, reducedMotion); }
+
+  /** Assign the single selected hero to the player controller; all other people remain autonomous. */
+  setPlayerControl(entity: Entity | null): void {
+    let next = -1;
+    if (entity !== null) {
+      const index = entityIndex(entity);
+      for (let i = 0; i < this.count; i += 1) if (this.entityIndices[i] === index && this.people[i]?.hero) { next = i; break; }
+    }
+    if (next === this.playerIndex) return;
+    if (this.playerIndex >= 0) this.resetAfterPlayerControl(this.playerIndex);
+    this.playerIndex = next;
+    if (next < 0) return;
+
+    const i = next;
+    this.releaseResources(i);
+    this.activity[i] = Activity.WANDER;
+    this.activityState[i] = ActivityState.ACTIVE;
+    this.activityElapsed[i] = 0;
+    this.activityDuration[i] = 0;
+    this.activityExit[i] = 0;
+    this.targetNode[i] = -1;
+    this.routeCursor[i] = 0;
+    this.routeLength[i] = 0;
+    this.crossingStarted[i] = 0;
+    this.vx[i] = 0;
+    this.vz[i] = 0;
+    this.desiredVX[i] = 0;
+    this.desiredVZ[i] = 0;
+    this.smoothPending[i] = 0;
+    this.ghost[i] = 0;
+    this.blockedTime[i] = 0;
+    this.lastX[i] = this.x(i);
+    this.lastZ[i] = this.z(i);
+    this.requestPose(i, RIG.WALK, 0, 1);
+  }
+
+  /** Move the selected hero relative to the third-person camera, with axis sliding at static obstacles. */
+  movePlayer(forward: number, strafe: number, cameraYaw: number, dt: number): void {
+    const i = this.playerIndex;
+    if (i < 0 || !(dt > 0) || !Number.isFinite(dt) || !Number.isFinite(cameraYaw)) return;
+    const inputLength = Math.hypot(forward, strafe);
+    const index = entityIndex(this.entityList[i]!);
+    this.desiredVX[i] = 0;
+    this.desiredVZ[i] = 0;
+    this.vx[i] = 0;
+    this.vz[i] = 0;
+    this.requestPose(i, RIG.WALK, 0, 1);
+    if (inputLength <= EPSILON) return;
+
+    const inputScale = Math.min(1, 1 / inputLength);
+    const fx = -Math.sin(cameraYaw);
+    const fz = -Math.cos(cameraYaw);
+    const rx = Math.cos(cameraYaw);
+    const rz = -Math.sin(cameraYaw);
+    const speed = 3.2;
+    const vx = (fx * forward + rx * strafe) * inputScale * speed;
+    const vz = (fz * forward + rz * strafe) * inputScale * speed;
+    const x = this.c.Transform.x[index]!;
+    const z = this.c.Transform.z[index]!;
+    const candidateX = x + vx * dt;
+    const candidateZ = z + vz * dt;
+    const canStand = this.town.playerWalkable ?? this.town.walkable;
+    let nextX = x;
+    let nextZ = z;
+    if (!canStand || canStand(candidateX, candidateZ)) {
+      nextX = candidateX;
+      nextZ = candidateZ;
+    } else {
+      if (canStand(candidateX, z)) nextX = candidateX;
+      if (canStand(nextX, candidateZ)) nextZ = candidateZ;
+    }
+    this.c.Transform.x[index] = nextX;
+    this.c.Transform.z[index] = nextZ;
+    this.c.Transform.y[index] = finite(this.ground(nextX, nextZ), this.c.Transform.y[index] ?? 0);
+    const actualVX = (nextX - x) / dt;
+    const actualVZ = (nextZ - z) / dt;
+    this.desiredVX[i] = actualVX;
+    this.desiredVZ[i] = actualVZ;
+    this.vx[i] = actualVX;
+    this.vz[i] = actualVZ;
+    if (Math.hypot(actualVX, actualVZ) > EPSILON) this.c.Transform.rotY[index] = heading(actualVX, actualVZ, this.c.Transform.rotY[index]!);
+  }
+
+  private resetAfterPlayerControl(i: number): void {
+    this.releaseResources(i);
+    this.activity[i] = Activity.WANDER;
+    this.activityState[i] = ActivityState.CHOOSE;
+    this.activityElapsed[i] = 0;
+    this.activityDuration[i] = 0;
+    this.activityExit[i] = 0;
+    this.targetNode[i] = -1;
+    this.routeCursor[i] = 0;
+    this.routeLength[i] = 0;
+    this.vx[i] = 0;
+    this.vz[i] = 0;
+    this.desiredVX[i] = 0;
+    this.desiredVZ[i] = 0;
+    this.smoothPending[i] = 0;
+    this.requestPose(i, RIG.WALK, 0, 1);
+  }
+
   positions(out: Float32Array): number { const limit = Math.min(this.count, out.length >> 1); for (let i = 0; i < limit; i += 1) { const index = entityIndex(this.entityList[i]!); out[i * 2] = finite(this.c.Transform.x[index]!, 0); out[i * 2 + 1] = finite(this.c.Transform.z[index]!, 0); } return this.count; }
   setTraffic(xz: Float32Array, headingValues: Float32Array, count: number): void { this.trafficXZ = xz; this.trafficHeading = headingValues; this.trafficCount = Math.max(0, Math.min(count | 0, Math.min(xz.length >> 1, headingValues.length))); }
 
@@ -239,7 +344,7 @@ export class Villagers {
   }
   private createProps(): void { for (let i = 0; i < this.count; i += 1) { this.cups[i] = null; if (this.world.aliveCount >= this.world.capacity) continue; const cup = this.world.create(); this.cups[i] = cup; addComponent(this.c.Transform, cup, { x: 0, y: -100, z: 0, rotY: 0, scale: this.scale[i]! }); addComponent(this.c.Renderable, cup, { mesh: this.props.cup, flags: 0, tint: rigTint(1) }); } for (let p = 0; p < this.projectileActive.length; p += 1) { if (this.world.aliveCount >= this.world.capacity) break; const entity = this.world.create(); this.projectiles.push(entity); addComponent(this.c.Transform, entity, { x: 0, y: -100, z: 0, rotY: 0, scale: 1 }); addComponent(this.c.Renderable, entity, { mesh: this.props.snowball, flags: 0, tint: rigTint(1) }); } }
   private prepareSwingSeat(slot: number): void { const swing = this.town.swings?.[slot]; if (!swing || !this.world.isAlive(swing.seat)) return; addComponent(this.c.Sway, swing.seat, { amplitude: rigAmplitude(RIG.SWING, Math.max(0, swing.pivotY - swing.groundY)), frequency: 1, phase: 0 }); addComponent(this.c.Renderable, swing.seat, { tint: rigTint(0) }); }
-  private step(dt: number, reducedMotion: boolean): void { for (let i = 0; i < this.count; i += 1) this.frameRot[i] = this.c.Transform.rotY[this.entityIndices[i]!]!; this.driftNeeds(dt); this.carolPhase = wrap(this.carolPhase + dt * 1.5); for (let i = 0; i < this.count; i += 1) this.updateActivity(i, dt, reducedMotion); for (let i = 0; i < this.count; i += 1) { this.frameX[i] = this.x(i); this.frameZ[i] = this.z(i); this.computeDesired(i, dt); } this.applyPassing(); for (let i = 0; i < this.count; i += 1) if (this.smoothPending[i]) { this.smoothPending[i] = 0; this.smoothVelocity(i, dt); } for (let i = 0; i < this.count; i += 1) this.move(i, dt); for (let i = 0; i < this.count; i += 1) { this.frameX[i] = this.x(i); this.frameZ[i] = this.z(i); } this.applyTinyOverlapCorrection(); for (let i = 0; i < this.count; i += 1) this.finishMotion(i, dt, reducedMotion); for (let i = 0; i < this.count; i += 1) { this.frameX[i] = this.x(i); this.frameZ[i] = this.z(i); } this.limitTurns(dt); this.updateSnowmen(dt); this.updateProjectiles(dt); this.writeSwingSeats(); }
+  private step(dt: number, reducedMotion: boolean): void { for (let i = 0; i < this.count; i += 1) this.frameRot[i] = this.c.Transform.rotY[this.entityIndices[i]!]!; this.driftNeeds(dt); this.carolPhase = wrap(this.carolPhase + dt * 1.5); for (let i = 0; i < this.count; i += 1) if (i !== this.playerIndex) this.updateActivity(i, dt, reducedMotion); for (let i = 0; i < this.count; i += 1) { this.frameX[i] = this.x(i); this.frameZ[i] = this.z(i); if (i !== this.playerIndex) this.computeDesired(i, dt); } this.applyPassing(); for (let i = 0; i < this.count; i += 1) if (this.smoothPending[i]) { this.smoothPending[i] = 0; this.smoothVelocity(i, dt); } for (let i = 0; i < this.count; i += 1) if (i !== this.playerIndex) this.move(i, dt); for (let i = 0; i < this.count; i += 1) { this.frameX[i] = this.x(i); this.frameZ[i] = this.z(i); } this.applyTinyOverlapCorrection(); for (let i = 0; i < this.count; i += 1) this.finishMotion(i, dt, reducedMotion); for (let i = 0; i < this.count; i += 1) { this.frameX[i] = this.x(i); this.frameZ[i] = this.z(i); } this.limitTurns(dt); this.updateSnowmen(dt); this.updateProjectiles(dt); this.writeSwingSeats(); }
   /** One turn budget per step however many systems steered the heading (locomotion, nav face, activity face). */
   private limitTurns(dt: number): void { const max = TURN_RATE * dt; for (let i = 0; i < this.count; i += 1) { if (this.activity[i] === Activity.RIDE && this.rideStage[i] === 1) continue; const index = this.entityIndices[i]!; const before = this.frameRot[i]!; const d = angleDelta(this.c.Transform.rotY[index]! - before); if (Math.abs(d) > max) this.c.Transform.rotY[index] = before + Math.sign(d) * max; } }
   private driftNeeds(dt: number): void { for (let i = 0; i < this.count; i += 1) { const role = this.roles[i]!; this.energy[i] = clamp(this.energy[i]! + (role === 'elder' ? 0.004 : 0.0017) * dt, 0, 1); this.warmth[i] = clamp(this.warmth[i]! + 0.0014 * dt, 0, 1); this.thirst[i] = clamp(this.thirst[i]! + 0.0022 * dt, 0, 1); this.social[i] = clamp(this.social[i]! + 0.0018 * dt, 0, 1); this.fun[i] = clamp(this.fun[i]! + 0.0015 * dt, 0, 1); this.curiosity[i] = clamp(this.curiosity[i]! + 0.0012 * dt, 0, 1); } }
@@ -427,6 +532,10 @@ export class Villagers {
     }
     const ext = this.walkerXZ;
     for (let i = 0; i < n; i += 1) {
+      if (i === this.playerIndex) {
+        this.passWith[i] = -1;
+        continue;
+      }
       const vx = this.desiredVX[i]!;
       const vz = this.desiredVZ[i]!;
       const si = Math.hypot(vx, vz);

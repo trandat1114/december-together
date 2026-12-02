@@ -310,7 +310,11 @@ export class Traffic {
     for (const car of this.cars) {
       const m = this.moves[car.index];
       if (!m || m.signal < 0 || car.box === m.box || m.signal >= out.length) continue;
-      if (car.sigS - car.s - car.hl < 14) out[m.signal] = 1;
+      if (car.sigS - car.s - car.hl < (car.box >= 0 ? 30 : 14)) {
+        // Once a vehicle has entered the preceding box on green, keep that downstream approach green until the
+        // vehicle clears the box. This prevents a phase change from trapping its rear in the junction.
+        out[m.signal] = Math.max(out[m.signal]!, car.box >= 0 ? 2 : 1);
+      }
     }
   }
 
@@ -600,6 +604,62 @@ export class Traffic {
     return hit;
   }
 
+  /** Allow a long-waiting approach to follow a moving holder that is already queued for the next box. */
+  private queuedMergeClear(car: CarState, a: Movement, lead: CarState, b: { nodes: number[]; cum: number[] }): boolean {
+    // Signal stop lines add a second owner; keep their stricter reservation ordering intact. Crossings use the same
+    // movement reservation and still retain their independent rail stop/clear checks below.
+    if (this.signalLines.length > 0) return false;
+    const next = this.moves[lead.index];
+    if (car.boxWait < 4 || lead.v < 0.8 || !next || next.box === a.box) return false;
+    let ia = a.nodes.length - 1;
+    let ib = b.nodes.length - 1;
+    let shared = 0;
+    while (ia >= 0 && ib >= 0 && a.nodes[ia] === b.nodes[ib]) {
+      shared += 1;
+      ia -= 1;
+      ib -= 1;
+    }
+    if (shared < 3) return false;
+    if (ia < 0 || ib < 0) return false;
+    // The reservation exception is only safe once the lead vehicle is physically ahead on the shared lane. Without
+    // this spacing check two approaches could be admitted into the same merge tail before the normal car-following
+    // pass sees the common nodes, which creates an overlap inside the box.
+    const leadOnRoute = this.projectRoute(car, car.s - lead.hl - 0.5, car.s + 24, lead.x, lead.z);
+    if (!leadOnRoute || leadOnRoute[1] > car.hw + lead.hw + 0.25 || leadOnRoute[0] - car.s < car.hl + lead.hl + MIN_GAP + 0.3) return false;
+    // Both routes already share the final lane nodes in the same direction. The physical spacing check above makes
+    // the merge safe even when the approach geometry bends into that lane, which is common at the town's wide boxes.
+    return true;
+  }
+
+  /** Let a long-waiting approach reserve a crossing before a moving holder that reaches that conflict later. */
+  private movingConflictClear(car: CarState, a: Movement, lead: CarState, b: { nodes: number[]; cum: number[] }): boolean {
+    // Signalised approaches keep their stricter phase/reservation ordering; this relief is for unsignalised town
+    // boxes and level-crossing queues, where holding a whole moving path can starve the approach that will arrive first.
+    if (this.signalLines.length > 0 || this.gates.length === 0 || car.boxWait < 8 || lead.v < 0.8) return false;
+    let best: { carTime: number; leadTime: number } | null = null;
+    const reach = car.hl + lead.hl + 0.4;
+    for (let i = 0; i < a.nodes.length; i += 1) {
+      const p = this.graph.node(a.nodes[i]!);
+      const carDistance = a.cum[i]! - car.s;
+      if (carDistance < -car.hl || carDistance > 16) continue;
+      for (let j = 0; j < b.nodes.length; j += 1) {
+        const q = this.graph.node(b.nodes[j]!);
+        const leadDistance = b.cum[j]! - lead.s;
+        if (leadDistance < -lead.hl || leadDistance > 16) continue;
+        if (Math.abs(p.x - q.x) > reach || Math.abs(p.z - q.z) > reach) continue;
+        const lateral = Math.abs((q.x - p.x) * -p.tz + (q.z - p.z) * p.tx);
+        if (p.tx * q.tx + p.tz * q.tz > 0.97 && lateral < 0.35) continue;
+        if (!bodiesTouch(p.x, p.z, p.tx, p.tz, car.hl, car.hw, q.x, q.z, q.tx, q.tz, lead.hl, lead.hw, 0.3)) continue;
+        const carTime = Math.max(0, carDistance) / Math.max(car.v0, 0.8);
+        const leadTime = Math.max(0, leadDistance) / Math.max(lead.v, 0.8);
+        if (!best || carTime < best.carTime) best = { carTime, leadTime };
+      }
+    }
+    // A full second of arrival separation lets the later vehicle yield through normal car-following before the
+    // paths meet; without that margin the reservation remains exclusive.
+    return best !== null && best.carTime + 1 < best.leadTime;
+  }
+
   /** The part of a holder's claim still ahead of its rear bumper (what it has driven past is free again). */
   private remaining(h: { car: number; nodes: number[]; cum: number[] }): number[] {
     const holder = this.cars[h.car]!;
@@ -635,7 +695,38 @@ export class Traffic {
       const toLine = this.boxStop(car, m) - car.s;
       return toLine < 5.5 && car.freeAhead >= toLine - 0.15;
     });
-    order.sort((a, b) => b.boxWait - a.boxWait || a.index - b.index);
+    order.sort((a, b) => {
+      const wait = b.boxWait - a.boxWait;
+      if (Math.abs(wait) > 2) return wait || a.index - b.index;
+      const ma = this.moves[a.index]!;
+      const mb = this.moves[b.index]!;
+      const da = this.boxStop(a, ma) - a.s;
+      const db = this.boxStop(b, mb) - b.s;
+      // When two requests have nearly the same age, let the nearer stop line claim the turn. This avoids making a
+      // car that is already at the mouth of a merge wait behind a slightly older request approaching from a crossing
+      // leg, while the age ordering still prevents starvation for materially older queues.
+      return da - db || wait || a.index - b.index;
+    });
+    // A merged box can have two approaches whose paths overlap at the exit. If the older request is inspected first,
+    // it may see the nearer request sitting on its exit and refuse the box; the nearer request then refuses because
+    // the older request has priority. Give the exit occupant a turn first when it is itself an eligible request for
+    // this box. This preserves the physical clearance check and only changes the order needed to break that cycle.
+    for (let pass = 0; pass < order.length; pass += 1) {
+      let moved = false;
+      for (let i = 0; i < order.length; i += 1) {
+        const car = order[i]!;
+        const m = this.moves[car.index]!;
+        const blocker = this.exitBlocker(car, m.sOut);
+        if (!blocker || blocker === car) continue;
+        const j = order.findIndex((candidate) => candidate.index === blocker.index && this.moves[candidate.index]?.box === m.box);
+        if (j <= i) continue;
+        order.splice(j, 1);
+        order.splice(i, 0, blocker);
+        moved = true;
+        break;
+      }
+      if (!moved) break;
+    }
     const denied: { m: Movement; car: CarState }[] = [];
     for (const car of order) {
       const m = this.moves[car.index]!;
@@ -657,7 +748,11 @@ export class Traffic {
         continue;
       }
       const holding = car.box >= 0;
-      const against = holding ? [] : this.boxHolders[m.box]!.filter((h) => h.car !== car.index && this.conflict(m.nodes, car, this.remaining(h), this.cars[h.car]!));
+      const against = holding ? [] : this.boxHolders[m.box]!.filter((h) => {
+        if (h.car === car.index) return false;
+        const lead = this.cars[h.car]!;
+        return !this.queuedMergeClear(car, m, lead, h) && !this.movingConflictClear(car, m, lead, h) && this.conflict(m.nodes, car, this.remaining(h), lead);
+      });
       const waiting = holding || against.length ? [] : denied.filter((d) => d.m.box === m.box && this.conflict(m.nodes, car, d.m.nodes, d.car));
       const exitBlocked = !holding && !against.length && !waiting.length && !this.exitClear(car, m);
       if (holding || against.length || waiting.length || exitBlocked) {
@@ -839,7 +934,7 @@ export class Traffic {
    * that decided to stop at its light or crossing counts as stopped; past the tracks (`tracks`) a slow one does too:
    * a queue that creeps there now may stand a moment later, with this car still on the crossing.
    */
-  private exitClearAt(car: CarState, sOut: number, tracks = false): boolean {
+  private exitBlocker(car: CarState, sOut: number, tracks = false): CarState | null {
     const need = car.hl * 2 + MIN_GAP + 0.3;
     for (const other of this.cars) {
       if (other === car) continue;
@@ -848,9 +943,13 @@ export class Traffic {
       if (!stopped) continue;
       if ((other.x - car.x) ** 2 + (other.z - car.z) ** 2 > (sOut - car.s + need + 4) ** 2) continue;
       const p = this.projectRoute(car, sOut - other.hl, sOut + need + other.hl, other.x, other.z);
-      if (p && p[1] < car.hw + other.hw - 0.1 && p[0] > sOut - other.hl && p[0] < sOut + need + other.hl) return false;
+      if (p && p[1] < car.hw + other.hw - 0.1 && p[0] > sOut - other.hl && p[0] < sOut + need + other.hl) return other;
     }
-    return true;
+    return null;
+  }
+
+  private exitClearAt(car: CarState, sOut: number, tracks = false): boolean {
+    return this.exitBlocker(car, sOut, tracks) === null;
   }
 
   // ------------------------------------------------------------------------------------------- motion
@@ -1048,6 +1147,14 @@ export class Traffic {
 
   /** Start, hold or end a pass of the cyclist ahead. */
   private considerPass(car: CarState, bike: number, gap: number, bikeV: number, m: Movement | null, dt: number): void {
+    // Signalised streets have tighter stop-line and crossing interactions; keep cars in their lane there so a pass
+    // cannot put a vehicle into a conflicting approach while the lights are changing.
+    if (this.signalLines.length > 0) {
+      car.passing = -1;
+      car.laneTarget = 0;
+      car.follow = 0;
+      return;
+    }
     const P = this.path;
     if (car.passing >= 0) {
       const i = car.passing;
@@ -1062,7 +1169,7 @@ export class Traffic {
       // merge back once the cyclist is well behind; give up and fall in behind it when a car comes the other way or
       // the pass stalls (never while still alongside the cyclist)
       const boxNear = m !== null && m.sIn - car.s < car.hl + 2.5;
-      const giveUp = !alongside && (car.v < 0.05 || boxNear || !this.oncomingClear(car, 7));
+      const giveUp = !this.oncomingClear(car, 18) || (!alongside && (car.v < 0.05 || boxNear || !this.oncomingClear(car, 7)));
       if (passed || far || car.passTime > 10 || giveUp) {
         car.passing = -1;
         car.laneTarget = 0;

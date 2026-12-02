@@ -570,6 +570,7 @@ function buildRoadTown(scene: FirstSnowScene, cfg: TownConfig): Town {
     pond: { cx: pond.cx, cz: pond.cz, rx: pond.rx * 0.6, rz: pond.rz * 0.55 },
     shops: cfg.shops ?? (cfg.islands.includes('main') ? scene.shops.map((s) => ({ ...s })) : []),
     walkable: (x, z) => scene.walkable(x, z),
+    playerWalkable: (x, z) => scene.playerWalkable(x, z),
     crossing: (a, b) => crossings.has(`${a}|${b}`),
     blocked: (x, z) => !scene.walkable(x, z),
     swings: extra.swings,

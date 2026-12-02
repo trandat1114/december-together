@@ -57,7 +57,7 @@ const BUS_HW = 0.565;
  * Junctions whose circles are closer than this along the road are one box: a stopped bus (3.4 m) plus its stop-line
  * margin always fits between two separate boxes, so no vehicle waits for one box while still inside another.
  */
-const MERGE_GAP = 4.6;
+const MERGE_GAP = 4.2;
 
 interface HeapItem {
   node: number;
@@ -409,7 +409,7 @@ export class LaneGraph {
     // the box: every connector end lies inside it, plus a little room for the car bodies
     const c = main.samples[mainSample]!;
     // room beyond the connector ends for the swing of a bus's corners
-    const r = Math.max(...ends.map((id) => Math.hypot(this.node(id).x - c.x, this.node(id).z - c.z))) + 1.0;
+    const r = Math.max(...ends.map((id) => Math.hypot(this.node(id).x - c.x, this.node(id).z - c.z)));
     this.junctionCircles.push({ x: c.x, z: c.z, r });
   }
 

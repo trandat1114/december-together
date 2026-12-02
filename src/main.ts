@@ -192,8 +192,10 @@ async function boot(onLost: LostHandler): Promise<void> {
   const eggHunt = new EggHunt(scene);
   hud.setEggHunt(eggHunt.progress.found, eggHunt.progress.total);
   let followedCharacter: Entity | null = null;
+  let life: ReturnType<typeof installLife> | null = null;
   const clearCharacterFocus = (): void => {
     followedCharacter = null;
+    life?.villagers.setPlayerControl(null);
     scene.setCharacterFocus(null);
     camera.exitCharacterView();
   };
@@ -282,7 +284,7 @@ async function boot(onLost: LostHandler): Promise<void> {
   hud.onHouseAction = (action: 'play' | 'decorate', house: HouseSelection): void => {
     hud.openInterior(house, action);
   };
-  const life = installLife(scene);
+  life = installLife(scene);
   loading.update(0.92, 'Waking the village');
   // archipelago: pan across all islands, zoom far out to see the whole world
   camera.bounds = { minX: -135, maxX: 135, minZ: -135, maxZ: 135 };
@@ -303,8 +305,9 @@ async function boot(onLost: LostHandler): Promise<void> {
       return;
     }
     const character = life ? scene.characterAt(point[0], point[2], life.mainCharacters) : null;
-    if (character) {
+    if (character && life) {
       followedCharacter = character;
+      life.villagers.setPlayerControl(character);
       scene.setCharacterFocus(character);
       // Preserve the established click-to-first-person entry; V or 2 switches to the chase camera.
       focusCharacter('first-person', character);
@@ -375,6 +378,10 @@ async function boot(onLost: LostHandler): Promise<void> {
   const loop = createFixedLoop({
     update(_dt, simTime) {
       time = timeBase + simTime;
+      if (camera.isThirdPerson && followedCharacter && life && scene.world.isAlive(followedCharacter)) {
+        const movement = controls.readMovement();
+        life.villagers.movePlayer(movement.forward, movement.strafe, camera.target.yaw, _dt);
+      }
       scene.update(time, hud.reducedMotion);
       if (followedCharacter && life && scene.world.isAlive(followedCharacter)) {
         if (!camera.isFirstPerson) {

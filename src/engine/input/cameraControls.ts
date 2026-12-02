@@ -1,5 +1,10 @@
 import type { CameraMode, IsoCamera } from '../renderer/camera';
 
+export interface CharacterMoveAxes {
+  forward: number;
+  strafe: number;
+}
+
 /**
  * Pointer / wheel / touch / keyboard camera controls on the canvas.
  * `shouldIgnore` lets the canvas UI claim a pointer before the world sees it (no click-through).
@@ -9,6 +14,7 @@ export class CameraControls {
   private pinchDist = 0;
   private multiTouch = false;
   private keys = new Set<string>();
+  private readonly movement: CharacterMoveAxes = { forward: 0, strafe: 0 };
   enabled = true;
   /** Set by the UI layer: returns true when the event position is over a UI widget. */
   shouldIgnore: (x: number, y: number) => boolean = () => false;
@@ -174,6 +180,19 @@ export class CameraControls {
   private onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.key.toLowerCase());
   };
+
+  /** Current WASD/arrow axes for a selected character. Values stay in [-1, 1]. */
+  readMovement(): Readonly<CharacterMoveAxes> {
+    let forward = 0;
+    let strafe = 0;
+    if (this.keys.has('arrowup') || this.keys.has('w')) forward += 1;
+    if (this.keys.has('arrowdown') || this.keys.has('s')) forward -= 1;
+    if (this.keys.has('arrowleft') || this.keys.has('a')) strafe -= 1;
+    if (this.keys.has('arrowright') || this.keys.has('d')) strafe += 1;
+    this.movement.forward = Math.max(-1, Math.min(1, forward));
+    this.movement.strafe = Math.max(-1, Math.min(1, strafe));
+    return this.movement;
+  }
 
   /** Continuous keyboard panning, called once per frame. */
   update(dt: number): void {
