@@ -55,8 +55,14 @@ interface DevBridge {
   trafficDiag?: () => unknown[];
   bikesXZ?: () => number[][];
   bikeSparkles?: () => number[];
+  bikeExhaust?: () => number[];
+  bikeFlames?: () => number[];
+  /** dev: per bicycle [lateral weave, active wheelie, completed overtakes] */
+  bikeStunts?: () => number[][];
   /** dev: per bicycle [rider mode, rider value, passenger mode or -1, passenger value or -1] */
   bikeStates?: () => number[][];
+  /** dev: scripted Thanh Hưng / cô Năm / nhanle01 ride transfer state */
+  motorbikeStory?: () => { state: string; stateSeconds: number; elapsed: number; passengerTransferred: boolean } | null;
   catDecor?: () => number[][];
   eggHunt?: () => { found: number; total: number; remaining: number };
   eggSpots?: () => number[][];
@@ -284,7 +290,7 @@ async function boot(onLost: LostHandler): Promise<void> {
   hud.onHouseAction = (action: 'play' | 'decorate', house: HouseSelection): void => {
     hud.openInterior(house, action);
   };
-  life = installLife(scene);
+  life = installLife(scene, (message, seconds) => hud.setScenarioNotice(message, seconds));
   loading.update(0.92, 'Waking the village');
   // archipelago: pan across all islands, zoom far out to see the whole world
   camera.bounds = { minX: -135, maxX: 135, minZ: -135, maxZ: 135 };
@@ -649,7 +655,11 @@ async function boot(onLost: LostHandler): Promise<void> {
     bridge.trafficDiag = () => life?.vehicles?.diagnose() ?? [];
     bridge.bikesXZ = () => life?.bikes?.debug() ?? [];
     bridge.bikeSparkles = () => life?.bikes?.sparkleDebug() ?? [];
+    bridge.bikeExhaust = () => life?.bikes?.exhaustDebug() ?? [];
+    bridge.bikeFlames = () => life?.bikes?.flameDebug() ?? [];
+    bridge.bikeStunts = () => life?.bikes?.stuntDebug() ?? [];
     bridge.bikeStates = () => life?.bikes?.poseDebug() ?? [];
+    bridge.motorbikeStory = () => life?.motorbikeStory?.debug() ?? null;
     bridge.catDecor = () => life?.catDecor?.debugSpots() ?? [];
     bridge.trafficWorst = () => (life?.vehicles && life.vehicles.worst >= 0 ? life.vehicles.diagnose()[life.vehicles.worst] : null);
     bridge.crossings = () => {

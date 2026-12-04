@@ -198,6 +198,8 @@ export class Hud implements OverlayContributor {
   private eggTotal = 0;
   private eggMessage = '';
   private eggMessageRemaining = 0;
+  private scenarioNotice = '';
+  private scenarioNoticeRemaining = 0;
   private housePrompt: HouseSelection | null = null;
   private interior: { house: HouseSelection; mode: 'play' | 'decorate' } | null = null;
   private activity: ActivitySession | null = null;
@@ -273,6 +275,13 @@ export class Hud implements OverlayContributor {
     this.rebuild();
   }
 
+  /** Shows a short story caption without turning it into a blocking interaction. */
+  setScenarioNotice(message: string, seconds = 3): void {
+    this.scenarioNotice = message;
+    this.scenarioNoticeRemaining = Math.max(0, seconds);
+    this.rebuild();
+  }
+
   /** Opens the small house action sheet after a world click. */
   setHousePrompt(house: HouseSelection | null): void {
     this.housePrompt = house;
@@ -340,6 +349,7 @@ export class Hud implements OverlayContributor {
   update(dt: number): void {
     if (this.disposed) return;
     this.eggMessageRemaining = Math.max(0, this.eggMessageRemaining - Math.max(0, dt));
+    this.scenarioNoticeRemaining = Math.max(0, this.scenarioNoticeRemaining - Math.max(0, dt));
     this.interiorNoticeRemaining = Math.max(0, this.interiorNoticeRemaining - Math.max(0, dt));
     this.activityNoticeRemaining = Math.max(0, this.activityNoticeRemaining - Math.max(0, dt));
     if (this.activity) {
@@ -1179,6 +1189,12 @@ export class Hud implements OverlayContributor {
       // Header: the village remains the protagonist, so the title is deliberately small.
       addText('December Together', PAGE_MARGIN, 48, 'title', 24, PALETTE.ink);
       addText('The First Snow', PAGE_MARGIN + 2, 70, 'body', 15, PALETTE.quiet);
+      if (this.scenarioNoticeRemaining > 0) {
+        const noticeWidth = Math.min(680, width - PAGE_MARGIN * 2);
+        const notice = { x: (width - noticeWidth) / 2, y: 86, w: noticeWidth, h: 48 };
+        addRect(notice, alpha(PALETTE.nightDeep, 0.9), alpha(PALETTE.brass, 0.78), 14, 1, 8, 0.18);
+        addText(this.scenarioNotice, width / 2, notice.y + 30, 'body', 14, PALETTE.ink, 'center');
+      }
       if (width >= 620) {
         const viewHint = { x: width - 244, y: 24, w: 220, h: 64 };
         addRect(viewHint, alpha(PALETTE.nightDeep, 0.78), alpha(PALETTE.brass, 0.55), 14, 1, 6, 0.1);

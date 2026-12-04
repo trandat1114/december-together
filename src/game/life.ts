@@ -5,12 +5,16 @@ import { SignalHeads, TrafficSignals, townLaneGraph, townSignals } from './traff
 import { buildSignalLens } from './traffic/signalMesh';
 import { Traffic, type TrafficSpec } from './traffic/traffic';
 import { spurLoopLane } from './roads';
+import { LaneGraph } from './traffic/laneGraph';
 import { RailSystem } from './rail/rail';
 import { RAIL_ROUTE, RAIL_ROUTE_INNER, RAIL_STATION_DISTANCE, RAIL_STATION_DISTANCE_INNER } from './rail/railMesh';
 import { buildBarrierArm, buildCrossingLamp } from './rail/railMesh';
 import { CROSSING_LAYOUT, CROSSING_SOON, CrossingGates, CrossingStates, type LevelCrossing } from './rail/crossings';
 import type { NameTag } from './nameTags';
-import { Bicycles, buildBikeLightMesh } from './bicycles';
+import { Bicycles, buildBikeLightMesh, type BikeSpec } from './bicycles';
+import { buildExhaustFlameMesh, buildExhaustSmokeMesh, buildMotorbikeMesh, buildMotorbikeWheelieMesh } from './motorbikes';
+import { MotorbikeRideStory } from './motorbikeStory';
+import type { Road } from './roads';
 import { Pigeons } from './pigeons';
 import { RIG, decodeRig } from './rig';
 import { SantaFlight, buildLadderSegment, buildReinBead, type Rooftop } from './santa';
@@ -43,6 +47,7 @@ export interface VillageLife {
   commuters: Commuters | null;
   santa: SantaFlight | null;
   bikes: Bicycles | null;
+  motorbikeStory: MotorbikeRideStory | null;
   catDecor: CatDecor | null;
   tags: NameTag[];
   /** set by the app: a bicycle bell rang at (x, z) */
@@ -56,8 +61,34 @@ const GRANDMAS = ['Bà Tư', 'Bà Sáu', 'Bà Hai', 'Bà Bảy'];
 // named cyclists (owner request): Thanh Hưng gives cô Năm a ride, Minh Wang gives Cẩm Tú a ride
 // more riders (owner): some alone, some giving someone a lift; names drawn from the village pools
 const GREEN_BIKE_TINT = 0xff78d65c;
-const CYCLISTS: { rider: [string, string]; passenger?: [string, string]; bike: string; tint?: number; sparkle?: boolean; lights?: boolean; headLift?: number; road: string; dir: 1 | -1; startT: number; speed: number }[] = [
-  { rider: ['Thanh Hưng', 'a'], passenger: ['cô Năm', 'd'], bike: 'bicycle_a', road: 'ring', dir: -1, startT: 0.3, speed: 1.35 },
+type CycleCast = {
+  id?: string;
+  vehicle?: 'bicycle' | 'motorbike';
+  rider: [string, string];
+  passenger?: [string, string];
+  bike: string;
+  tint?: number;
+  sparkle?: boolean;
+  lights?: boolean;
+  exhaustSmoke?: boolean;
+  exhaustTargetId?: string;
+  headLift?: number;
+  saddleY?: number;
+  passengerOffset?: number;
+  laneOffset?: number;
+  road: string;
+  dir: 1 | -1;
+  startT: number;
+  speed: number;
+  fastSpeed?: number;
+  overtake?: boolean;
+};
+
+const CYCLISTS: CycleCast[] = [
+  {
+    id: 'thanh-hung-bike', rider: ['Thanh Hưng', 'a'], passenger: ['cô Năm', 'd'], bike: 'bicycle_a', road: 'ring', dir: -1,
+    startT: 0.3, speed: 1.35,
+  },
   { rider: ['Minh Wang', 'e'], passenger: ['Cẩm Tú', 'h'], bike: 'bicycle_b', road: 'ring_farm', dir: 1, startT: 0.02, speed: 1.6 },
   // Mỹ Ngọc and Thùy Trang are the two named walking heroes. Do not spawn second copies of them as bicycle riders;
   // the anonymous cyclists below keep cycling alive while each named character remains a single entity.
@@ -69,14 +100,178 @@ const CYCLISTS: { rider: [string, string]; passenger?: [string, string]; bike: s
   { rider: ['', 'd'], passenger: ['', 'a'], bike: 'bicycle_b', road: 'ring_forest', dir: -1, startT: 0.55, speed: 1.35 },
   { rider: ['', 'j'], bike: 'bicycle_a', road: 'ring_lake', dir: 1, startT: 0.7, speed: 1.2 },
 ];
+const MOTORBIKE_RIDE: CycleCast = {
+  id: 'nhanle01-motorbike',
+  vehicle: 'motorbike',
+  rider: ['nhanle01', 'e'],
+  bike: 'motorbike-pkl',
+  road: 'ring',
+  dir: -1,
+  startT: 0.3,
+  speed: 1.35,
+  fastSpeed: 2.9,
+  laneOffset: 1.1,
+  saddleY: 0.59,
+  passengerOffset: 0.34,
+  exhaustSmoke: true,
+  exhaustTargetId: 'thanh-hung-bike',
+  overtake: true,
+};
 const GRANDPAS = ['Ông Ba', 'Ông Bảy', 'Ông Hai', 'Ông Tám', 'Ông Chín'];
 const BOYS = ['Tí', 'Bin', 'Cốm', 'Bơ', 'Nấm', 'Su', 'Tũn', 'Bi'];
 const GIRLS = ['Bé Na', 'Bông', 'Mít', 'Kem', 'Thỏ', 'Mây', 'Sóc', 'Na Na'];
 const HEAD_TOP = 1.62;
 /** outer lane of the wide roundabout (bikes ride further out, at half - 0.35) */
 export const RING_LANE = 0.95;
+const MOTORBIKE_LANE_OFFSET = 1.1;
+let motorbikeGraph: LaneGraph | null = null;
 
-export function installLife(scene: FirstSnowScene): VillageLife | null {
+function appendLane(out: [number, number][], points: readonly [number, number][]): void {
+  for (const point of points) {
+    const last = out[out.length - 1];
+    if (!last) {
+      out.push([point[0], point[1]]);
+      continue;
+    }
+    const dx = point[0] - last[0];
+    const dz = point[1] - last[1];
+    const d = Math.hypot(dx, dz);
+    if (d < 0.08) continue;
+    // Junction sample spacing differs between the ring, boulevard and avenues. Fill only the small transition so
+    // the motorbike follows a continuous asphalt line instead of visibly jumping between two road splines.
+    const steps = Math.ceil(d / 0.35);
+    for (let k = 1; k < steps; k += 1) out.push([last[0] + (dx * k) / steps, last[1] + (dz * k) / steps]);
+    out.push([point[0], point[1]]);
+  }
+}
+
+function roadLanePoint(road: Road, s: number, dir: 1 | -1, offset: number): [number, number] {
+  const p = road.at(s);
+  return [p.x - p.tz * offset * dir, p.z + p.tx * offset * dir];
+}
+
+function townMotorbikeGraph(): LaneGraph {
+  return motorbikeGraph ?? (motorbikeGraph = new LaneGraph(NET, MOTORBIKE_LANE_OFFSET));
+}
+
+function nearestRoadNode(graph: LaneGraph, road: Road, s: number, dir: 1 | -1, offset: number): number {
+  const [x, z] = roadLanePoint(road, s, dir, offset);
+  let best = -1;
+  let distance = Infinity;
+  for (const node of graph.nodes) {
+    if (node.road !== road.index || node.dir !== dir || !graph.routableNode(node.id)) continue;
+    const d = (node.x - x) ** 2 + (node.z - z) ** 2;
+    if (d < distance) {
+      distance = d;
+      best = node.id;
+    }
+  }
+  return best >= 0 ? best : graph.nearest(x, z, dir);
+}
+
+function appendGraphLeg(out: [number, number][], graph: LaneGraph, from: number, to: number): boolean {
+  const route = graph.route(from, to);
+  if (route.length < 2) return false;
+  for (const id of route) {
+    const node = graph.node(id);
+    appendLane(out, [[node.x, node.z]]);
+  }
+  return true;
+}
+
+function rotatedRoadLoop(road: Road, offset: number, dir: 1 | -1, s: number): [number, number][] {
+  const points = road.lane(offset, dir);
+  const p = road.at(s);
+  const tx = p.x - p.tz * offset * dir;
+  const tz = p.z + p.tx * offset * dir;
+  let start = 0;
+  let best = Infinity;
+  for (let i = 0; i < points.length; i += 1) {
+    const d = Math.hypot(points[i]![0] - tx, points[i]![1] - tz);
+    if (d < best) {
+      best = d;
+      start = i;
+    }
+  }
+  return [...points.slice(start), ...points.slice(0, start)];
+}
+
+/** Main-town tour: ring, both avenues, and the full boulevard, with real spline transitions at every junction. */
+function fallbackTownMotorbikeLane(offset: number, dir: 1 | -1, startT: number): [number, number][] {
+  const ring = NET.road('ring');
+  const boulevard = NET.road('boulevard');
+  const east = NET.road('avenueEast');
+  const west = NET.road('avenueWest');
+  if (!ring || !boulevard || !east || !west) return ring?.lane(offset, dir) ?? [];
+  // Road.lane reverses the sampled array for dir -1, so the same authored startT is measured from the opposite end.
+  // Keep nhanle01 beside Thanh Hưng at the opening beat while still touring the full network in that direction.
+  const normalizedStart = Math.max(0, Math.min(1, startT));
+  const ringStart = ring.length * (dir === 1 ? normalizedStart : 1 - normalizedStart);
+  const ringEast = ring.nearestS(east.samples[0]!.x, east.samples[0]!.z);
+  const ringWest = ring.nearestS(west.samples[0]!.x, west.samples[0]!.z);
+  const boulevardEast = boulevard.nearestS(east.samples[east.samples.length - 1]!.x, east.samples[east.samples.length - 1]!.z);
+  const boulevardWest = boulevard.nearestS(west.samples[west.samples.length - 1]!.x, west.samples[west.samples.length - 1]!.z);
+  const out: [number, number][] = [];
+  appendLane(out, ring.laneRange(offset, dir, ringStart, ringEast));
+  appendLane(out, east.laneRange(offset, 1, 0, east.length));
+  appendLane(out, rotatedRoadLoop(boulevard, offset, 1, boulevardEast));
+  appendLane(out, east.laneRange(offset, -1, east.length, 0));
+  appendLane(out, rotatedRoadLoop(ring, offset, -1, ringEast));
+  appendLane(out, west.laneRange(offset, 1, 0, west.length));
+  appendLane(out, rotatedRoadLoop(boulevard, offset, -1, boulevardWest));
+  appendLane(out, west.laneRange(offset, -1, west.length, 0));
+  appendLane(out, ring.laneRange(offset, 1, ringWest, ringStart));
+  const first = out[0];
+  const last = out[out.length - 1];
+  if (first && last) {
+    const dx = first[0] - last[0];
+    const dz = first[1] - last[1];
+    const steps = Math.ceil(Math.hypot(dx, dz) / 0.35);
+    for (let k = 1; k < steps; k += 1) out.push([last[0] + (dx * k) / steps, last[1] + (dz * k) / steps]);
+  }
+  return out;
+}
+
+/** Main-town tour through the same curved junction connectors used by cars, so a PKL does not cut across T-junctions. */
+function townMotorbikeLane(offset: number, dir: 1 | -1, startT: number): [number, number][] {
+  const ring = NET.road('ring');
+  const boulevard = NET.road('boulevard');
+  const east = NET.road('avenueEast');
+  const west = NET.road('avenueWest');
+  if (!ring || !boulevard || !east || !west) return fallbackTownMotorbikeLane(offset, dir, startT);
+
+  const normalizedStart = Math.max(0, Math.min(1, startT));
+  const ringStart = ring.length * (dir === 1 ? normalizedStart : 1 - normalizedStart);
+  const ringEast = ring.nearestS(east.samples[0]!.x, east.samples[0]!.z);
+  const ringWest = ring.nearestS(west.samples[0]!.x, west.samples[0]!.z);
+  const boulevardEast = boulevard.nearestS(east.samples[east.samples.length - 1]!.x, east.samples[east.samples.length - 1]!.z);
+  const boulevardWest = boulevard.nearestS(west.samples[west.samples.length - 1]!.x, west.samples[west.samples.length - 1]!.z);
+  const graph = townMotorbikeGraph();
+  const start = nearestRoadNode(graph, ring, ringStart, dir, offset);
+  const goals = [
+    nearestRoadNode(graph, east, 0, 1, offset),
+    nearestRoadNode(graph, boulevard, boulevardEast, 1, offset),
+    nearestRoadNode(graph, boulevard, boulevardWest, 1, offset),
+    nearestRoadNode(graph, west, west.length, -1, offset),
+    nearestRoadNode(graph, ring, ringStart, dir, offset),
+  ];
+  if (start < 0 || goals.some((goal) => goal < 0)) return fallbackTownMotorbikeLane(offset, dir, startT);
+  const out: [number, number][] = [];
+  let current = start;
+  for (const goal of goals) {
+    if (!appendGraphLeg(out, graph, current, goal)) return fallbackTownMotorbikeLane(offset, dir, startT);
+    current = goal;
+  }
+  const first = out[0];
+  const last = out[out.length - 1];
+  if (first && last && Math.hypot(first[0] - last[0], first[1] - last[1]) < 0.08) out.pop();
+  return out.length > 8 ? out : fallbackTownMotorbikeLane(offset, dir, startT);
+}
+
+export function installLife(
+  scene: FirstSnowScene,
+  onScenarioNotice: (message: string, seconds: number) => void = () => {},
+): VillageLife | null {
   const mesh = (id: string): number | undefined => scene.meshId(id);
   const lookIds = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q'];
   const look: Record<string, number> = {};
@@ -290,6 +485,10 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   const santaMesh = mesh('santa_a');
   const sparkle = mesh('sparkle_a');
   const bikeLights = scene.addMesh(buildBikeLightMesh(), 'my-ngoc-bike-lights');
+  const motorbikeMesh = scene.addMesh(buildMotorbikeMesh(), 'motorbike-pkl');
+  const motorbikeWheelieMesh = scene.addMesh(buildMotorbikeWheelieMesh(), 'motorbike-pkl-wheelie');
+  const exhaustSmoke = scene.addMesh(buildExhaustSmokeMesh(), 'motorbike-exhaust-smoke');
+  const exhaustFlame = scene.addMesh(buildExhaustFlameMesh(), 'motorbike-exhaust-flame');
   if (sleigh !== undefined && reindeer !== undefined && santaMesh !== undefined && sparkle !== undefined && scene.rooftops.length) {
     const rooftops: Rooftop[] = scene.rooftops.map((r) => ({ ...r }));
     const gifts = ['gift_a', 'gift_b', 'gift_c'].map(mesh).filter((m): m is number => m !== undefined);
@@ -303,13 +502,39 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
   // ---- bicycles near the curb (cars give way to them)
   const boulevard = NET.road('boulevard');
   const lifeRef: { onBikeBell?: (x: number, z: number) => void } = {};
-  const bikeSpecs = CYCLISTS.flatMap((cy) => {
+  const cycleRoster = [...CYCLISTS, MOTORBIKE_RIDE];
+  const bikeSpecs: BikeSpec[] = cycleRoster.flatMap((cy) => {
     const road = NET.road(cy.road);
-    const bm = mesh(cy.bike);
+    const bm = cy.vehicle === 'motorbike' ? motorbikeMesh : mesh(cy.bike);
     if (!road || bm === undefined) return [];
-    return [{ bike: bm, tint: cy.tint, sparkle: cy.sparkle ? sparkle : undefined, lights: cy.lights ? bikeLights : undefined, rider: { mesh: pick(cy.rider[1]), scale: 0.8, headLift: cy.headLift }, passenger: cy.passenger ? { mesh: pick(cy.passenger[1]), scale: 0.78 } : undefined, lane: road.spec.id === 'ring' ? road.lane(road.half - 0.35, cy.dir) : boulevard && !road.spec.closed ? spurLoopLane(road, boulevard, 1.3, cy.dir) : road.lane(0.98, cy.dir), speed: cy.speed, startT: cy.startT }];
+    return [{
+      id: cy.id,
+      vehicle: cy.vehicle,
+      bike: bm,
+      tint: cy.tint,
+      sparkle: cy.sparkle ? sparkle : undefined,
+      lights: cy.lights ? bikeLights : undefined,
+      exhaustSmoke: cy.exhaustSmoke ? exhaustSmoke : undefined,
+      exhaustFlame: cy.vehicle === 'motorbike' ? exhaustFlame : undefined,
+      exhaustTargetId: cy.exhaustTargetId,
+      wheelieBike: cy.vehicle === 'motorbike' ? motorbikeWheelieMesh : undefined,
+      overtake: cy.overtake,
+      rider: { mesh: pick(cy.rider[1]), scale: 0.8, headLift: cy.headLift },
+      passenger: cy.passenger ? { mesh: pick(cy.passenger[1]), scale: 0.78 } : undefined,
+      saddleY: cy.saddleY,
+      passengerOffset: cy.passengerOffset,
+      lane: cy.vehicle === 'motorbike'
+        ? townMotorbikeLane(cy.laneOffset ?? 1.1, cy.dir, cy.startT)
+        : road.spec.id === 'ring'
+        ? road.lane(cy.laneOffset ?? road.half - 0.35, cy.dir)
+        : boulevard && !road.spec.closed ? spurLoopLane(road, boulevard, 1.3, cy.dir) : road.lane(0.98, cy.dir),
+      speed: cy.speed,
+      fastSpeed: cy.fastSpeed,
+      startT: cy.vehicle === 'motorbike' ? 0 : cy.startT,
+    }];
   });
   const bikes = bikeSpecs.length ? new Bicycles(scene.world, scene.c, ground, bikeSpecs, (x, z) => lifeRef.onBikeBell?.(x, z)) : null;
+  const motorbikeStory = bikes ? new MotorbikeRideStory(bikes, onScenarioNotice) : null;
   const catDecor = new CatDecor(scene);
   // the zebras, where cyclists stop while someone crosses
   bikes?.setZebras(NET.crossings.flatMap((cr) => {
@@ -357,7 +582,8 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
     }
   }
   if (bikes) {
-    const riding = CYCLISTS.filter((cy) => NET.road(cy.road) && mesh(cy.bike) !== undefined);
+    const riding = cycleRoster.filter((cy) =>
+      NET.road(cy.road) && (cy.vehicle === 'motorbike' ? motorbikeMesh !== undefined : mesh(cy.bike) !== undefined));
     const nameFor = (who: [string, string], i: number): string => who[0] || take(/[dfghlnp]/.test(who[1]) ? WOMEN : MEN, counter++ * 5 + i);
     bikes.riders.forEach((e, i) => {
       const n = nameFor(riding[i]!.rider, i);
@@ -475,6 +701,7 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       bikeCount = nb;
       vehicles?.setBicycles(bikeXZ, nb);
     }
+    motorbikeStory?.update(dt);
     rail?.update(dt, time);
     if (crossings) {
       crossings.update(dt);
@@ -535,7 +762,10 @@ export function installLife(scene: FirstSnowScene): VillageLife | null {
       }
     }
   });
-  const life: VillageLife = { villagers, mainCharacters: villagers.heroEntities, islanders, audience, promenade, vehicles, rail, crossings, signals, islandRail, commuters, santa, bikes, catDecor, tags };
+  const life: VillageLife = {
+    villagers, mainCharacters: villagers.heroEntities, islanders, audience, promenade, vehicles, rail, crossings, signals,
+    islandRail, commuters, santa, bikes, motorbikeStory, catDecor, tags,
+  };
   lifeRef.onBikeBell = (x, z) => life.onBikeBell?.(x, z);
   return life;
 }
